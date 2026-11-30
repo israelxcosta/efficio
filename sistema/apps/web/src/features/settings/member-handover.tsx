@@ -149,7 +149,6 @@ export function HandoverBody({
       </div>
       <Field
         label="Quem assume"
-        hint="As tarefas abertas passam para o departamento dessa pessoa; as das recorrentes ficam no departamento da recorrente. O histórico registra a troca."
       >
         <Select
           value={value}

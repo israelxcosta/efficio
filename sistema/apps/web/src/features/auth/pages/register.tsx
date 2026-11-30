@@ -95,7 +95,7 @@ export default function RegisterPage() {
           <Input autoComplete="name" placeholder="Seu nome" autoFocus {...form.register('name')} />
         </Field>
         {inviteToken ? null : (
-          <Field label="Nome da empresa" hint="Você pode alterar depois em Configurações" error={form.formState.errors.companyName?.message}>
+          <Field label="Nome da empresa" error={form.formState.errors.companyName?.message}>
             <Input autoComplete="organization" placeholder="Ex.: Costa Contabilidade Ltda." {...form.register('companyName')} />
           </Field>
         )}

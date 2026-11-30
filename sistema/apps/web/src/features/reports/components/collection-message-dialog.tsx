@@ -136,9 +136,7 @@ export function CollectionMessageDialog({ client, onClose }: { client: Delinquen
               <p className="text-micro text-subtle">Honorários gerados pelo sistema já trazem a competência; a escolha vale só para os demais.</p>
             ) : null}
           </div>
-        ) : (
-          <p className="text-caption text-muted">Competência de cada mês conforme os honorários gerados.</p>
-        )}
+        ) : null}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor={textId}>Mensagem</Label>

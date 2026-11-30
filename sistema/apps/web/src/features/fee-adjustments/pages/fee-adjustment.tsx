@@ -212,7 +212,6 @@ export default function FeeAdjustmentPage() {
             {totals.late === 1 ? '1 cliente já passou do prazo do aviso de 30 dias.' : `${totals.late} clientes já passaram do prazo do aviso de 30 dias.`}
           </p>
         ) : null}
-        <p className="mt-4 text-mini text-muted">Para desfazer, exclua a nova vigência no cadastro do cliente.</p>
       </Modal>
     </div>
   );

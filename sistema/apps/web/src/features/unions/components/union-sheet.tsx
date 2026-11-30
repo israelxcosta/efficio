@@ -250,7 +250,6 @@ export function UnionSheet({ param, onClose, onCycles }: { param: string | null;
             <Field
               label="Mês da data-base"
               error={e.baseMonth?.message}
-              hint="A data-base se repete todo ano: o vencimento é o dia 1º deste mês, no ano da convenção acompanhada. Sem o mês, o sindicato não entra nos alertas."
             >
               <Controller
                 control={control}

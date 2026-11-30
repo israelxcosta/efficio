@@ -181,7 +181,6 @@ export function MemberAccessSheet({ userId, onClose }: { userId: string | null; 
         <div className="flex flex-col gap-6">
           <PermissionGroup
             title="Ações"
-            hint="Conferidas pelo servidor em cada operação: desligar aqui bloqueia a ação, não só o botão."
             keys={ACTION_PERMISSION_KEYS}
             data={data}
             draft={draft}
@@ -189,7 +188,6 @@ export function MemberAccessSheet({ userId, onClose }: { userId: string | null; 
           />
           <PermissionGroup
             title="Páginas da gestão"
-            hint="Escondem a página do menu desta pessoa. Início e Tarefas aparecem sempre."
             keys={PAGE_PERMISSION_KEYS}
             data={data}
             draft={draft}
@@ -215,7 +213,7 @@ function PermissionGroup({
   onChange,
 }: {
   title: string;
-  hint: string;
+  hint?: string;
   keys: readonly PermissionKey[];
   data: MemberPermissions;
   draft: PermissionDraft;
@@ -227,7 +225,7 @@ function PermissionGroup({
   return (
     <section className="flex flex-col">
       <h3 className="text-body-sm font-semibold text-fg">{title}</h3>
-      <p className="text-caption text-muted">{hint}</p>
+      {hint ? <p className="text-caption text-muted">{hint}</p> : null}
       <ul className="mt-2 flex flex-col divide-y divide-border">
         {keys.map((key) => {
           const id = `perm-${key.replace('.', '-')}`;

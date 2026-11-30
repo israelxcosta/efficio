@@ -267,7 +267,7 @@ function OfficeForm({ office }: { office: Office }) {
             <Field label="Nome*" error={e.responsibleName?.message}>
               <Input {...register('responsibleName')} />
             </Field>
-            <Field label="CPF*" hint="Assina o contrato pelo escritório." error={e.responsibleDocument?.message}>
+            <Field label="CPF*" error={e.responsibleDocument?.message}>
               {masked('responsibleDocument', formatCPF, { placeholder: '000.000.000-00', inputMode: 'numeric' })}
             </Field>
             <Field label="E-mail" error={e.responsibleEmail?.message}>
@@ -304,7 +304,7 @@ function OfficeForm({ office }: { office: Office }) {
                 )}
               />
             </Field>
-            <Field label="Chave Pix" hint="Aparece no contrato e na mensagem de cobrança." error={e.pixKey?.message}>
+            <Field label="Chave Pix" error={e.pixKey?.message}>
               <Controller
                 control={control}
                 name="pixKey"

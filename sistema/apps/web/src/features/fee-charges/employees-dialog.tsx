@@ -196,9 +196,7 @@ function EmployeesForm({ fee, onClose }: { fee: Transaction; onClose: () => void
               ? `A cobrança de ${plural(existing.employees ?? 0, 'empregado', 'empregados')} (${formatBRL(existing.amount)}) será excluída.`
               : 'Se houver cobrança de empregados para este honorário, ela será excluída.'}
           </Notice>
-        ) : employees === 0 ? (
-          <p className="text-caption text-muted">Com 0 empregados nada é lançado.</p>
-        ) : priced ? (
+        ) : employees === 0 ? null : priced ? (
           <EmployeesPreview preview={preview} dimmed={!current} dueDate={fee.date} />
         ) : null}
       </div>

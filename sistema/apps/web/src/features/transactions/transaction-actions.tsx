@@ -430,7 +430,7 @@ function ConfirmPaymentDialog({
     >
       <div className="flex flex-col gap-4">
         {tx && !tx.accountId ? (
-          <Field label={income ? 'Receber em qual conta?' : 'Pagar com qual conta?'} hint="O saldo da conta será atualizado.">
+          <Field label={income ? 'Receber em qual conta?' : 'Pagar com qual conta?'}>
             <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               <option value="">Sem conta vinculada</option>
               {(accounts.data ?? [])
@@ -444,7 +444,7 @@ function ConfirmPaymentDialog({
           </Field>
         ) : null}
         {income ? (
-          <Field label="Forma de recebimento" hint="Usada no relatório de Recebimentos para conferir com o extrato.">
+          <Field label="Forma de recebimento">
             <Select aria-label="Forma de recebimento" value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod | '')}>
               <option value="">Não informado</option>
               {PAYMENT_METHODS.map((m) => (

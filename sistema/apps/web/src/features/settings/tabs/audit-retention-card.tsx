@@ -64,7 +64,6 @@ export function AuditRetentionCard() {
           <Download /> Baixar registro de auditoria
         </Button>
       </form>
-      <p className="mt-3 text-mini text-muted">O arquivo CSV traz data, ação, quem fez e o IP de cada registro do período. O download também fica registrado.</p>
     </Card>
   );
 }

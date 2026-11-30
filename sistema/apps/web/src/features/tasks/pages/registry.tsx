@@ -539,9 +539,6 @@ function TeamTab() {
           )}
         </div>
       </Card>
-      {isAdmin && o && o.departments.length > 0 ? (
-        <p className="text-caption text-muted">Cada pessoa fica em um departamento; trocar aqui leva junto as tarefas em aberto dela.</p>
-      ) : null}
       {isOwner ? <MemberAccessSheet userId={access.userId} onClose={access.close} /> : null}
     </div>
   );

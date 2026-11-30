@@ -320,11 +320,10 @@ function GroupDetail({
           </div>
         ) : null}
         {creates > 0 && options.data ? (
-          <Field className="mt-3" label="Responsável padrão" hint="Recebe as tarefas das recorrentes criadas agora. Dá para trocar em cada uma depois.">
+          <Field className="mt-3" label="Responsável padrão">
             <MemberPicker value={assigneeId || options.data.me.id} onChange={setAssigneeId} members={options.data.members} meFirst />
           </Field>
         ) : null}
-        <p className="mt-3 text-caption text-muted">Prazos, metas e responsável padrão são sugestões; ajuste em cada tarefa recorrente depois de aplicar. Aplicar de novo não duplica nada.</p>
       </Modal>
 
       <Modal

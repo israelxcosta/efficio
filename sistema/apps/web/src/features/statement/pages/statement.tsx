@@ -137,7 +137,7 @@ export default function StatementPage() {
         <BalanceTile label="Entradas" value={data?.totalIn} loading={statement.isPending} tone="income" icon={<ArrowDownLeft />} hint={data?.pendingIn ? `+ ${formatBRL(data.pendingIn)} previsto` : undefined} />
         <BalanceTile label="Saídas" value={data ? -data.totalOut : undefined} loading={statement.isPending} tone="expense" icon={<ArrowUpRight />} hint={data?.pendingOut ? `- ${formatBRL(data.pendingOut)} previsto` : undefined} />
         <BalanceTile label="Saldo final" value={data?.closingBalance} loading={statement.isPending} strong />
-        <BalanceTile label="Saldo previsto" value={data?.projectedClosingBalance} loading={statement.isPending} hint="Inclui pendentes do período" className="col-span-2 lg:col-span-1" />
+        <BalanceTile label="Saldo previsto" value={data?.projectedClosingBalance} loading={statement.isPending} className="col-span-2 lg:col-span-1" />
       </MiniStatGroup>
 
       <Card className="overflow-hidden">

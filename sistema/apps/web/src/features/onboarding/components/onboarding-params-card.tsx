@@ -191,10 +191,10 @@ export function OnboardingParamsCard({ form, readOnly }: { form: Form; readOnly:
 
         <Group title="Prazos internos" help="Dias do mês seguinte, salvo indicação. Aparecem como “dia 10”, “dia 1º”.">
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Field label="Notas fiscais e extratos" hint="Dia do mês seguinte." error={d?.documentsDay?.message}>
+            <Field label="Notas fiscais e extratos" error={d?.documentsDay?.message}>
               <Input type="number" min={1} max={31} {...register('deadlines.documentsDay', num)} />
             </Field>
-            <Field label="Maquininhas e PIX" hint="Dia do relatório de vendas." error={d?.cardsDay?.message}>
+            <Field label="Maquininhas e PIX" error={d?.cardsDay?.message}>
               <Input type="number" min={1} max={31} {...register('deadlines.cardsDay', num)} />
             </Field>
             <Field
@@ -210,23 +210,23 @@ export function OnboardingParamsCard({ form, readOnly }: { form: Form; readOnly:
                 ))}
               </Select>
             </Field>
-            <Field label="Variáveis da folha" hint="Faltas, horas extras e comissões." error={d?.payrollVariablesDay?.message}>
+            <Field label="Variáveis da folha" error={d?.payrollVariablesDay?.message}>
               <Input type="number" min={1} max={31} {...register('deadlines.payrollVariablesDay', num)} />
             </Field>
             <Field label="Pró-labore" aside={<Suggestion name="deadlines.proLaboreDay" />} error={d?.proLaboreDay?.message}>
               <Input type="number" min={1} max={31} {...register('deadlines.proLaboreDay', num)} />
             </Field>
-            <Field label="Admissão (dias úteis antes)" hint="Antes do 1º dia de trabalho." error={d?.admissionBusinessDays?.message}>
+            <Field label="Admissão (dias úteis antes)" error={d?.admissionBusinessDays?.message}>
               <Input type="number" min={0} max={30} {...register('deadlines.admissionBusinessDays', num)} />
             </Field>
-            <Field label="Férias (dias antes)" hint="Pedido ao escritório antes da saída." error={d?.vacationDaysBefore?.message}>
+            <Field label="Férias (dias antes)" error={d?.vacationDaysBefore?.message}>
               <Input type="number" min={0} max={60} {...register('deadlines.vacationDaysBefore', num)} />
             </Field>
             <Field label="Validade do link (dias)" error={d?.linkDays?.message}>
               <Input type="number" min={1} max={90} {...register('deadlines.linkDays', num)} />
             </Field>
             <div className="grid grid-cols-2 gap-2">
-              <Field label="DEFIS: dia" hint="Dados anuais do Simples Nacional." error={d?.defisDay?.message}>
+              <Field label="DEFIS: dia" error={d?.defisDay?.message}>
                 <Input type="number" min={1} max={31} {...register('deadlines.defisDay', num)} />
               </Field>
               <Field label="Mês" error={d?.defisMonth?.message}>

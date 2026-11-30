@@ -78,7 +78,6 @@ export function ProfileTab() {
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
               <div className="min-w-0">
                 <p className="text-body-sm font-semibold text-fg">Tema</p>
-                <p className="text-caption text-muted">Claro, escuro ou o mesmo do sistema.</p>
               </div>
               <SegmentedControl
                 ariaLabel="Tema"
@@ -95,7 +94,6 @@ export function ProfileTab() {
               <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
                 <div className="min-w-0">
                   <p className="text-body-sm font-semibold text-fg">Painel financeiro</p>
-                  <p className="text-caption text-muted">Cards exibidos, tamanhos e cards ocultos pelo botão de olho.</p>
                 </div>
                 <Button variant="outline" asChild>
                   <Link to="/financeiro?personalizar=1">

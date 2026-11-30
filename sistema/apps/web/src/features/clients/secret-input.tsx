@@ -41,7 +41,7 @@ export function SecretInput({
   resetKey,
 }: {
   label: string;
-  hint: string;
+  hint?: string;
   /** Whether a value is stored (the client's `credentials` flag). */
   stored: boolean;
   value: CredentialUpdateInput | undefined;

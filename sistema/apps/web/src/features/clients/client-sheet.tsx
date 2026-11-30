@@ -478,7 +478,6 @@ export function ClientSheet({
             <Field
               label="Vencimento do honorário"
               error={e.feeDueDay?.message}
-              hint="No mês seguinte à competência (dia 31 vira o último dia em meses curtos)"
             >
               <Select {...register('feeDueDay', { valueAsNumber: true })}>
                 {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
@@ -542,7 +541,6 @@ export function ClientSheet({
               render={({ field }) => (
                 <SecretInput
                   label="Código de acesso do Simples Nacional"
-                  hint="Usado no portal do Simples Nacional. Fica cifrado; só quem tem permissão vê."
                   stored={Boolean(client?.credentials.simplesAccessCode)}
                   value={field.value}
                   onChange={field.onChange}
@@ -563,7 +561,6 @@ export function ClientSheet({
               render={({ field }) => (
                 <SecretInput
                   label="Senha do contador"
-                  hint="Senha do escritório nos portais deste cliente. Fica cifrada; só quem tem permissão vê."
                   stored={Boolean(client?.credentials.accountantPassword)}
                   value={field.value}
                   onChange={field.onChange}
@@ -620,7 +617,6 @@ export function ClientSheet({
           {full ? (
             <Field
               label="CPF do responsável"
-              hint="Usado no contrato de prestação de serviços."
               error={e.responsibleDocument?.message}
             >
               {masked('responsibleDocument', formatCPF, {

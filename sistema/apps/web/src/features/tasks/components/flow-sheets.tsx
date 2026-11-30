@@ -509,7 +509,7 @@ export function FlowBuilderSheet({ open, onOpenChange, options, onCreated }: Flo
           <Field label="Nome do processo*" error={errors.title}>
             <Input data-autofocus maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ex.: Alteração contratual da Padaria Pão Dourado" />
           </Field>
-          <Field label="Cliente" hint="Vale para todas as etapas.">
+          <Field label="Cliente">
             <ClientPicker value={clientId || INTERNAL} onChange={setClientId} clients={options.clients} allowInternal />
           </Field>
           <div className="flex flex-col gap-2">

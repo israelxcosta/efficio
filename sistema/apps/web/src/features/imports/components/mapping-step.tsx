@@ -132,14 +132,14 @@ export function MappingStep({ content, mapping, onChange, apiColumns, live }: Ma
               </Field>
             </div>
           ) : (
-            <Field label="Coluna do valor" hint="Valores negativos são saídas; positivos, entradas.">
+            <Field label="Coluna do valor">
               <Select value={String(mapping.amountColumn)} onChange={(e) => set({ amountColumn: Number(e.target.value) })}>
                 {columnOptions()}
               </Select>
             </Field>
           )}
         </fieldset>
-        <Field label="Identificador do lançamento (opcional)" hint="Código único do banco por linha: evita duplicar ao importar de novo.">
+        <Field label="Identificador do lançamento (opcional)">
           <Select
             value={mapping.idColumn === null || mapping.idColumn === undefined ? '' : String(mapping.idColumn)}
             onChange={(e) => set({ idColumn: e.target.value === '' ? null : Number(e.target.value) })}

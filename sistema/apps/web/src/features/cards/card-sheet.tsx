@@ -108,7 +108,7 @@ export function CardSheet({ open, onOpenChange, card }: { open: boolean; onOpenC
           <Controller control={control} name="limit" render={({ field }) => <MoneyInput value={field.value} onChange={field.onChange} />} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Dia de fechamento" hint="Compras a partir deste dia vão para a próxima fatura" error={formState.errors.closingDay?.message}>
+          <Field label="Dia de fechamento" error={formState.errors.closingDay?.message}>
             <Select {...register('closingDay', { valueAsNumber: true })}>
               {DAYS.map((d) => <option key={d} value={d}>Dia {d}</option>)}
             </Select>
@@ -119,7 +119,7 @@ export function CardSheet({ open, onOpenChange, card }: { open: boolean; onOpenC
             </Select>
           </Field>
         </div>
-        <Field label="Conta para pagamento da fatura" hint="Sugerida ao pagar a fatura">
+        <Field label="Conta para pagamento da fatura">
           <Controller
             control={control}
             name="defaultAccountId"

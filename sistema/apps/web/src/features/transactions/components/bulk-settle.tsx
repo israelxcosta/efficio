@@ -137,7 +137,7 @@ export function BulkSettleDialog({
         <Field label={income ? 'Recebidos em' : 'Pagos em'}>
           <Input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
         </Field>
-        <Field label={income ? 'Forma de recebimento' : 'Forma de pagamento'} hint="Em branco, cada lançamento mantém a sua.">
+        <Field label={income ? 'Forma de recebimento' : 'Forma de pagamento'}>
           <Select aria-label={income ? 'Forma de recebimento' : 'Forma de pagamento'} value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod | '')}>
             <option value="">Manter a de cada lançamento</option>
             {PAYMENT_METHODS.map((m) => (
@@ -161,7 +161,6 @@ export function BulkSettleDialog({
             </Select>
           </Field>
         ) : null}
-        <p className="text-caption text-muted">Juros, multa e desconto não entram na baixa em lote: para isso, dê baixa no lançamento.</p>
       </div>
     </Modal>
   );

@@ -148,7 +148,7 @@ export function FileStep({
         ) : null}
       </div>
 
-      <Field label="Importar para" hint="Escolha a conta do extrato ou o cartão da fatura.">
+      <Field label="Importar para">
         <Select value={source} onChange={(e) => onSource(e.target.value)}>
           <option value="">Selecione a conta ou o cartão</option>
           <optgroup label="Contas">
