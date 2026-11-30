@@ -52,6 +52,11 @@ Segurança (auditoria + correção com teste de regressão, um por linguagem/cam
 - `security-pentest-dast` — teste de invasão local (WSTG, API Top 10); reporta com prova, não corrige.
 - `security-sast-sca` — SAST (semgrep), dependências (osv), segredos (gitleaks), IaC e SBOM; reporta.
 - `security-privacy-lgpd` — privacidade/LGPD: ROPA, criptografia por campo, retenção, direitos do titular.
+- `security-auth-login` — login seguro: senha, força bruta, MFA, sessões/refresh, reset, convites; prova com teste.
+- `security-producao-vps` — servidor de produção (Hostinger/Ubuntu/Docker/Caddy): SSH, portas, TLS, segredos, backups.
+
+Roteiro da auditoria completa (varreduras + agentes em paralelo + critério de produção): skill
+`.claude/skills/auditoria-seguranca`.
 
 ## Regras
 
