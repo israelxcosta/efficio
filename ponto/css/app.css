@@ -57,6 +57,8 @@ input, select, textarea { font: inherit; color: var(--text); border: 1px solid v
 input:focus, select:focus, textarea:focus { outline: 2px solid rgba(0,74,173,.25); border-color: var(--blue); }
 input[type=checkbox] { width: auto; }
 input.t { width: 4.6rem; text-align: center; padding: .35rem .3rem; font-variant-numeric: tabular-nums; }
+#grid input.t { width: 3.7rem; padding: .3rem .15rem; }
+#grid td, #grid th { padding: .35rem .3rem; }
 .field { margin-bottom: .8rem; }
 .check { display: flex; gap: .45rem; align-items: center; font-weight: 500; color: var(--text); font-size: .88rem; margin: 0; }
 .hint { font-size: .75rem; color: var(--muted); margin-top: .2rem; }
