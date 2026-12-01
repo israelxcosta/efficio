@@ -292,6 +292,9 @@ export function expectedFor(date, employee, db, rules) {
     d = j?.dias?.[wd] ?? (j ? { folga: true } : { folga: wd === 0 || wd === 6, dsr: wd === 0 });
     if (!j && !d.folga) d = { periodos: [['08:00', '12:00'], ['13:00', '17:48']] };
   }
+  const plan = db.planejado?.[employee.id]?.[date]; // escala gerada e aplicada (tem prioridade)
+  if (plan) d = plan.periodos ? { periodos: plan.periodos } : { folga: true, dsr: !!plan.dsr };
+  const porEscala = !!(esc || plan);
   let periodos = [];
   let tipo;
   let dayType;
@@ -299,10 +302,10 @@ export function expectedFor(date, employee, db, rules) {
   if (scheduled) {
     periodos = d.periodos;
     tipo = 'trabalho';
-    dayType = !esc && wd === 6 ? 'sabado' : 'util';
+    dayType = !porEscala && wd === 6 ? 'sabado' : 'util';
   } else {
-    tipo = d?.dsr || (!esc && wd === 0) ? 'dsr' : 'folga';
-    dayType = esc ? (d?.dsr ? 'domingo' : 'folga') : wd === 6 ? 'sabado' : wd === 0 ? 'domingo' : 'folga';
+    tipo = d?.dsr || (!porEscala && wd === 0) ? 'dsr' : 'folga';
+    dayType = porEscala ? (d?.dsr ? 'domingo' : 'folga') : wd === 6 ? 'sabado' : wd === 0 ? 'domingo' : 'folga';
   }
   const hol = findHoliday(date, db.feriados);
   let periodosPrevistos = periodos;
@@ -323,7 +326,7 @@ export function expectedFor(date, employee, db, rules) {
     }
   }
   const minutos = Math.round(weigh(toPairs(toAbs(periodos.flat())), R).weighted);
-  return { date, tipo, dayType, periodos, periodosPrevistos, minutos, abonoMin, feriado: hol?.nome || null, ausencia: aus || null, origem: esc ? 'escala' : 'jornada' };
+  return { date, tipo, dayType, periodos, periodosPrevistos, minutos, abonoMin, feriado: hol?.nome || null, ausencia: aus || null, origem: plan ? 'escala gerada' : esc ? 'escala' : 'jornada' };
 }
 
 export function divisorFor(employee, db) {

@@ -4,6 +4,7 @@ import { esc, monthOptions } from './ui.js';
 import * as cad from './views/cadastros.js';
 import * as op from './views/operacao.js';
 import * as res from './views/resultados.js';
+import { gerador } from './views/gerador.js';
 
 // [título, view, contexto: 'emp' (funcionário + mês) | 'month' | null]
 const ROUTES = {
@@ -11,6 +12,7 @@ const ROUTES = {
   cartao: ['Cartão de ponto', op.cartao, 'emp'],
   importar: ['Importar cartão de ponto', op.importar, 'emp'],
   ausencias: ['Atestados e ausências', cad.ausencias, null],
+  gerador: ['Gerador de escala', gerador, null],
   apuracao: ['Apuração e espelho de ponto', res.apuracao, 'emp'],
   analise: ['Conformidade legal e sugestões de melhoria', res.analise, 'month'],
   funcionarios: ['Funcionários', cad.funcionarios, null],

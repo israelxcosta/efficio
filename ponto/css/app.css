@@ -141,3 +141,17 @@ textarea.raw { font-family: ui-monospace, monospace; font-size: .78rem; min-heig
   .sign div { border-top: 1px solid #333; width: 38%; text-align: center; padding-top: .3rem; }
   .alert { break-inside: avoid; }
 }
+
+/* gerador de escala */
+.lvbtn { width: 34px; height: 30px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer; font: inherit; font-weight: 700; opacity: .45; }
+.lvbtn.on { opacity: 1; box-shadow: 0 0 0 2px var(--blue-darker); }
+.lvchip { display: inline-block; min-width: 22px; padding: 0 .3rem; border-radius: 6px; font-weight: 700; font-size: .78rem; text-align: center; }
+.lv1 { background: #d9f2e3; color: #11643a; } .lv2 { background: #e5f3c9; color: #4b6a10; } .lv3 { background: #fff1c2; color: #7a5b00; }
+.lv4 { background: #ffd9b3; color: #8a4300; } .lv5 { background: #ffc7c2; color: #9b1c12; }
+table.escala td.tt { text-align: center; padding: .25rem .2rem; font-size: .78rem; line-height: 1.15; min-width: 52px; }
+table.escala td.tt small { display: block; font-size: .66rem; opacity: .8; }
+table.escala th.wk, table.escala td.wk { border-left: 2px solid var(--blue); }
+.tt.t-A { background: #e3edff; color: #0a3d91; } .tt.t-F { background: #0a3d91; color: #fff; } .tt.t-I { background: #d5f2ef; color: #0b5e57; }
+.tt.t-M { background: #efe5ff; color: #4a1f8f; } .tt.t-U { background: #e3edff; color: #0a3d91; }
+.tt.t-off { background: #f1f3f7; color: var(--muted); font-weight: 600; } .tt.t-fe { background: #fafbfd; color: #b6bdca; }
+table.heat td { min-width: 34px; font-size: .78rem; padding: .3rem .2rem; }
