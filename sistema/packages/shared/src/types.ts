@@ -1355,6 +1355,8 @@ export interface TaskClientOption {
   taxRegime: TaxRegime;
   status: ClientStatus;
   contractStartDate: ISODate;
+  /** Opening of the company: when later than the contract, tasks start from it (`serviceStartDate`). */
+  openedAt?: ISODate | null;
   inactivatedAt: ISODate | null;
 }
 

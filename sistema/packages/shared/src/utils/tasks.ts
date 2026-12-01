@@ -179,6 +179,15 @@ export function isBusinessDay(date: ISODate, holidays: HolidayCalendar = NATIONA
   return dow !== 0 && dow !== 6 && !holidays(date);
 }
 
+/**
+ * First day the office serves the client (owner's rule, 01/12/2026): the contract start, or the company's
+ * opening when it came later — a company only has obligations once it exists. Recurring tasks of groups
+ * and regimes and the fees start at the competence of this date (due in the following month).
+ */
+export function serviceStartDate(contractStartDate: ISODate, openedAt?: ISODate | null): ISODate {
+  return openedAt && openedAt > contractStartDate ? openedAt : contractStartDate;
+}
+
 /** Moves a deadline off a non-business day: to the previous business day, the next one, or keeps it. */
 export function adjustToBusinessDay(
   date: ISODate,

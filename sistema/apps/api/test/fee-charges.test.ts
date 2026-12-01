@@ -159,6 +159,19 @@ describe('Gerar honorários', () => {
     expect(new Set((await incomes()).map((t) => t.subcategory.id)).size).toBe(1);
   });
 
+  it('starts at the later of the company opening and the contract start (owner, 01/12/2026)', async () => {
+    // The office opened the company: contract from 01/09/2026, company opened on 05/11/2026.
+    const opened = await createClient(c, { name: 'Recém Aberta Ltda', document: '11.444.777/0001-61', contractStartDate: '2026-09-01', openedAt: '2026-11-05' }, [
+      { amount: 60000 },
+    ]);
+    const skippedIn = async (competence: string) =>
+      (await generate({ competence, dryRun: true })).body.skipped.find((s: { clientId: string }) => s.clientId === opened)?.reason;
+    expect(await skippedIn('2026-10')).toBe('not_started');
+    const nov = await generate({ competence: '2026-11', dryRun: true });
+    // Competence 11/2026, due in 12/2026 (default day 10).
+    expect(nov.body.created.find((x: { clientId: string }) => x.clientId === opened)).toMatchObject({ amount: 60000, dueDate: '2026-12-10' });
+  });
+
   it('follows the due day of each client, also when it changes', async () => {
     const ids = await seedOffice();
     const client = (await c.get(`/clients/${ids.software}`)).body;

@@ -1,33 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  adjustToBusinessDay,
-  competenceOfPeriod,
-  dateInTimeZone,
-  deadlinesFrom,
-  dueBucketOf,
-  easterSunday,
-  fileExtension,
-  isBusinessDay,
-  isTargetMissed,
-  isTaskOverdue,
-  nationalHolidayName,
-  nationalHolidays,
-  nextOccurrences,
-  NO_HOLIDAYS,
-  occurrencesInCompetence,
-  occurrenceSituationOf,
-  occurrenceStatusOf,
-  occursInCompetence,
-  recurringMonths,
-  recurringTaskInputSchema,
-  sanitizeFileName,
-  taskAttachmentInputSchema,
-  taskCalendarQuerySchema,
-  taskInputSchema,
-  taskStatusInputSchema,
-  taskUpdateSchema,
-  type RecurringSchedule,
-} from '../src';
+import { adjustToBusinessDay, competenceOfPeriod, dateInTimeZone, deadlinesFrom, dueBucketOf, easterSunday, fileExtension, isBusinessDay, isTargetMissed, isTaskOverdue, nationalHolidayName, nationalHolidays, nextOccurrences, NO_HOLIDAYS, occurrencesInCompetence, occurrenceSituationOf, occurrenceStatusOf, occursInCompetence, recurringMonths, recurringTaskInputSchema, sanitizeFileName, taskAttachmentInputSchema, taskCalendarQuerySchema, taskInputSchema, taskStatusInputSchema, taskUpdateSchema, type RecurringSchedule, serviceStartDate } from '../src';
 
 const monthly: RecurringSchedule = {
   period: 'monthly',
@@ -273,5 +245,14 @@ describe('task schemas', () => {
     expect(taskAttachmentInputSchema.safeParse({ fileName: 'x.svg', contentType: 'image/svg+xml', content: 'PHN2Zz4=' }).success).toBe(false);
     expect(taskAttachmentInputSchema.safeParse({ fileName: 'x.html', contentType: 'text/html', content: 'PGh0bWw+' }).success).toBe(false);
     expect(taskAttachmentInputSchema.safeParse({ fileName: 'x.pdf', contentType: 'application/pdf', content: 'não é base64' }).success).toBe(false);
+  });
+});
+
+describe('serviceStartDate (owner, 01/12/2026)', () => {
+  it('is the later of the contract start and the company opening', () => {
+    expect(serviceStartDate('2026-09-01', '2026-11-05')).toBe('2026-11-05');
+    expect(serviceStartDate('2026-12-03', '2019-04-10')).toBe('2026-12-03');
+    expect(serviceStartDate('2026-09-01', null)).toBe('2026-09-01');
+    expect(serviceStartDate('2026-09-01')).toBe('2026-09-01');
   });
 });

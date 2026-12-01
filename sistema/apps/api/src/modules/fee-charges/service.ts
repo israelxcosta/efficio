@@ -13,6 +13,7 @@ import {
   feePeriodIndexAt,
   monthRange,
   parseISODate,
+  serviceStartDate,
   toISODate,
   type FeeEmployeesResponse,
   type feeEmployeesSchema,
@@ -96,6 +97,7 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
         name: contacts.name,
         tradeName: contacts.tradeName,
         contractStartDate: contacts.contractStartDate,
+        openedAt: contacts.openedAt,
         inactivatedAt: contacts.inactivatedAt,
         feeDueDay: contacts.feeDueDay,
       })
@@ -130,7 +132,8 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
     let reason: GenerateFeesSkipReason | null = null;
     let period: (typeof periods)[number] | undefined;
     if (already.has(client.id)) reason = 'already_generated';
-    else if (start > lastDay) reason = 'not_started';
+    // Contract not started, or the company not opened yet, in this competence (`serviceStartDate`).
+    else if (serviceStartDate(start, client.openedAt) > lastDay) reason = 'not_started';
     else if (client.inactivatedAt && client.inactivatedAt < firstDay) reason = 'inactive';
     else {
       period = periodOf.get(`${client.id}:${periodIndexFor(start, competence)}`);

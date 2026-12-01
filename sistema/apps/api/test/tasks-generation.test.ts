@@ -34,6 +34,50 @@ async function dropOccurrence(ws: string, recurringId: string, clientId: string,
     delete from tasks where workspace_id = ${ws} and recurring_task_id = ${recurringId} and client_id = ${clientId} and competence = ${competence}`);
 }
 
+describe('start of the tasks: company opening or contract start, whichever is later (owner, 01/12/2026)', () => {
+  it('opened in 11/2026 with an earlier contract: first obligation "ref. 11/2026", due in 12/2026; a later contract wins', async () => {
+    const { ana, carla, fiscal } = await office(app);
+    const ws = await workspaceOf(ana);
+    // DAS: refers to the previous month (apuração), due on the 20th.
+    const created = await ana.post('/tasks/recurring', {
+      assigneeId: ana.userId, name: 'DAS', departmentId: fiscal, dueDay: 20, referenceOffset: 1, regimes: ['simples_nacional'],
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.id as string;
+    const client = (patch: Record<string, unknown>, n: number) =>
+      ana.post('/clients', { name: `Aberta ${n} Ltda`, document: cnpj(77_000_000 + n), taxRegime: 'simples_nacional', simplesAnnex: 'III', ...patch });
+
+    // The office opened the company: contract signed in 09/2026, company opened on 05/11/2026.
+    const opened = await client({ contractStartDate: '2026-09-01', openedAt: '2026-11-05' }, 1);
+    // An existing company that moved to the office: opened in 2019, contract from 12/2026.
+    const moved = await client({ contractStartDate: '2026-12-03', openedAt: '2019-04-10' }, 2);
+    // Without the opening date (older registrations): the contract counts, as before.
+    const legacy = await client({ contractStartDate: '2026-09-01' }, 3);
+    for (const res of [opened, moved, legacy]) expect(res.status, JSON.stringify(res.body)).toBe(201);
+    await carla.get('/tasks/home');
+
+    const due = await rows<{ client_id: string; reference_month: string; due_date: string }>(sql`
+      select client_id, reference_month, due_date::text from tasks
+       where workspace_id = ${ws} and recurring_task_id = ${id} and status <> 'canceled' order by due_date`);
+    // Month the obligation refers to (apuração) → month of the legal due date (window: due in 10–12/2026).
+    const of = (clientId: string) => due.filter((t) => t.client_id === clientId).map((t) => `${t.reference_month}→${t.due_date.slice(0, 7)}`);
+    expect(of(opened.body.id)).toEqual(['2026-11→2026-12']);
+    expect(of(moved.body.id)).toEqual([]);
+    expect(of(legacy.body.id)).toEqual(['2026-09→2026-10', '2026-10→2026-11', '2026-11→2026-12']);
+
+    // Opening corrected to 01/12/2026: the first obligation is "ref. 12/2026", due in 01/2027 (outside
+    // the window); the untouched "ref. 11/2026" is canceled by the system.
+    const current = (await ana.get(`/clients/${opened.body.id}`)).body;
+    const { name, document, taxRegime, simplesAnnex, contractStartDate } = current;
+    expect((await ana.put(`/clients/${opened.body.id}`, { name, document, taxRegime, simplesAnnex, contractStartDate, openedAt: '2026-12-01' })).status).toBe(200);
+    await carla.get('/tasks/home');
+    const after = await rows<{ reference_month: string; status: string }>(sql`
+      select reference_month, status from tasks where workspace_id = ${ws} and recurring_task_id = ${id} and client_id = ${opened.body.id}`);
+    expect(after.filter((t) => t.status !== 'canceled')).toEqual([]);
+    expect(after.map((t) => t.status)).toEqual(['canceled']);
+  });
+});
+
 describe('generation marker', () => {
   it('reads do not regenerate the window once marked; editing the client or the recurring task invalidates it', async () => {
     const { ana, carla, fiscal } = await office(app);

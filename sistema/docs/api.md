@@ -373,6 +373,13 @@ ausente na edição mantém o valor gravado (formulários antigos não apagam a 
   Imune/Isenta, Outro), **anexo do Simples** (I–V, obrigatório só no Simples; descartado nos demais)
   e **data de início do contrato** (obrigatória), e o **dia de vencimento do honorário**
   (`feeDueDay`, 1–31, padrão 10; no mês seguinte à competência).
+- **Início do atendimento** (`serviceStartDate`, regra do dono de 01/12/2026): a mais tardia entre a
+  **data de abertura** e o **início do contrato**. Uma empresa aberta em 11/2026 começa com as tarefas
+  automáticas (grupos por regime e recorrentes) "ref. 11/2026", com vencimento em 12/2026. A primeira
+  cobrança de honorário também é a da competência 11/2026, que vence em 12/2026. Se o contrato for
+  posterior à abertura, vale o mês do contrato. O formulário exige as duas datas. Um cliente antigo
+  sem abertura usa só o contrato. O corte das tarefas olha o mês de referência (apuração), não o do
+  vencimento.
 - **Importar da Receita** (`GET /cnpj/:cnpj`): consulta a BrasilAPI (dados públicos da Receita
   Federal) **fora** da transação do banco e devolve os dados normalizados para o formulário — nada é
   gravado. A Receita só informa as opções pelo Simples/MEI; Presumido/Real e o anexo são escolhidos
@@ -1579,7 +1586,8 @@ item traz `state` (`applied`, `handmade` — "Já existe (feita à mão)", com `
 `keys` restringe os itens; `departments` escolhe o departamento de cada sugestão — sem ele, um existente
 com nome compatível, senão é criado com o nome sugerido (`departmentsCreated`); escritório sem
 departamentos recebe recorrentes sem departamento. Depois disso as recorrentes geram todo mês para cada
-cliente ativo do regime (cliente novo entra na leitura seguinte, ver o marcador de geração).
+cliente ativo do regime (cliente novo entra na leitura seguinte, ver o marcador de geração), a partir
+do mês de referência do início do atendimento (`serviceStartDate`: abertura ou contrato, o mais tardio).
 
 **Editar o grupo** (`registry`; auditoria `regime_group.included` / `.excluded` / `.restored`, com
 regime, chave e resultado — sem nomes). Grupo do escritório = itens do catálogo **menos os removidos** +

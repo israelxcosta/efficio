@@ -368,6 +368,7 @@ export async function clientOptions(
       taxRegime: contacts.taxRegime,
       status: contacts.status,
       contractStartDate: contacts.contractStartDate,
+      openedAt: contacts.openedAt,
       inactivatedAt: contacts.inactivatedAt,
     })
     .from(contacts)
@@ -380,6 +381,7 @@ export async function clientOptions(
     taxRegime: r.taxRegime ?? 'other',
     status: r.status,
     contractStartDate: r.contractStartDate!,
+    openedAt: r.openedAt,
     inactivatedAt: r.inactivatedAt,
   }));
 }

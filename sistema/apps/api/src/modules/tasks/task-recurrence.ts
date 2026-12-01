@@ -204,6 +204,7 @@ export async function assertClientActiveIn(ctx: Pick<TaskContext, 'db' | 'worksp
       taxRegime: contacts.taxRegime,
       status: contacts.status,
       contractStartDate: contacts.contractStartDate,
+      openedAt: contacts.openedAt,
       inactivatedAt: contacts.inactivatedAt,
     })
     .from(contacts)

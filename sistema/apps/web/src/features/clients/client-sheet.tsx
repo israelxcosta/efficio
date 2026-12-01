@@ -54,6 +54,12 @@ type MaskedField = 'document' | 'phone' | 'responsiblePhone' | 'zipCode' | 'resp
 const takesSimplesCode = (regime: string | undefined) =>
   (SIMPLES_ACCESS_REGIMES as readonly string[]).includes(regime ?? '');
 
+/**
+ * Opening date required in the form (owner's rule, 01/12/2026): tasks and fees start at the later of it
+ * and the contract start. The API still accepts older clients without it (then the contract counts).
+ */
+const openingRequired = () => ({ code: 'custom' as const, path: ['openedAt'], message: 'Informe a data de abertura' });
+
 /** The registration form (`clients`): the PATCH schema plus the annex rule (also checked by the API). */
 const registrationFormSchema = clientRegistrationInputSchema.superRefine((v, ctx) => {
   if (v.taxRegime === 'simples_nacional' && !v.simplesAnnex) {
@@ -63,8 +69,13 @@ const registrationFormSchema = clientRegistrationInputSchema.superRefine((v, ctx
       message: 'Selecione o anexo do Simples Nacional',
     });
   }
+  if (!v.openedAt) ctx.addIssue(openingRequired());
 });
-const fullResolver = zodResolver(clientInputSchema);
+const fullResolver = zodResolver(
+  clientInputSchema.superRefine((v, ctx) => {
+    if (!v.openedAt) ctx.addIssue(openingRequired());
+  }),
+);
 const registrationBase = zodResolver(registrationFormSchema) as unknown as Resolver<
   FormIn,
   unknown,
@@ -386,7 +397,7 @@ export function ClientSheet({
           <Field label="Nome fantasia" hint="Opcional" error={e.tradeName?.message}>
             <Input {...register('tradeName')} />
           </Field>
-          <Field label="Data de abertura" hint="Opcional" error={e.openedAt?.message}>
+          <Field label="Data de abertura" error={e.openedAt?.message}>
             <Input type="date" {...register('openedAt')} />
           </Field>
         </div>

@@ -12,6 +12,7 @@ import {
   RECURRENCE_PERIOD_LABELS,
   RECURRENCE_PERIODS,
   recurringMonths,
+  serviceStartDate,
   TAX_REGIME_LABELS,
   TAX_REGIMES,
   type ISODate,
@@ -265,11 +266,15 @@ export function holidaysText(year: number): string {
 // "Aplica-se a"
 // ---------------------------------------------------------------------------
 
-/** Clients active in a competence (contract started by then, not inactivated before its first day). */
+/** Clients active in a competence (served by then — `serviceStartDate` —, not inactivated before its first day). */
 export function activeInCompetence(clients: TaskClientOption[], competence: MonthKey): TaskClientOption[] {
   const first = `${competence}-01`;
   const last = `${addMonthKey(competence, 1)}-01`;
-  return clients.filter((c) => c.contractStartDate < last && (c.status === 'active' || (c.inactivatedAt !== null && c.inactivatedAt > first)));
+  return clients.filter(
+    (c) =>
+      serviceStartDate(c.contractStartDate, c.openedAt) < last &&
+      (c.status === 'active' || (c.inactivatedAt !== null && c.inactivatedAt > first)),
+  );
 }
 
 export interface AppliesTo {

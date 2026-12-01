@@ -278,6 +278,14 @@ describe('who a recurring task applies to', () => {
     expect(activeInCompetence(clients, '2026-10').map((c) => c.id)).toEqual(['a', 'b', 'c', 'd']);
   });
 
+  it('starts at the company opening when it came after the contract (owner, 01/12/2026)', () => {
+    const opened = client('g', 'simples_nacional', { contractStartDate: '2026-09-01', openedAt: '2026-11-05' });
+    expect(activeInCompetence([opened], '2026-10')).toEqual([]);
+    expect(activeInCompetence([opened], '2026-11')).toEqual([opened]);
+    const moved = client('h', 'simples_nacional', { contractStartDate: '2026-12-03', openedAt: '2019-04-10' });
+    expect(activeInCompetence([moved], '2026-11')).toEqual([]);
+  });
+
   it('words the column "Aplica-se a"', () => {
     expect(appliesToText({ regimes: ['simples_nacional', 'mei'], clientIds: [], excludedClientIds: ['x', 'y'], clientCount: 23 })).toBe('Simples Nacional e MEI · 23 clientes · 2 exceções');
     expect(appliesToText({ regimes: [], clientIds: ['1', '2', '3', '4'], excludedClientIds: [], clientCount: 4 })).toBe('4 clientes específicos');

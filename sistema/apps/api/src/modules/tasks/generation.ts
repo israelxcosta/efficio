@@ -30,6 +30,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import {
   addMonthKey,
   monthKey,
+  serviceStartDate,
   occurrencesInCompetence,
   type AssigneeSource,
   type ISODate,
@@ -95,6 +96,7 @@ export interface GenClient {
   taxRegime: TaxRegime | null;
   status: 'active' | 'inactive';
   contractStartDate: string | null;
+  openedAt?: string | null;
   inactivatedAt: string | null;
 }
 
@@ -118,9 +120,14 @@ export function scheduleOf(row: ScheduleColumns): RecurringSchedule {
   };
 }
 
-/** A client of the office in the competence: contract started by then, not inactivated before it began. */
-export function clientActiveIn(client: GenClient, competence: MonthKey): boolean {
-  if (!client.contractStartDate || monthKey(client.contractStartDate) > competence) return false;
+/**
+ * A client of the office in the competence: served by then (contract started and company opened,
+ * `serviceStartDate`), not inactivated before it began. `referenceMonth` is the month the obligation
+ * refers to (apuração): a company opened in 11/2026 starts with "ref. 11/2026", due in 12/2026, and owes
+ * nothing for October (owner's rule, 01/12/2026). Without it, the competence itself.
+ */
+export function clientActiveIn(client: GenClient, competence: MonthKey, referenceMonth: MonthKey = competence): boolean {
+  if (!client.contractStartDate || monthKey(serviceStartDate(client.contractStartDate, client.openedAt)) > referenceMonth) return false;
   return client.status === 'active' || (client.inactivatedAt !== null && client.inactivatedAt >= `${competence}-01`);
 }
 
@@ -183,6 +190,7 @@ export async function loadClients(ctx: Pick<TaskContext, 'db' | 'workspaceId'>):
       taxRegime: contacts.taxRegime,
       status: contacts.status,
       contractStartDate: contacts.contractStartDate,
+      openedAt: contacts.openedAt,
       inactivatedAt: contacts.inactivatedAt,
     })
     .from(contacts)
@@ -219,8 +227,8 @@ export function desiredOccurrences(defs: readonly GenDef[], clients: readonly Ge
         continue;
       }
       for (const client of clients) {
-        if (!clientActiveIn(client, competence) || !appliesTo(def, client)) continue;
-        for (const s of scheduled) out.push({ def, client, scheduled: s });
+        if (!appliesTo(def, client)) continue;
+        for (const s of scheduled) if (clientActiveIn(client, competence, s.referenceMonth)) out.push({ def, client, scheduled: s });
       }
     }
   }
@@ -506,9 +514,11 @@ export async function syncOpenOccurrences(
     if (!defActiveIn(def.row, competence)) continue;
     for (const x of occurrencesInCompetence(schedule, competence)) if (!byPeriod.has(x.periodKey)) byPeriod.set(x.periodKey, x);
   }
-  const appliesIn = (row: SyncRow, competence: MonthKey) => {
+  const appliesIn = (row: SyncRow, at: ScheduledOccurrence) => {
     const client = row.clientId ? clientById.get(row.clientId) : undefined;
-    return def.row.internal ? row.clientId === null : Boolean(client && clientActiveIn(client, competence) && appliesTo(def, client));
+    return def.row.internal
+      ? row.clientId === null
+      : Boolean(client && clientActiveIn(client, at.competence, at.referenceMonth) && appliesTo(def, client));
   };
   const notStarted: { row: SyncRow; scheduled: ScheduledOccurrence }[] = [];
   const stale: { row: SyncRow; note: string }[] = [];
@@ -520,9 +530,9 @@ export async function syncOpenOccurrences(
     // Internal occurrences (a task's recurrence without client) apply while their period exists.
     const applies = def.row.internal
       ? Boolean(scheduled) && row.clientId === null
-      : Boolean(scheduled && client && clientActiveIn(client, competence) && appliesTo(def, client));
+      : Boolean(scheduled && client && clientActiveIn(client, competence, scheduled.referenceMonth) && appliesTo(def, client));
     const moved = !scheduled ? byPeriod.get(row.periodKey!) : undefined;
-    const movesTo = moved && moved.competence !== competence && appliesIn(row, moved.competence) ? moved : undefined;
+    const movesTo = moved && moved.competence !== competence && appliesIn(row, moved) ? moved : undefined;
     if (row.status === 'canceled') {
       if (applies) restorable.push({ row, scheduled: scheduled! });
       else if (movesTo) restorable.push({ row, scheduled: movesTo });
@@ -543,7 +553,7 @@ export async function syncOpenOccurrences(
         : 'A tarefa recorrente foi encerrada antes desta competência'
       : endedByDate
         ? 'A recorrência foi encerrada antes desta data'
-        : !def.row.internal && client && clientActiveIn(client, competence) && !appliesTo(def, client)
+        : !def.row.internal && client && clientActiveIn(client, competence, scheduled?.referenceMonth) && !appliesTo(def, client)
           ? forTask
             ? 'A recorrência passou para outro cliente'
             : 'A tarefa recorrente deixou de se aplicar a este cliente (exceção ou regime)'
