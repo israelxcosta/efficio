@@ -92,15 +92,15 @@ describe('sessions', () => {
   it('changing the password signs out the other sessions', async () => {
     const user = await registerUser(app, 'Troca');
     const other = (await login(user.email)).json().token;
-    const wrong = await user.post('/auth/password', { currentPassword: 'nao-e-essa-1', newPassword: 'nova-senha-456' });
+    const wrong = await user.post('/auth/password', { currentPassword: 'nao-e-essa-1', newPassword: 'outra-frase-forte-456' });
     expect(wrong.status).toBe(422);
     const weak = await user.post('/auth/password', { currentPassword: TEST_PASSWORD, newPassword: 'curta' });
     expect(weak.status).toBe(400);
-    expect((await user.post('/auth/password', { currentPassword: TEST_PASSWORD, newPassword: 'nova-senha-456' })).status).toBe(204);
+    expect((await user.post('/auth/password', { currentPassword: TEST_PASSWORD, newPassword: 'outra-frase-forte-456' })).status).toBe(204);
     expect((await user.get('/accounts')).status).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/api/accounts', headers: bearer(other) })).statusCode).toBe(401);
     expect((await login(user.email)).statusCode).toBe(401);
-    expect((await login(user.email, 'nova-senha-456')).statusCode).toBe(200);
+    expect((await login(user.email, 'outra-frase-forte-456')).statusCode).toBe(200);
   });
 });
 
