@@ -94,7 +94,7 @@ export function apuracao(el, { go }) {
     <div class="card"><div class="card-head"><div><h2 style="margin:0">Espelho de ponto — ${MONTHS[ctx.month - 1]}/${ctx.year}</h2><small>${esc(st.empresa.nome)}${st.empresa.cnpj ? ` · CNPJ ${esc(st.empresa.cnpj)}` : ''}</small></div></div>
       <div class="espelho-head">
         <div><b>Funcionário</b>${esc(emp.nome)}</div><div><b>CPF / PIS</b>${esc(emp.cpf || '—')} ${emp.pis ? `/ ${esc(emp.pis)}` : ''}</div><div><b>Cargo</b>${esc(emp.cargo || '—')}</div><div><b>Admissão</b>${fmtDate(emp.admissao) || '—'}</div>
-        <div><b>Jornada / escala</b>${esc(vinculo(emp))}</div><div><b>Regra de cálculo</b>${esc(R.nome)}</div><div><b>Divisor / hora normal</b>${v.divisor} / ${brl(v.horaNormal)}</div><div><b>Salário + adicionais fixos</b>${brl(v.base)}${!v.base ? ' <span class="badge warn no-print">cadastre o salário</span>' : ''}</div>
+        <div><b>Jornada / escala</b>${esc(vinculo(emp))}</div><div><b>Regra de cálculo</b>${esc(R.nome)}</div>
         ${m.periodo ? `<div><b>Período apurado</b>${fmtDate(m.periodo.inicio)} a ${fmtDate(m.periodo.fim)}</div>` : ''}
       </div>
       <div class="table-wrap"><table><thead><tr><th>Data</th><th>Dia</th><th>Previsto</th><th>Marcações</th><th class="n">Trab.</th><th class="n">Extras</th><th>Faixas</th><th class="n">Not.</th><th class="n">HE not.</th><th class="n">Débito</th><th class="n">Abono</th><th class="n">Intra</th><th class="n">Inter</th><th>Ocorrências</th></tr></thead><tbody>
@@ -103,10 +103,10 @@ export function apuracao(el, { go }) {
         <td style="font-size:.8rem;white-space:nowrap">${esc(d.punches.join(' '))}${d.rec?.origem === 'importado' ? ' <span class="badge gray" title="Importado">imp</span>' : ''}</td>
         ${d.futuro ? '<td colspan="10"></td>' : `<td class="n">${dur(d.trabalhado)}</td><td class="n">${dur(d.extras)}</td><td style="font-size:.75rem">${d.faixas.map((f) => `${f.pct}%: ${fmtDur(f.min)}`).join('<br>')}</td>
         <td class="n">${dur(d.noturno)}</td><td class="n">${dur(d.extrasNoturnas)}</td><td class="n">${dur(d.debito)}</td><td class="n">${dur(d.abonado)}</td><td class="n">${dur(d.intra.suprimido)}</td><td class="n">${dur(d.inter.suprimido)}</td>
-        <td style="font-size:.75rem">${esc([d.rec?.obs, ...d.alertas.map((x) => x.msg)].filter(Boolean).join('; '))}</td>`}</tr>`).join('')}
+        <td style="font-size:.75rem">${esc([d.exp.ausencia ? `${d.exp.ausencia.tipo}${d.exp.ausencia.minutos ? ` (${fmtDur(d.exp.ausencia.minutos)})` : ''}` : '', d.rec?.obs].filter(Boolean).join('; '))}${d.alertas.length ? `<span class="no-print muted">${d.exp.ausencia || d.rec?.obs ? '; ' : ''}${esc(d.alertas.map((x) => x.msg).join('; '))}</span>` : ''}</td>`}</tr>`).join('')}
       </tbody><tfoot><tr><td colspan="4">Totais</td><td class="n">${dur(t.trabalhado)}</td><td class="n">${dur(t.extras)}</td><td></td><td class="n">${dur(t.noturno)}</td><td class="n">${dur(t.extrasNoturnas)}</td><td class="n">${dur(t.debito)}</td><td class="n">${dur(t.abonado)}</td><td class="n">${dur(t.intraSuprimido)}</td><td class="n">${dur(t.interSuprimido)}</td><td></td></tr></tfoot></table></div>
     </div>
-    <div class="grid g2">
+    <div>
       <div class="card"><h3>Resumo de horas</h3><table><tbody>
         <tr><td>Horas previstas</td><td class="n">${dur(t.previsto)}</td></tr>
         <tr><td>Horas trabalhadas (com hora noturna reduzida)</td><td class="n">${dur(t.trabalhado)}</td></tr>
@@ -122,27 +122,13 @@ export function apuracao(el, { go }) {
         <tr><td>Dias trabalhados</td><td class="n">${t.diasTrabalhados}</td></tr>
         ${m.banco ? `<tr><td><b>Banco de horas — crédito / débito / saldo do mês</b></td><td class="n"><b>${fmtDur(m.banco.credito)} / ${fmtDur(m.banco.debito)} / ${fmtDur(m.banco.saldo)}</b></td></tr>` : ''}
       </tbody></table></div>
-      <div class="card"><h3>Valores estimados</h3><table><tbody>
-        <tr><td>Hora normal (${brl(v.base)} ÷ ${v.divisor})</td><td class="n">${brl(v.horaNormal)}</td></tr>
-        ${v.he.map((h) => `<tr><td>HE ${esc(faixaLbl(h))} — ${num(h.min / 60)}h × ${brl(v.horaNormal)} × ${num(1 + h.pct / 100)}</td><td class="n">${brl(h.valor)}</td></tr>`).join('')}
-        <tr><td>Adicional noturno ${R.noturno.pct}% <span class="law">CLT 73</span></td><td class="n">${brl(v.noturno)}</td></tr>
-        <tr><td>Adicional noturno sobre HE noturnas <span class="law">OJ 97</span></td><td class="n">${brl(v.oj97)}</td></tr>
-        <tr><td>Dobra do 7º dia consecutivo trabalhado <span class="law">OJ 410</span></td><td class="n">${brl(v.oj410)}</td></tr>
-        <tr><td>Intervalo intrajornada (indenizatório após 11/11/2017) <span class="law">CLT 71 §4º</span></td><td class="n">${brl(v.intra)}</td></tr>
-        <tr><td>Interjornada <span class="law">OJ 355</span></td><td class="n">${brl(v.inter)}</td></tr>
-        <tr><td>Reflexo no DSR (${v.diasDSR} DSR/feriados ÷ ${v.diasUteis} dias úteis)${m.rules.interjornada.reflexoDSR ? ', inclui interjornada' : ''} <span class="law">Súm. 172</span></td><td class="n">${brl(v.dsr)}</td></tr>
-        <tr><td><b>Total de adicionais</b></td><td class="n"><b>${brl(v.total)}</b></td></tr>
-        <tr><td>Desconto de atrasos/faltas (referência)</td><td class="n neg">${brl(v.descontoDebito)}</td></tr>
-        ${v.dsrPerdidos ? `<tr><td>Perda de ${v.dsrPerdidos} DSR/feriado por falta injustificada <span class="law">Lei 605 art. 6º</span></td><td class="n neg">${brl(v.descontoDSR)}</td></tr>` : ''}
-      </tbody></table>
-      <p class="hint">Reflexos em 13º, férias + 1/3 e FGTS (8%) incidem sobre as parcelas salariais habituais (HE, adicional noturno e DSR). O intervalo intrajornada pós-reforma tem natureza indenizatória.</p></div>
     </div>
-    <div class="grid g2">
+    <div class="grid g2 no-print">
       <div class="card"><h3>Alertas de conformidade (${a.alertas.length})</h3>${a.alertas.map(alertHtml).join('') || '<p class="muted">Nenhum alerta no período. ✔</p>'}</div>
       <div class="card"><h3>Sugestões de melhoria (${a.sugestoes.length})</h3>${a.sugestoes.map(sugHtml).join('') || '<p class="muted">Sem sugestões para o período.</p>'}</div>
     </div>
     <div class="sign"><div>${esc(emp.nome)}<br><small>Empregado</small></div><div>${esc(st.empresa.responsavel || st.empresa.nome)}<br><small>Empregador</small></div></div>
-    <p class="hint">Apuração automatizada para conferência. Valide com a convenção coletiva aplicável e com o profissional responsável antes de lançar em folha ou utilizar em processo.</p>`;
+    <p class="hint no-print">Apuração automatizada para conferência. Valide com a convenção coletiva aplicável e com o profissional responsável antes de lançar em folha ou utilizar em processo.</p>`;
   $('#edit', el).addEventListener('click', () => go('cartao'));
   $('#print', el).addEventListener('click', async () => {
     if (!inArtifact) return window.print();
