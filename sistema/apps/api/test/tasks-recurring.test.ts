@@ -97,10 +97,11 @@ describe('recurring tasks: registry and generation', () => {
     expect(r.distribution).toEqual([{ assignee: { id: ana.userId, name: 'Ana Paula Ribeiro' }, source: 'default', count: 3 }]);
     void presumed;
 
-    // October to December were generated with the registry; November brings the client that starts then.
+    // October to December were generated with the registry. The client that starts in November joins with
+    // the obligation that refers to November (referenceOffset 1: due in December; owner's rule, 01/12/2026).
     const generated = await occurrenceRows(ws, r.id);
-    expect(generated.map((o) => o.competence)).toEqual([...Array(3).fill('2026-10'), ...Array(4).fill('2026-11'), ...Array(4).fill('2026-12')]);
-    expect(generated.filter((o) => o.client_id === startsInNovember).map((o) => o.competence)).toEqual(['2026-11', '2026-12']);
+    expect(generated.map((o) => o.competence)).toEqual([...Array(3).fill('2026-10'), ...Array(3).fill('2026-11'), ...Array(4).fill('2026-12')]);
+    expect(generated.filter((o) => o.client_id === startsInNovember).map((o) => o.competence)).toEqual(['2026-12']);
     expect(generated.some((o) => o.client_id === inactive || o.client_id === excluded || o.client_id === presumed)).toBe(false);
     expect(generated.find((o) => o.client_id === withResponsible && o.competence === '2026-10')).toMatchObject({
       assignee_id: ana.userId,
@@ -117,7 +118,7 @@ describe('recurring tasks: registry and generation', () => {
     await carla.get('/tasks');
     await carla.get('/tasks/home');
     await carla.get('/tasks/audit?competence=2026-10');
-    expect(await occurrenceRows(ws, r.id)).toHaveLength(11);
+    expect(await occurrenceRows(ws, r.id)).toHaveLength(10);
     // Outside the window: 422.
     expect((await ana.post('/tasks/recurring/generate', { competence: '2027-06' })).status).toBe(422);
 

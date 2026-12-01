@@ -127,9 +127,9 @@ describe('qa-gestao: cliente que muda de regime', () => {
     await updateClient(ana, loja, { contractStartDate: '2026-12-01' });
     await carla.get('/tasks/home');
     const open = (await occ(ws, das, loja)).filter((o) => OPEN.includes(o.status)).map((o) => o.competence);
-    // DEFECT: October (due today, overdue tomorrow) and November stay "A fazer" although the client was
-    // not a client then. Editing the recurring task would cancel them (same rule as the regime change).
-    expect(open, 'out/nov de um cliente cujo contrato começa em dezembro').toEqual(['2026-12']);
+    // Fixed (syncClientOccurrences): October and November are canceled. Since 01/12/2026 the first
+    // obligation is the one that refers to December (apuração 12/2026, due in 01/2027: outside the window).
+    expect(open, 'out/nov/dez de um cliente cujo contrato começa em dezembro').toEqual([]);
   });
 });
 
@@ -253,7 +253,7 @@ describe('qa-gestao: cliente inativado', () => {
 });
 
 describe('qa-gestao: cliente novo no meio da competência', () => {
-  it('contrato em 15/10 entra em outubro (regra: mês do início ≤ competência); contrato em 05/11 só a partir de novembro', async () => {
+  it('contrato em 15/10: primeira obrigação "ref. 10/2026" (vence em novembro); contrato em 05/11: "ref. 11/2026" (vence em dezembro)', async () => {
     const { ana, carla, fiscal } = await office(app);
     const ws = await workspaceOf(ana);
     const das = await recurring(ana, { name: 'DAS', departmentId: fiscal, assigneeId: carla.userId, dueDay: 20, regimes: ['simples_nacional'] });
@@ -262,16 +262,15 @@ describe('qa-gestao: cliente novo no meio da competência', () => {
     const outubro = await createClient(ana, { tradeName: 'Nova Out', contractStartDate: '2026-10-15' });
     const novembro = await createClient(ana, { tradeName: 'Nova Nov', contractStartDate: '2026-11-05' });
     await carla.get('/tasks/home');
+    // Owner's rule (01/12/2026): the first obligation refers to the month the service starts (apuração),
+    // due in the following month. The DAS due on 20/10 refers to September: the previous office's.
     expect((await occ(ws, das, outubro)).map((o) => [o.competence, o.due_date])).toEqual([
-      ['2026-10', '2026-10-20'],
       ['2026-11', '2026-11-19'],
       ['2026-12', '2026-12-18'],
     ]);
-    expect((await occ(ws, das, novembro)).map((o) => o.competence)).toEqual(['2026-11', '2026-12']);
-    // Point of attention (documented rule, not a defect): the ISS of October (due 09/10, before the
-    // contract started on 15/10) is generated too and is born overdue.
-    const issOct = (await occ(ws, iss, outubro))[0]!;
-    expect(issOct).toMatchObject({ competence: '2026-10', due_date: '2026-10-09', status: 'todo' });
+    expect((await occ(ws, das, novembro)).map((o) => o.competence)).toEqual(['2026-12']);
+    // The ISS due on 09/10 (before the contract) is no longer born overdue: the first one is November's.
+    expect((await occ(ws, iss, outubro)).map((o) => o.competence)).toEqual(['2026-11', '2026-12']);
   });
 });
 
