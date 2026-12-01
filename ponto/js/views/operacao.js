@@ -6,7 +6,7 @@ import { parseTimesheetText, parseAFD, mergeNightShifts, parseExpediente, period
 import { readWithClaude, iaDisponivel, readWithSample, sampleDisponivel } from '../ia.js';
 import { extractText, pdfToImages } from '../ocr.js';
 import { WEEKDAYS, WEEKDAYS_SHORT, fmtDate, parseHM, fmtHM, monthDays, weekday, MONTHS } from '../time.js';
-import { editAusencia, perText } from './cadastros.js';
+import { editAusencia, perText, lancarOcorrencia } from './cadastros.js';
 
 const S = () => store.state;
 const norm = (t) => {
@@ -52,15 +52,15 @@ export function cartao(el, { render, go }) {
       <p class="hint" style="margin:.6rem 0 0">Digite os horários (ex.: 0800 ou 8:00) — o cálculo é refeito ao sair do campo. Enter avança para o próximo campo. Jornadas que atravessam a meia-noite são lançadas no dia de início.</p></div>
     <div class="card" style="padding:0"><div class="table-wrap" style="max-height:none"><table id="grid"><thead><tr>
       <th>Data</th><th>Dia</th><th>Previsto</th>${Array.from({ length: nCols }, (_, i) => `<th class="c">${i % 2 ? 'S' : 'E'}${Math.floor(i / 2) + 1}</th>`).join('')}
-      <th class="n">Trab.</th><th class="n">Extras</th><th class="n">Noturno</th><th class="n">Débito</th><th class="n">Intra sup.</th><th class="n">Inter sup.</th><th></th><th>Obs.</th></tr></thead>
+      <th class="n">Trab.</th><th class="n">Extras</th><th class="n">Noturno</th><th class="n">Débito</th><th class="n">Intra sup.</th><th class="n">Inter sup.</th><th></th><th class="c">Ocorrência</th><th>Obs.</th></tr></thead>
       <tbody>${dates.map((d) => {
         const m = P[d]?.marcacoes || [];
         return `<tr data-d="${d}"><td>${fmtDate(d).slice(0, 5)}</td><td>${WEEKDAYS_SHORT[weekday(d)]}</td><td class="prev" style="white-space:nowrap;font-size:.78rem"></td>
         ${Array.from({ length: nCols }, (_, i) => `<td class="c"><input class="t" data-k="${i}" value="${esc(m[i] || '')}" inputmode="numeric" maxlength="5"></td>`).join('')}
-        <td class="n c-trab"></td><td class="n c-ext"></td><td class="n c-not"></td><td class="n c-deb"></td><td class="n c-intra"></td><td class="n c-inter"></td><td class="c-al"></td>
+        <td class="n c-trab"></td><td class="n c-ext"></td><td class="n c-not"></td><td class="n c-deb"></td><td class="n c-intra"></td><td class="n c-inter"></td><td class="c-al"></td><td class="c-oc" style="white-space:nowrap"></td>
         <td><input data-obs value="${esc(P[d]?.obs || '')}" style="min-width:120px;padding:.3rem .4rem"></td></tr>`;
       }).join('')}</tbody>
-      <tfoot><tr><td colspan="${3 + nCols}">Totais do mês</td><td class="n" id="t-trab"></td><td class="n" id="t-ext"></td><td class="n" id="t-not"></td><td class="n" id="t-deb"></td><td class="n" id="t-intra"></td><td class="n" id="t-inter"></td><td colspan="2"></td></tr></tfoot>
+      <tfoot><tr><td colspan="${3 + nCols}">Totais do mês</td><td class="n" id="t-trab"></td><td class="n" id="t-ext"></td><td class="n" id="t-not"></td><td class="n" id="t-deb"></td><td class="n" id="t-intra"></td><td class="n" id="t-inter"></td><td colspan="3"></td></tr></tfoot>
     </table></div></div>`;
 
   const recalc = () => {
@@ -70,6 +70,8 @@ export function cartao(el, { render, go }) {
       tr.className = rowClass(d);
       tr.querySelector('.prev').textContent = previstoText(d.exp);
       const set = (c, v) => (tr.querySelector(c).innerHTML = v);
+      const aus = d.exp.ausencia;
+      set('.c-oc', `${aus ? `<button type="button" class="badge ${aus.abona !== false ? 'ok' : 'bad'}" data-ocedit="${aus.id}" title="Editar ocorrência" style="border:0;cursor:pointer">${esc(aus.tipo.length > 18 ? `${aus.tipo.slice(0, 17)}…` : aus.tipo)}${aus.minutos ? ` ${dur(aus.minutos)}` : ''}</button> ` : ''}<button type="button" class="btn sm oc-add" data-oc="${d.date}" title="Lançar ocorrência (folga, atestado, abono…)" aria-label="Lançar ocorrência em ${fmtDate(d.date)}">+</button>`);
       if (d.futuro) {
         ['.c-trab', '.c-ext', '.c-not', '.c-deb', '.c-intra', '.c-inter', '.c-al'].forEach((c) => set(c, ''));
         return;
@@ -146,6 +148,12 @@ export function cartao(el, { render, go }) {
     render();
   });
   $('#aus', el).addEventListener('click', () => editAusencia(null, render, emp.id));
+  el.addEventListener('click', (e) => {
+    const add = e.target.closest('[data-oc]');
+    if (add) return lancarOcorrencia(emp, add.dataset.oc, recalc);
+    const ed = e.target.closest('[data-ocedit]');
+    if (ed) editAusencia(st.ausencias.find((a) => a.id === ed.dataset.ocedit), recalc);
+  });
   $('#mesInteiro', el)?.addEventListener('click', () => {
     delete st.apuracao[emp.id][`${year}-${String(month).padStart(2, '0')}`];
     store.log('Período apurado removido', `${emp.nome} ${month}/${year}`);

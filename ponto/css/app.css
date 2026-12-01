@@ -155,3 +155,16 @@ table.escala th.wk, table.escala td.wk { border-left: 2px solid var(--blue); }
 .tt.t-M { background: #efe5ff; color: #4a1f8f; } .tt.t-U { background: #e3edff; color: #0a3d91; }
 .tt.t-off { background: #f1f3f7; color: var(--muted); font-weight: 600; } .tt.t-fe { background: #fafbfd; color: #b6bdca; }
 table.heat td { min-width: 34px; font-size: .78rem; padding: .3rem .2rem; }
+
+/* ocorrência rápida */
+.oc-add { width: 28px; height: 28px; padding: 0; justify-content: center; font-weight: 700; font-size: 1rem; color: var(--blue); }
+.ocpick { margin: 0; cursor: pointer; }
+.ocpick input { position: absolute; opacity: 0; pointer-events: none; }
+.ocpick span { display: inline-block; padding: .45rem .8rem; border: 1px solid var(--border); border-radius: 999px; font-weight: 500; color: var(--text); font-size: .88rem; }
+.ocpick input:checked + span { background: var(--blue); border-color: var(--blue); color: #fff; }
+.ocpick input:focus-visible + span { outline: 2px solid rgba(0,74,173,.4); }
+/* cartão: data e dia fixos ao rolar para o lado */
+#grid th:nth-child(1), #grid td:nth-child(1) { position: sticky; left: 0; z-index: 2; background: var(--white); min-width: 52px; }
+#grid th:nth-child(2), #grid td:nth-child(2) { position: sticky; left: 52px; z-index: 2; background: var(--white); box-shadow: 1px 0 0 var(--border); }
+#grid thead th:nth-child(1), #grid thead th:nth-child(2) { background: var(--blue-soft); z-index: 3; }
+#grid tr.holiday td:nth-child(-n+2) { background: #fff8ec; } #grid tr.abono td:nth-child(-n+2) { background: #eefaf3; } #grid tr.weekend td:nth-child(-n+2) { background: #fafbfe; }

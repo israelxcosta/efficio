@@ -637,3 +637,80 @@ export function editAusencia(a, done, empId, data) {
   });
 }
 export { perText, minutesOf, hm };
+
+// ---------------------------------------------------------------- Ocorrência rápida no cartão de ponto
+const RAPIDAS = [
+  ['folga', 'Folga', 'Folga compensatória / banco de horas', true, 'dia'],
+  ['atestado', 'Atestado médico', 'Atestado médico', true, 'dia'],
+  ['abono', 'Abonar', 'Falta justificada (abonada pela empresa)', true, 'dia'],
+  ['horas', 'Abonar horas', 'Declaração de comparecimento', true, 'horas'],
+  ['falta', 'Falta injustificada', 'Falta injustificada', false, 'dia'],
+  ['ferias', 'Férias', 'Férias', true, 'dia'],
+  ['outro', 'Outra…', '', true, 'dia'],
+];
+
+/** Modal de lançamento rápido de ocorrência para um dia do cartão de ponto. */
+export function lancarOcorrencia(emp, data, done) {
+  const st = S();
+  const existentes = st.ausencias.filter((a) => a.funcionarioId === emp.id && a.inicio <= data && (a.fim || a.inicio) >= data);
+  const form = modal({
+    title: `Ocorrência — ${WEEKDAYS[weekday(data)]}, ${fmtDate(data)}`,
+    saveLabel: 'Lançar',
+    body: `<p class="hint" style="margin-top:0">${esc(emp.nome)}</p>
+    ${existentes.length ? `<div class="alert info" style="margin-bottom:.8rem"><b>Já lançado neste dia</b>${existentes.map((a) => `<div class="row" style="margin-top:.3rem"><span class="badge ${a.abona !== false ? 'ok' : 'bad'}">${esc(a.tipo)}</span><small>${fmtDate(a.inicio)}${a.fim && a.fim !== a.inicio ? ` a ${fmtDate(a.fim)}` : ''}${a.minutos ? ` · ${fmtDur(a.minutos)}` : ''}</small><span class="spacer"></span><button type="button" class="btn sm danger" data-rmaus="${a.id}">Remover</button></div>`).join('')}</div>` : ''}
+    <label>Tipo de ocorrência</label>
+    <div class="row" style="gap:.4rem;margin-bottom:.8rem">${RAPIDAS.map(([k, label], i) => `<label class="ocpick"><input type="radio" name="rap" value="${k}" ${i === 0 ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>
+    <div class="field" id="outroBox" hidden><label>Qual?</label><select name="tipoOutro">${TIPOS_AUSENCIA.map(([t, ab, base]) => `<option value="${esc(t)}" data-abona="${ab}">${esc(t)} — ${esc(base)}</option>`).join('')}</select></div>
+    <div class="grid g3"><div class="field"><label>De</label><input type="date" name="inicio" value="${data}"></div>
+      <div class="field"><label>Até</label><input type="date" name="fim" value="${data}"></div>
+      <div class="field"><label>Abrangência</label><select name="parcial"><option value="">Dia(s) inteiro(s)</option><option value="1">Horas por dia</option></select></div></div>
+    <div class="grid g2"><div class="field" id="horasBox" hidden><label>Horas por dia</label><input name="horas" placeholder="ex.: 2:30"></div>
+      <div class="field"><label>Observação / CID</label><input name="obs" placeholder="opcional"></div></div>
+    <label class="check"><input type="checkbox" name="abona" checked> Abona (não gera falta nem desconto)</label>
+    <p class="hint" id="ocHint"></p>`,
+    onOpen(f) {
+      const sync = () => {
+        const k = f.rap.value;
+        const r = RAPIDAS.find((x) => x[0] === k);
+        f.querySelector('#outroBox').hidden = k !== 'outro';
+        if (k === 'outro') f.abona.checked = f.tipoOutro.selectedOptions[0].dataset.abona === 'true';
+        else f.abona.checked = r[3];
+        if (r[4] === 'horas') f.parcial.value = '1';
+        else if (k !== 'outro') f.parcial.value = '';
+        f.querySelector('#horasBox').hidden = !f.parcial.value;
+        const tipo = k === 'outro' ? f.tipoOutro.value : r[2];
+        const base = TIPOS_AUSENCIA.find((x) => x[0] === tipo)?.[2] || '';
+        f.querySelector('#ocHint').textContent = `${tipo}${base ? ` — ${base}` : ''}`;
+      };
+      f.addEventListener('change', (e) => {
+        if (e.target.name === 'parcial') f.querySelector('#horasBox').hidden = !f.parcial.value;
+        else if (e.target.name !== 'abona') sync();
+      });
+      f.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-rmaus]');
+        if (!b) return;
+        const a = st.ausencias.find((x) => x.id === b.dataset.rmaus);
+        st.ausencias = st.ausencias.filter((x) => x.id !== b.dataset.rmaus);
+        store.log('Exclusão de ocorrência', `${emp.nome} ${a?.tipo} ${a?.inicio}`);
+        save('Ocorrência removida');
+        b.closest('.row').remove();
+        done?.();
+      });
+      sync();
+    },
+    onSave(f) {
+      const d = fd(f);
+      const r = RAPIDAS.find((x) => x[0] === d.rap);
+      const tipo = d.rap === 'outro' ? d.tipoOutro : r[2];
+      const minutos = d.parcial ? parseDurInput(d.horas) : 0;
+      if (d.parcial && !minutos) return toast('Informe as horas (ex.: 2:00)', 'err'), false;
+      const inicio = d.inicio || data;
+      const fim = d.fim && d.fim >= inicio ? d.fim : inicio;
+      st.ausencias.push({ id: uid(), funcionarioId: emp.id, tipo, inicio, fim, minutos: minutos || 0, abona: !!f.abona.checked, cid: '', obs: d.obs });
+      store.log('Lançamento de ocorrência', `${emp.nome}: ${tipo} ${fmtDate(inicio)}${fim !== inicio ? ` a ${fmtDate(fim)}` : ''}`);
+      save('Ocorrência lançada');
+      done?.();
+    },
+  });
+  return form;
+}
