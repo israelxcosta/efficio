@@ -17,7 +17,11 @@ export const ctx = {
   year: saved.year || prev.getFullYear(),
   month: saved.month || prev.getMonth() + 1,
   save() {
-    localStorage.setItem(KEY, JSON.stringify({ empId: this.empId, year: this.year, month: this.month }));
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ empId: this.empId, year: this.year, month: this.month }));
+    } catch {
+      /* armazenamento indisponível */
+    }
   },
   employee() {
     const list = store.state.funcionarios;

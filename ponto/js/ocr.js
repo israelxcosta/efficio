@@ -1,11 +1,17 @@
 // Extração de texto de PDF (pdf.js) e imagens/PDF escaneado (Tesseract.js, idioma português).
-const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
-const PDFJS_WORKER = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
-const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+import { VENDOR, absUrl } from './platform.js';
+
+// Com VENDOR definido (página publicada com as bibliotecas junto), tudo é carregado da própria origem.
+const PDFJS = VENDOR ? absUrl(`${VENDOR}pdfjs/pdf.min.mjs`) : 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+const PDFJS_WORKER = VENDOR ? absUrl(`${VENDOR}pdfjs/pdf.worker.min.mjs`) : 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+const TESSERACT = VENDOR ? absUrl(`${VENDOR}tesseract/tesseract.min.js`) : 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const TESS_OPTS = VENDOR
+  ? { workerPath: absUrl(`${VENDOR}tesseract/worker-wrapper.js`), corePath: absUrl(`${VENDOR}tesseract/core/`), langPath: absUrl(`${VENDOR}tesseract/lang`), workerBlobURL: false }
+  : {};
 
 let pdfjsP;
 let tessP;
-const loadPdfjs = () => (pdfjsP ||= import(PDFJS).then((lib) => {
+export const loadPdfjs = () => (pdfjsP ||= import(PDFJS).then((lib) => {
   lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
   return lib;
 }));
@@ -130,6 +136,7 @@ function preprocess(source) {
 async function ocrCanvases(canvases, onProgress) {
   const T = await loadTesseract();
   const worker = await T.createWorker('por', 1, {
+    ...TESS_OPTS,
     logger: (m) => m.status === 'recognizing text' && onProgress?.(`OCR: ${Math.round(m.progress * 100)}%`),
   });
   await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
@@ -187,4 +194,21 @@ export async function extractText(file, { onProgress, forceOcr = false } = {}) {
     return { texto: await ocrCanvases([preprocess(img)], onProgress), metodo: 'ocr', paginas: 1 };
   }
   return { texto: await file.text(), metodo: 'texto', paginas: 1 };
+}
+
+/** Renderiza as páginas de um PDF como imagens JPEG (para leitura por IA). */
+export async function pdfToImages(file, { maxPages = 5, scale = 2 } = {}) {
+  const pdfjs = await loadPdfjs();
+  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const out = [];
+  for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++) {
+    const page = await doc.getPage(i);
+    const vp = page.getViewport({ scale });
+    const c = document.createElement('canvas');
+    c.width = vp.width;
+    c.height = vp.height;
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    out.push(await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.92)));
+  }
+  return { images: out, paginas: doc.numPages };
 }

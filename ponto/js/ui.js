@@ -1,5 +1,6 @@
 // Helpers de interface.
 import { fmtDur, MONTHS } from './time.js';
+import { cap } from './platform.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -41,8 +42,25 @@ export function modal({ title, body, onSave, saveLabel = 'Salvar', wide = false,
   return form;
 }
 
-export function confirmBox(msg) {
-  return window.confirm(msg);
+/** Confirmação dentro da página (confirm() é bloqueado em páginas incorporadas). Resolve true/false. */
+export function confirmBox(msg, okLabel = 'Confirmar') {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (!done) {
+        done = true;
+        resolve(v);
+      }
+    };
+    const form = modal({ title: 'Confirmar', body: `<p style="margin:0">${esc(msg)}</p>`, saveLabel: okLabel, onSave: () => finish(true) });
+    const bg = form.closest('.modal-bg');
+    new MutationObserver((_, obs) => {
+      if (!document.body.contains(bg)) {
+        obs.disconnect();
+        finish(false);
+      }
+    }).observe(document.body, { childList: true });
+  });
 }
 
 export const fd = (form) => Object.fromEntries(new FormData(form).entries());
@@ -51,7 +69,17 @@ export function monthOptions(sel) {
   return MONTHS.map((m, i) => `<option value="${i + 1}" ${i + 1 === Number(sel) ? 'selected' : ''}>${m}</option>`).join('');
 }
 
-export function download(name, content, type = 'text/plain') {
+export async function download(name, content, type = 'text/plain') {
+  const dl = await cap('downloads');
+  if (dl) {
+    try {
+      await dl.save({ filename: name, data: content instanceof Blob ? content : new Blob([content], { type }) });
+      toast('Arquivo salvo');
+    } catch (e) {
+      if (e?.code !== 'declined') toast(`Não foi possível salvar o arquivo (${e?.code || 'erro'})`, 'err');
+    }
+    return;
+  }
   const blob = content instanceof Blob ? content : new Blob([content], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

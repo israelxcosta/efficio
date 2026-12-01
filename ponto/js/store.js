@@ -119,7 +119,11 @@ function load() {
 export const store = {
   state: load(),
   save() {
-    localStorage.setItem(KEY, JSON.stringify(this.state));
+    try {
+      localStorage.setItem(KEY, JSON.stringify(this.state));
+    } catch (e) {
+      console.error('Não foi possível salvar no navegador', e);
+    }
   },
   replace(s) {
     this.state = s;

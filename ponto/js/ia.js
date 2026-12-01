@@ -1,6 +1,7 @@
 // Leitura de cartões de ponto difíceis (manuscritos, relógio mecânico, fotos) com visão do Claude.
 // Opcional: usa a chave de API da própria empresa, guardada apenas neste navegador.
 import { isoDate, monthDays, parseHM, fmtHM } from './time.js';
+import { cap } from './platform.js';
 
 const SDK_URL = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.16.0/+esm';
 export const IA_MODEL = 'claude-opus-5-5';
@@ -18,6 +19,49 @@ export function setIaConfig(cfg) {
   else localStorage.setItem(KEY, JSON.stringify(cfg));
 }
 export const iaDisponivel = () => !!iaConfig().apiKey;
+
+/** Na página do Claude, a leitura usa a conta Claude de quem está usando (sem chave de API). */
+export async function sampleDisponivel() {
+  const sample = await cap('sample');
+  if (!sample) return null;
+  const lim = await sample.limits().catch(() => null);
+  return lim?.images ? { sample, maxImages: lim.images.maxCount } : null;
+}
+
+const EXEMPLO_JSON = '{"funcionario":{"nome":"","cpf":"","pis":"","matricula":""},"competencia":{"mes":11,"ano":2026},"registros":[{"dia":16,"mes":11,"ano":2026,"marcacoes":["09:58","16:34"],"ocorrencia":"","confianca":"alta","observacao":""}],"observacoes":""}';
+
+/** Lê o cartão com a capacidade "sample" (imagens). Mesmo retorno de parseTimesheetText. */
+export async function readWithSample(file, { year, month, onProgress, pdfToImages } = {}) {
+  const ok = await sampleDisponivel();
+  if (!ok) throw new Error('A leitura com IA não está disponível nesta visualização.');
+  onProgress?.('Preparando imagens…');
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  let images = [file];
+  if (isPdf) images = (await pdfToImages(file, { maxPages: ok.maxImages })).images;
+  images = images.slice(0, ok.maxImages);
+  onProgress?.('IA lendo o cartão (pode levar até 1–2 minutos; confirme a permissão se for solicitada)…');
+  const prompt = `${buildPrompt({ year, month })}
+
+As imagens anexadas são as páginas do cartão, em ordem. Responda somente com um objeto JSON neste formato (sem texto antes ou depois):
+${EXEMPLO_JSON}
+"ocorrencia" deve ser um destes valores: ${OCORRENCIAS.map((o) => `"${o}"`).join(', ')}. "confianca": "alta", "media" ou "baixa".`;
+  let data;
+  try {
+    data = await ok.sample.json(prompt, { images, modelTier: 'complex' });
+  } catch (e) {
+    const msg = {
+      not_granted: 'Permissão para usar o Claude não concedida.',
+      sampling_disabled: 'O Claude não está disponível para esta conta.',
+      rate_limited: 'Limite de uso atingido. Tente novamente mais tarde.',
+      image_rejected: 'Imagem recusada (formato ou tamanho). Tente outra imagem.',
+      invalid_json: 'A resposta da IA não veio no formato esperado. Tente novamente.',
+      refused: 'A IA recusou processar este arquivo.',
+    }[e?.code];
+    throw new Error(msg || `Falha na leitura por IA (${e?.code || e?.message || 'erro'}).`);
+  }
+  if (!data || !Array.isArray(data.registros)) throw new Error('A resposta da IA não trouxe os registros do cartão.');
+  return fromClaude(data, { year, month });
+}
 
 const OCORRENCIAS = ['', 'FOLGA', 'DSR', 'FERIADO', 'ATESTADO', 'FALTA', 'FERIAS', 'COMPENSADO', 'LICENCA', 'AFASTAMENTO', 'ABONO'];
 const obj = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });

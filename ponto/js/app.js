@@ -57,10 +57,12 @@ export function render() {
   const [title, view, kind] = ROUTES[key] || ROUTES.painel;
   document.getElementById('pageTitle').textContent = title;
   document.title = `${title} — Efficio Ponto`;
-  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#/${key}`));
+  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${key}`));
   ctxBar(kind);
-  const el = document.getElementById('view');
-  el.innerHTML = '';
+  // contêiner novo a cada tela: descarta os ouvintes de eventos da tela anterior
+  const old = document.getElementById('view');
+  const el = old.cloneNode(false);
+  old.replaceWith(el);
   try {
     view(el, { render, go });
   } catch (e) {
@@ -71,8 +73,8 @@ export function render() {
 }
 
 export function go(route) {
-  if (location.hash === `#/${route}`) render();
-  else location.hash = `#/${route}`;
+  if (location.hash.replace(/^#\/?/, '') === route) render();
+  else location.hash = `#${route}`;
 }
 
 window.addEventListener('hashchange', render);

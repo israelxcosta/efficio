@@ -42,7 +42,7 @@ export function funcionarios(el, { render, go }) {
   fill();
   $('#busca', el).addEventListener('input', fill);
   $('#novo', el).addEventListener('click', () => editFuncionario(null, render));
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.edit) editFuncionario(st.funcionarios.find((f) => f.id === b.dataset.edit), render);
@@ -53,7 +53,7 @@ export function funcionarios(el, { render, go }) {
     }
     if (b.dataset.del) {
       const f = st.funcionarios.find((x) => x.id === b.dataset.del);
-      if (!confirmBox(`Excluir ${f.nome}, com todas as marcações e ausências?`)) return;
+      if (!await confirmBox(`Excluir ${f.nome}, com todas as marcações e ausências?`)) return;
       st.funcionarios = st.funcionarios.filter((x) => x.id !== f.id);
       delete st.ponto[f.id];
       st.ausencias = st.ausencias.filter((a) => a.funcionarioId !== f.id);
@@ -139,7 +139,7 @@ const periodHeader = (n = 3) => Array.from({ length: n }, (_, k) => `<th class="
 // ---------------------------------------------------------------- Jornadas
 export function jornadas(el, { render }) {
   const st = S();
-  el.innerHTML = `<div class="card-head"><div><h2>Jornadas semanais</h2><small>Horário contratual por dia da semana. Para revezamentos (12x36, 6x1…) use <a href="#/escalas">Escalas</a>.</small></div><button class="btn primary" id="nova">+ Nova jornada</button></div>
+  el.innerHTML = `<div class="card-head"><div><h2>Jornadas semanais</h2><small>Horário contratual por dia da semana. Para revezamentos (12x36, 6x1…) use <a href="#escalas">Escalas</a>.</small></div><button class="btn primary" id="nova">+ Nova jornada</button></div>
   <div class="grid g2" id="lista"></div>`;
   $('#lista', el).innerHTML = st.jornadas.map((j) => {
     const sem = Object.values(j.dias || {}).reduce((s, d) => s + (d.folga ? 0 : minutesOf(d.periodos)), 0);
@@ -149,7 +149,7 @@ export function jornadas(el, { render }) {
       <div class="row" style="margin-top:.7rem"><small>${uso} funcionário(s)</small><span class="spacer"></span><button class="btn sm" data-dup="${j.id}">Duplicar</button><button class="btn sm" data-edit="${j.id}">Editar</button><button class="btn sm danger" data-del="${j.id}" ${uso ? 'disabled title="Em uso"' : ''}>Excluir</button></div></div>`;
   }).join('') || '<div class="card empty">Nenhuma jornada.</div>';
   $('#nova', el).addEventListener('click', () => editJornada(null, render));
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const j = st.jornadas.find((x) => x.id === (b.dataset.edit || b.dataset.dup || b.dataset.del));
@@ -159,7 +159,7 @@ export function jornadas(el, { render }) {
       save('Jornada duplicada');
       render();
     }
-    if (b.dataset.del && confirmBox(`Excluir a jornada "${j.nome}"?`)) {
+    if (b.dataset.del && await confirmBox(`Excluir a jornada "${j.nome}"?`)) {
       st.jornadas = st.jornadas.filter((x) => x.id !== j.id);
       save('Jornada excluída');
       render();
@@ -230,12 +230,12 @@ export function escalas(el, { render }) {
       <div class="row" style="margin-top:.7rem"><small>${uso} funcionário(s)</small><span class="spacer"></span><button class="btn sm" data-edit="${e.id}">Editar</button><button class="btn sm danger" data-del="${e.id}" ${uso ? 'disabled title="Em uso"' : ''}>Excluir</button></div></div>`;
   }).join('') || '<div class="card empty">Nenhuma escala.</div>';
   $('#nova', el).addEventListener('click', () => editEscala(null, render));
-  el.addEventListener('click', (ev) => {
+  el.addEventListener('click', async (ev) => {
     const b = ev.target.closest('button');
     if (!b) return;
     const e = st.escalas.find((x) => x.id === (b.dataset.edit || b.dataset.del));
     if (b.dataset.edit) editEscala(e, render);
-    if (b.dataset.del && confirmBox(`Excluir a escala "${e.nome}"?`)) {
+    if (b.dataset.del && await confirmBox(`Excluir a escala "${e.nome}"?`)) {
       st.escalas = st.escalas.filter((x) => x.id !== e.id);
       save('Escala excluída');
       render();
@@ -357,7 +357,7 @@ export function feriados(el, { render }) {
     },
   });
   $('#novo', el).addEventListener('click', () => edit(null));
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const f = st.feriados.find((x) => x.id === (b.dataset.edit || b.dataset.del));
@@ -397,7 +397,7 @@ export function regras(el, { render }) {
     <div class="row" style="margin-top:.7rem"><span class="spacer"></span><button class="btn sm" data-dup="${r0.id}">Duplicar</button><button class="btn sm" data-edit="${r0.id}">Editar</button><button class="btn sm danger" data-del="${r0.id}" ${uso || st.regras.length === 1 ? 'disabled' : ''}>Excluir</button></div></div>`;
   }).join('')}</div>`;
   $('#nova', el).addEventListener('click', () => editRegra(null, render));
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const r = st.regras.find((x) => x.id === (b.dataset.edit || b.dataset.dup || b.dataset.del));
@@ -407,7 +407,7 @@ export function regras(el, { render }) {
       save('Regra duplicada');
       render();
     }
-    if (b.dataset.del && confirmBox(`Excluir a regra "${r.nome}"?`)) {
+    if (b.dataset.del && await confirmBox(`Excluir a regra "${r.nome}"?`)) {
       st.regras = st.regras.filter((x) => x.id !== r.id);
       save('Regra excluída');
       render();
@@ -587,12 +587,12 @@ export function ausencias(el, { render }) {
     render();
   });
   $('#novo', el).addEventListener('click', () => editAusencia(null, render, filtro || ctx.empId));
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     const a = st.ausencias.find((x) => x.id === (b.dataset.edit || b.dataset.del));
     if (b.dataset.edit) editAusencia(a, render);
-    if (b.dataset.del && confirmBox('Excluir esta ausência?')) {
+    if (b.dataset.del && await confirmBox('Excluir esta ausência?')) {
       st.ausencias = st.ausencias.filter((x) => x.id !== a.id);
       store.log('Exclusão de ausência', `${nome(a.funcionarioId)} ${a.tipo} ${a.inicio}`);
       save('Ausência excluída');

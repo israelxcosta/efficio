@@ -3,8 +3,8 @@ import { ctx } from '../context.js';
 import { esc, toast, $, $$, dur, confirmBox, monthOptions } from '../ui.js';
 import { computeMonth, expectedFor, rulesFor } from '../engine.js';
 import { parseTimesheetText, parseAFD, mergeNightShifts, parseExpediente, periodFromFilename } from '../parser.js';
-import { readWithClaude, iaDisponivel } from '../ia.js';
-import { extractText } from '../ocr.js';
+import { readWithClaude, iaDisponivel, readWithSample, sampleDisponivel } from '../ia.js';
+import { extractText, pdfToImages } from '../ocr.js';
 import { WEEKDAYS, WEEKDAYS_SHORT, fmtDate, parseHM, fmtHM, monthDays, weekday, MONTHS } from '../time.js';
 import { editAusencia, perText } from './cadastros.js';
 
@@ -28,7 +28,7 @@ export function cartao(el, { render, go }) {
   const st = S();
   const emp = ctx.employee();
   if (!emp) {
-    el.innerHTML = `<div class="card empty">Cadastre um funcionário para lançar o cartão de ponto.<br><br><a class="btn primary" href="#/funcionarios">Ir para funcionários</a></div>`;
+    el.innerHTML = `<div class="card empty">Cadastre um funcionário para lançar o cartão de ponto.<br><br><a class="btn primary" href="#funcionarios">Ir para funcionários</a></div>`;
     return;
   }
   const { year, month } = ctx;
@@ -46,7 +46,7 @@ export function cartao(el, { render, go }) {
       <button class="btn" id="fill" title="Preenche os dias de trabalho sem marcação com o horário previsto">Preencher vazios com o previsto</button>
       <button class="btn" id="aus">+ Atestado / ausência</button>
       <button class="btn danger" id="clear">Limpar mês</button>
-      <a class="btn" href="#/importar">📥 Importar arquivo</a>
+      <a class="btn" href="#importar">📥 Importar arquivo</a>
       <button class="btn primary" id="apurar">Ver apuração →</button></div>
       ${st.apuracao?.[emp.id]?.[`${year}-${String(month).padStart(2, '0')}`] ? (() => { const pa = st.apuracao[emp.id][`${year}-${String(month).padStart(2, '0')}`]; return `<div class="alert info" style="margin:.7rem 0 0"><b>Período apurado: ${fmtDate(pa.inicio)} a ${fmtDate(pa.fim)}</b>Definido pelos arquivos importados — dias fora dele não são apurados nem viram falta. <button class="btn sm" id="mesInteiro" style="margin-left:.4rem">Apurar o mês inteiro</button></div>`; })() : ''}
       <p class="hint" style="margin:.6rem 0 0">Digite os horários (ex.: 0800 ou 8:00) — o cálculo é refeito ao sair do campo. Enter avança para o próximo campo. Jornadas que atravessam a meia-noite são lançadas no dia de início.</p></div>
@@ -138,8 +138,8 @@ export function cartao(el, { render, go }) {
     toast(`${n} dia(s) preenchido(s) — revise as marcações reais`);
     render();
   });
-  $('#clear', el).addEventListener('click', () => {
-    if (!confirmBox(`Apagar todas as marcações de ${MONTHS[month - 1]}/${year} de ${emp.nome}?`)) return;
+  $('#clear', el).addEventListener('click', async () => {
+    if (!await confirmBox(`Apagar todas as marcações de ${MONTHS[month - 1]}/${year} de ${emp.nome}?`)) return;
     dates.forEach((d) => delete P[d]);
     store.log('Mês apagado', `${emp.nome} ${month}/${year}`);
     store.save();
@@ -191,7 +191,8 @@ export function registrarPeriodo(empId, { inicio, fim }) {
 export function importar(el, { render, go }) {
   const st = S();
   const state = { texto: '', metodo: '', arquivo: '', parsed: null, afd: null, file: null, preview: '', expediente: null };
-  const ia = iaDisponivel();
+  let ia = iaDisponivel();
+  let viaSample = false;
   el.innerHTML = `<div class="grid g2">
     <div class="card"><h2>1. Arquivo</h2>
       <div class="drop" id="drop"><div class="big">📄</div><b>Arraste o arquivo aqui ou clique para escolher</b><div class="hint">PDF (com texto ou escaneado), imagens (JPG, PNG, foto do cartão), AFD do relógio (Portaria 671/2021 ou 1510/2009), CSV ou TXT</div>
@@ -206,7 +207,7 @@ export function importar(el, { render, go }) {
       <div class="field"><label>Mecanismo de leitura</label><select id="motor">
         <option value="auto">Automático — texto do PDF ou OCR gratuito${ia ? '; IA se não reconhecer' : ''}</option>
         <option value="ocr">OCR gratuito (impressos e PDFs de sistema)</option>
-        <option value="ia" ${ia ? '' : 'disabled'}>IA (Claude) — manuscritos, relógio mecânico, fotos${ia ? '' : ' — configure em Empresa e backup'}</option></select>
+        <option value="ia" id="optIA" ${ia ? '' : 'disabled'}>IA (Claude) — manuscritos, relógio mecânico, fotos${ia ? '' : ' — configure em Empresa e backup'}</option></select>
         <div class="hint">O OCR gratuito lê bem PDFs gerados por sistema e impressos nítidos, mas não lê letra de mão nem a impressão pontilhada de relógios mecânicos. Para esses, use a leitura com IA.</div></div>
       <label class="check"><input type="checkbox" id="force"> Forçar OCR em PDF (quando o texto do PDF vier embaralhado)</label>
       <div class="field" style="margin-top:.7rem"><label>Ao gravar</label><select id="modo"><option value="sobrescrever">Substituir as marcações dos dias importados</option><option value="vazios">Gravar apenas em dias ainda sem marcação</option></select></div>
@@ -215,6 +216,18 @@ export function importar(el, { render, go }) {
     <div id="result"></div>`;
 
   const status = (html) => ($('#status', el).innerHTML = html);
+  sampleDisponivel().then((ok) => {
+    if (!ok || !el.isConnected) return;
+    viaSample = true;
+    ia = true;
+    const o = $('#optIA', el);
+    if (o) {
+      o.disabled = false;
+      o.textContent = 'IA (Claude, sua conta) — manuscritos, relógio mecânico, fotos';
+    }
+    const a = $('#motor option[value=auto]', el);
+    if (a) a.textContent = 'Automático — texto do PDF ou OCR gratuito; IA se não reconhecer';
+  });
   const drop = $('#drop', el);
   const input = $('#file', el);
   drop.addEventListener('click', () => input.click());
@@ -246,7 +259,17 @@ export function importar(el, { render, go }) {
     state.arquivo = file.name;
     state.file = file;
     if (state.preview) URL.revokeObjectURL(state.preview);
-    state.preview = /\.(pdf|png|jpe?g|webp|gif|bmp)$/i.test(file.name) || file.type.startsWith('image/') ? URL.createObjectURL(file) : '';
+    (state.previewPages || []).forEach((u) => URL.revokeObjectURL(u));
+    state.previewPages = [];
+    const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+    state.preview = !isPdf && (/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name) || file.type.startsWith('image/')) ? URL.createObjectURL(file) : '';
+    if (isPdf) {
+      pdfToImages(file, { maxPages: 4, scale: 1.6 }).then(({ images }) => {
+        state.previewPages = images.map((b) => URL.createObjectURL(b));
+        const box = $('#previewBox', el);
+        if (box) box.innerHTML = previewHtml();
+      }).catch(() => {});
+    }
     const comp = periodFromFilename(file.name);
     if (comp) {
       $('#mes', el).value = String(comp.month);
@@ -274,16 +297,24 @@ export function importar(el, { render, go }) {
     if (!state.file) return;
     status(`<b>${esc(state.arquivo)}</b><div class="progress" style="margin-top:.4rem"><i style="width:15%"></i></div><small id="prog">Enviando para a IA…</small>`);
     try {
-      state.parsed = await readWithClaude(state.file, { ...refs(), onProgress: progress() });
+      state.parsed = viaSample
+        ? await readWithSample(state.file, { ...refs(), onProgress: progress(), pdfToImages })
+        : await readWithClaude(state.file, { ...refs(), onProgress: progress() });
       state.metodo = 'ia';
       state.afd = null;
       state.texto = state.texto || '';
-      status(`<b>${esc(state.arquivo)}</b> <span class="badge ok">Leitura por IA (Claude)</span>`);
+      status(`<b>${esc(state.arquivo)}</b> <span class="badge ok">Leitura por IA (Claude)</span> <small>confira cada linha antes de gravar</small>`);
       showParsed(identify());
     } catch (e) {
       console.error(e);
       status(`<b>${esc(state.arquivo)}</b> <span class="badge bad">Erro na leitura por IA</span> ${esc(e.message)}`);
     }
+  }
+
+  function previewHtml() {
+    const imgs = state.preview ? [state.preview] : state.previewPages || [];
+    if (!imgs.length) return '';
+    return `<div style="max-height:600px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:#fff">${imgs.map((u, i) => `<img src="${u}" alt="Página ${i + 1} do arquivo importado" style="width:100%;display:block;border-bottom:1px solid var(--border)">`).join('')}</div>`;
   }
 
   function identify() {
@@ -335,8 +366,8 @@ export function importar(el, { render, go }) {
         <label class="check" style="margin-top:.7rem"><input type="checkbox" id="mkAus" checked> Lançar atestado/férias para dias com ocorrência ATESTADO ou FÉRIAS</label>
         ${p.registros.some((r) => ['FOLGA', 'DSR', 'COMPENSADO'].includes(r.ocorrencia)) ? '<label class="check" style="margin-top:.4rem"><input type="checkbox" id="mkFolga" checked> Lançar FOLGA/DSR escritos no cartão como folga compensatória quando caírem em dia previsto de trabalho (não gera falta)</label>' : ''}
         ${cobertura(p) ? `<label class="check" style="margin-top:.4rem"><input type="checkbox" id="soPeriodo" checked> Apurar só o período coberto pelo arquivo (${fmtDate(cobertura(p).inicio)} a ${fmtDate(cobertura(p).fim)}) — dias fora dele não viram falta</label>` : ''}</div>
-        <div style="position:sticky;top:70px">${state.preview ? (/\.pdf$/i.test(state.arquivo) ? `<iframe src="${state.preview}#view=FitH" title="Arquivo importado" style="width:100%;height:560px;border:1px solid var(--border);border-radius:8px"></iframe>` : `<div style="max-height:560px;overflow:auto;border:1px solid var(--border);border-radius:8px"><img src="${state.preview}" alt="Arquivo importado" style="width:100%;display:block"></div>`) : ''}
-          ${state.texto ? `<details ${state.preview ? '' : 'open'} style="margin-top:.6rem"><summary style="cursor:pointer"><b>Texto extraído</b> — corrija erros de leitura e clique em Reinterpretar</summary><textarea class="raw" id="txt">${esc(state.texto)}</textarea></details>` : ''}</div>
+        <div style="position:sticky;top:70px"><div id="previewBox">${previewHtml()}</div>
+          ${state.texto ? `<details ${state.preview || state.previewPages?.length ? '' : 'open'} style="margin-top:.6rem"><summary style="cursor:pointer"><b>Texto extraído</b> — corrija erros de leitura e clique em Reinterpretar</summary><textarea class="raw" id="txt">${esc(state.texto)}</textarea></details>` : ''}</div>
       </div></div>`;
     $('#reint', res)?.addEventListener('click', () => {
       state.texto = $('#txt', res).value;

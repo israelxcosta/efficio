@@ -16,6 +16,12 @@ cd efficio && python3 -m http.server 8080
 
 Acesse `http://localhost:8080/ponto/`. Em produção, publique o repositório em qualquer hospedagem estática (GitHub Pages, Netlify, Vercel…) — o sistema fica em `/ponto/`.
 
+## Versão publicada no Claude
+
+O sistema também roda como página privada do Claude (artifact). Nessa versão as bibliotecas de PDF/OCR vão junto da página
+(`window.EFFICIO_VENDOR = "vendor/"`), a leitura com IA usa a conta Claude de quem está usando (sem chave de API) e os
+arquivos (CSV, backup, espelho para impressão) são salvos pela capacidade de downloads. Os dados ficam no navegador de cada pessoa.
+
 ## Funcionalidades
 
 | Módulo | O que faz |

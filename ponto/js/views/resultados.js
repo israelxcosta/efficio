@@ -6,6 +6,7 @@ import { analyzeMonth } from '../analysis.js';
 import { WEEKDAYS_SHORT, fmtDate, weekday, MONTHS, toHours, fmtDur } from '../time.js';
 import { previstoText } from './operacao.js';
 import { iaDisponivel, setIaConfig, IA_MODEL } from '../ia.js';
+import { inArtifact } from '../platform.js';
 
 const S = () => store.state;
 const vinculo = (emp) => {
@@ -25,7 +26,7 @@ const sugHtml = (x) => `<div class="alert sug"><b>${esc(x.titulo)}</b>${esc(x.de
 export function painel(el, { go }) {
   const st = S();
   if (!st.funcionarios.length) {
-    el.innerHTML = `<div class="card empty"><h2>Bem-vindo ao Efficio Ponto</h2><p>Comece cadastrando funcionários, jornadas e regras de cálculo.</p><a class="btn primary" href="#/funcionarios">Cadastrar funcionário</a></div>`;
+    el.innerHTML = `<div class="card empty"><h2>Bem-vindo ao Efficio Ponto</h2><p>Comece cadastrando funcionários, jornadas e regras de cálculo.</p><a class="btn primary" href="#funcionarios">Cadastrar funcionário</a></div>`;
     return;
   }
   const rows = allMonth();
@@ -41,7 +42,7 @@ export function painel(el, { go }) {
       <div class="kpi"><div class="lbl">Total de adicionais</div><div class="val">${brl(sum((r) => r.m.valores.total))}</div><div class="sub">estimativa do mês</div></div>
       <div class="kpi"><div class="lbl">Atrasos / faltas</div><div class="val">${dur(sum((r) => r.m.totais.debito))}</div><div class="sub">${brl(sum((r) => r.m.valores.descontoDebito))}</div></div>
       <div class="kpi"><div class="lbl">Abonos</div><div class="val">${dur(sum((r) => r.m.totais.abonado))}</div><div class="sub">atestados e licenças</div></div>
-      <div class="kpi"><div class="lbl">Alertas críticos</div><div class="val" style="color:${altos ? 'var(--bad)' : 'var(--ok)'}">${altos}</div><div class="sub"><a href="#/analise">ver conformidade</a></div></div>
+      <div class="kpi"><div class="lbl">Alertas críticos</div><div class="val" style="color:${altos ? 'var(--bad)' : 'var(--ok)'}">${altos}</div><div class="sub"><a href="#analise">ver conformidade</a></div></div>
     </div>
     <div class="card"><div class="card-head"><h2>Resumo por funcionário</h2><button class="btn" id="csv">Exportar CSV</button></div>
     <div class="table-wrap"><table><thead><tr><th>Funcionário</th><th>Jornada</th><th class="n">Previsto</th><th class="n">Trabalhado</th><th class="n">Extras</th><th class="n">Noturno</th><th class="n">Débito</th><th class="n">Intra/Inter sup.</th><th class="n">Adicionais</th><th>Alertas</th><th></th></tr></thead><tbody>
@@ -51,7 +52,7 @@ export function painel(el, { go }) {
       <td>${['alto', 'medio'].map((n) => { const c = a.alertas.filter((x) => x.nivel === n).length; return c ? `<span class="badge ${nivelBadge(n)}">${c} ${n === 'alto' ? 'crítico(s)' : 'atenção'}</span> ` : ''; }).join('') || '<span class="badge ok">OK</span>'}</td>
       <td class="n"><button class="btn sm" data-ap="${emp.id}">Apuração</button></td></tr>`).join('')}
     </tbody></table></div></div>`;
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ap]');
     if (b) {
       ctx.empId = b.dataset.ap;
@@ -89,7 +90,7 @@ export function apuracao(el, { go }) {
   const days = m.days;
   const cls = (d) => [d.futuro ? 'future' : '', d.exp.tipo === 'feriado' ? 'holiday' : '', d.exp.tipo === 'abono' ? 'abono' : '', ['dsr', 'folga'].includes(d.exp.tipo) ? 'weekend' : ''].join(' ');
   el.innerHTML = `<div class="row no-print" style="margin-bottom:1rem"><button class="btn" id="edit">← Editar cartão</button><span class="spacer"></span>
-      <button class="btn" id="csvd">Exportar CSV diário</button><button class="btn primary" id="print">🖨 Imprimir / salvar PDF</button></div>
+      <button class="btn" id="csvd">Exportar CSV diário</button><button class="btn primary" id="print">🖨 ${inArtifact ? 'Baixar espelho para imprimir' : 'Imprimir / salvar PDF'}</button></div>
     <div class="card"><div class="card-head"><div><h2 style="margin:0">Espelho de ponto — ${MONTHS[ctx.month - 1]}/${ctx.year}</h2><small>${esc(st.empresa.nome)}${st.empresa.cnpj ? ` · CNPJ ${esc(st.empresa.cnpj)}` : ''}</small></div></div>
       <div class="espelho-head">
         <div><b>Funcionário</b>${esc(emp.nome)}</div><div><b>CPF / PIS</b>${esc(emp.cpf || '—')} ${emp.pis ? `/ ${esc(emp.pis)}` : ''}</div><div><b>Cargo</b>${esc(emp.cargo || '—')}</div><div><b>Admissão</b>${fmtDate(emp.admissao) || '—'}</div>
@@ -143,7 +144,20 @@ export function apuracao(el, { go }) {
     <div class="sign"><div>${esc(emp.nome)}<br><small>Empregado</small></div><div>${esc(st.empresa.responsavel || st.empresa.nome)}<br><small>Empregador</small></div></div>
     <p class="hint">Apuração automatizada para conferência. Valide com a convenção coletiva aplicável e com o profissional responsável antes de lançar em folha ou utilizar em processo.</p>`;
   $('#edit', el).addEventListener('click', () => go('cartao'));
-  $('#print', el).addEventListener('click', () => window.print());
+  $('#print', el).addEventListener('click', async () => {
+    if (!inArtifact) return window.print();
+    // páginas incorporadas não imprimem: gera um HTML autônomo para abrir e imprimir/salvar em PDF
+    let css = '';
+    try {
+      css = await (await fetch('css/app.css')).text();
+    } catch {
+      /* sem estilos */
+    }
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('.no-print').forEach((n) => n.remove());
+    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>Espelho de ponto — ${esc(emp.nome)} — ${MONTHS[ctx.month - 1]}/${ctx.year}</title><style>${css}</style><style>@page{size:A4 landscape;margin:10mm}.sign{display:flex!important}</style></head><body onload="setTimeout(()=>print(),300)"><div class="content">${clone.innerHTML}</div></body></html>`;
+    download(`espelho-${emp.nome.replace(/\W+/g, '-')}-${ctx.year}-${String(ctx.month).padStart(2, '0')}.html`, html, 'text/html');
+  });
   $('#csvd', el).addEventListener('click', () => {
     const head = ['Data', 'Dia', 'Previsto', 'Marcações', 'Trabalhado', 'Extras', 'Faixas', 'Noturno', 'HE noturnas', 'Débito', 'Abonado', 'Intra suprimido', 'Inter suprimido', 'Ocorrências'];
     const body = days.filter((d) => !d.futuro).map((d) => [fmtDate(d.date), WEEKDAYS_SHORT[weekday(d.date)], previstoText(d.exp), d.punches.join(' '), fmtDur(d.trabalhado), fmtDur(d.extras), d.faixas.map((f) => `${f.pct}%=${fmtDur(f.min)}`).join(' '), fmtDur(d.noturno), fmtDur(d.extrasNoturnas), fmtDur(d.debito), fmtDur(d.abonado), fmtDur(d.intra.suprimido), fmtDur(d.inter.suprimido), d.alertas.map((x) => x.msg).join(' | ')]);
@@ -187,7 +201,7 @@ export function analise(el, { go }) {
     <div class="card"><h2>Detalhe por funcionário</h2>${rows.map(({ emp, a }) => `<details style="border-bottom:1px solid var(--border);padding:.6rem 0"><summary style="cursor:pointer"><b>${esc(emp.nome)}</b> — ${a.alertas.length} alerta(s), ${a.sugestoes.length} sugestão(ões) <button class="btn sm" data-ap="${emp.id}" style="margin-left:.5rem">Apuração</button></summary>
       <div class="grid g2" style="margin-top:.6rem"><div>${a.alertas.map(alertHtml).join('') || '<p class="muted">Sem alertas.</p>'}</div>
       <div>${a.sugestoes.map(sugHtml).join('') || '<p class="muted">Sem sugestões.</p>'}</div></div></details>`).join('')}</div>`;
-  el.addEventListener('click', (e) => {
+  el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-ap]');
     if (!b) return;
     e.preventDefault();
@@ -211,7 +225,8 @@ export function config(el, { render }) {
       <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0">
       <div class="row"><button class="btn" id="demo">Adicionar dados de exemplo</button><button class="btn danger" id="zero">Começar do zero</button></div>
       <p class="hint">“Começar do zero” apaga funcionários, marcações e ausências e mantém jornadas, escalas, regras e feriados.</p></div></div>
-    <div class="card"><h2>Leitura com IA (Claude) <span class="badge ${iaDisponivel() ? 'ok' : 'gray'}">${iaDisponivel() ? 'ativa' : 'desativada'}</span></h2>
+    ${inArtifact ? '<div class="card"><h2>Leitura com IA (Claude) <span class="badge ok">disponível</span></h2><p class="hint">Nesta página do Claude, a leitura de cartões manuscritos e de relógio mecânico usa a sua própria conta Claude — não é preciso chave de API. Na primeira leitura o Claude pede sua permissão. A imagem do cartão é enviada ao Claude para transcrição (avalie a LGPD).</p></div>' : ''}
+    <div class="card" ${inArtifact ? 'hidden' : ''}><h2>Leitura com IA (Claude) <span class="badge ${iaDisponivel() ? 'ok' : 'gray'}">${iaDisponivel() ? 'ativa' : 'desativada'}</span></h2>
       <p class="hint">Opcional. Lê cartões <b>manuscritos</b>, de <b>relógio mecânico</b> e fotos que o OCR gratuito não reconhece. Usa a chave de API da sua conta Anthropic (<a href="https://console.anthropic.com/" target="_blank" rel="noopener">console.anthropic.com</a>); o custo de cada leitura é cobrado nessa conta. Modelo: ${IA_MODEL}.</p>
       <form id="iaForm" class="row" autocomplete="off"><input type="password" name="apiKey" placeholder="${iaDisponivel() ? 'Chave salva — digite outra para substituir' : 'sk-ant-…'}" style="max-width:420px">
         <button class="btn primary">Salvar chave</button>${iaDisponivel() ? '<button type="button" class="btn danger" id="iaDel">Remover chave</button>' : ''}</form>
@@ -250,7 +265,7 @@ export function config(el, { render }) {
     try {
       const data = JSON.parse(await f.text());
       if (!data.funcionarios || !data.regras) throw new Error('Arquivo não é um backup do Efficio Ponto');
-      if (!confirmBox('Substituir todos os dados atuais pelo backup?')) return;
+      if (!await confirmBox('Substituir todos os dados atuais pelo backup?')) return;
       store.replace(data);
       toast('Backup restaurado');
       render();
@@ -264,8 +279,8 @@ export function config(el, { render }) {
     toast('Dados de exemplo adicionados');
     render();
   });
-  $('#zero', el).addEventListener('click', () => {
-    if (!confirmBox('Apagar funcionários, marcações e ausências? Exporte um backup antes, se necessário.')) return;
+  $('#zero', el).addEventListener('click', async () => {
+    if (!await confirmBox('Apagar funcionários, marcações e ausências? Exporte um backup antes, se necessário.')) return;
     const s = seed();
     Object.assign(s, { funcionarios: [], ponto: {}, ausencias: [], empresa: st.empresa, jornadas: st.jornadas, escalas: st.escalas, regras: st.regras, feriados: st.feriados });
     store.replace(s);
@@ -280,11 +295,11 @@ export function config(el, { render }) {
 export function ajuda(el) {
   const item = (t, txt, base) => `<div class="alert info"><b>${t}</b>${txt}<div class="base">${base}</div></div>`;
   el.innerHTML = `<div class="grid g2"><div class="card"><h2>Como usar</h2><ol style="line-height:1.7;padding-left:1.1rem">
-    <li><b>Cadastros:</b> revise as <a href="#/regras">regras de cálculo</a> conforme a CCT (faixas de HE, adicional noturno, intervalos), cadastre <a href="#/jornadas">jornadas</a> ou <a href="#/escalas">escalas</a>, os <a href="#/feriados">feriados</a> locais e os <a href="#/funcionarios">funcionários</a>.</li>
-    <li><b>Marcações:</b> <a href="#/importar">importe</a> o PDF, a foto do cartão ou o AFD do relógio e confira a leitura; ou digite no <a href="#/cartao">cartão de ponto</a>.</li>
-    <li><b>Abonos:</b> lance <a href="#/ausencias">atestados, licenças e férias</a> — dias inteiros ou horas.</li>
-    <li><b>Resultados:</b> confira a <a href="#/apuracao">apuração e o espelho</a> (imprimível em PDF) e a <a href="#/analise">análise de conformidade</a> com sugestões.</li>
-    <li><b>Backup:</b> exporte periodicamente em <a href="#/config">Empresa e backup</a>.</li></ol>
+    <li><b>Cadastros:</b> revise as <a href="#regras">regras de cálculo</a> conforme a CCT (faixas de HE, adicional noturno, intervalos), cadastre <a href="#jornadas">jornadas</a> ou <a href="#escalas">escalas</a>, os <a href="#feriados">feriados</a> locais e os <a href="#funcionarios">funcionários</a>.</li>
+    <li><b>Marcações:</b> <a href="#importar">importe</a> o PDF, a foto do cartão ou o AFD do relógio e confira a leitura; ou digite no <a href="#cartao">cartão de ponto</a>.</li>
+    <li><b>Abonos:</b> lance <a href="#ausencias">atestados, licenças e férias</a> — dias inteiros ou horas.</li>
+    <li><b>Resultados:</b> confira a <a href="#apuracao">apuração e o espelho</a> (imprimível em PDF) e a <a href="#analise">análise de conformidade</a> com sugestões.</li>
+    <li><b>Backup:</b> exporte periodicamente em <a href="#config">Empresa e backup</a>.</li></ol>
     <h3>Ordem de prioridade da jornada prevista</h3><p>Ausência abonada → feriado → escala (se houver) → jornada semanal. Dia sem jornada prevista e trabalhado vira hora extra integral com a tabela de folga, sábado, domingo ou feriado.</p>
     <h3>Dicas para o OCR</h3><ul style="line-height:1.6;padding-left:1.1rem"><li>Fotos retas, bem iluminadas e em alta resolução.</li><li>Prefira PDFs gerados pelo sistema de ponto (texto nativo) — a leitura é exata.</li><li>Corrija o texto extraído na tela de conferência e clique em “Reinterpretar”.</li><li>Se o espelho tiver colunas de totais após as marcações, escolha o número de colunas de marcação.</li></ul></div>
     <div class="card"><h2>Base legal aplicada</h2>
