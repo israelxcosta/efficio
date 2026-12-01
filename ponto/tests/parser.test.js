@@ -65,3 +65,25 @@ test('AFD Portaria 1510 (PIS) e Portaria 671 (CPF)', () => {
   const b = parseAFD(afd671);
   assert.deepEqual(b['012345678901']['2026-03-02'], ['07:55']);
 });
+
+test('OCR de foto: dia ilegível é inferido pelo dia da semana e pelas linhas vizinhas', () => {
+  const ocr = `CARTAO PONTO - JUNHO/2026
+
+Nome: JOSE ALVES   Matricula: 77
+
+Dia |Sem Entrada Saida Entrada |Saida
+FI Sego7:55 12:02 13:01 17:49
+a Ter 08:10 12:00 13:00 18:30
+3 Qua 67:59 11:58 12:40 17:50
+a Qui FOLGA        |       o
+e5 Sex 08:01 12:00 13:02 20:15,`;
+  const r = parseTimesheetText(ocr, { year: 2025, month: 1 }); // mês do arquivo prevalece
+  const by = Object.fromEntries(r.registros.map((x) => [x.date, x]));
+  assert.deepEqual(by['2026-06-01'].marcacoes, ['07:55', '12:02', '13:01', '17:49']);
+  assert.equal(by['2026-06-01'].confianca, 'baixa');
+  assert.deepEqual(by['2026-06-02'].marcacoes, ['08:10', '12:00', '13:00', '18:30']);
+  assert.deepEqual(by['2026-06-03'].marcacoes, ['07:59', '11:58', '12:40', '17:50']);
+  assert.equal(by['2026-06-04'].ocorrencia, 'FOLGA');
+  assert.deepEqual(by['2026-06-05'].marcacoes, ['08:01', '12:00', '13:02', '20:15']);
+  assert.equal(r.funcionario.matricula, '77');
+});

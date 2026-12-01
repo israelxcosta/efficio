@@ -171,3 +171,19 @@ test('computeMonth: reflexo de HE no DSR (Súm. 172)', () => {
   assert.equal(heValor, 15); // 1h x R$10 x 1,5
   assert.equal(m.valores.dsr, Math.round((15 / 26) * 5 * 100) / 100);
 });
+
+test('redução ínfima do intervalo (até 5 min) não gera pagamento — SBDI-1 TST', () => {
+  const r = computeDay({ punches: ['08:00', '12:03', '12:58', '17:48'], expected: sched(P_44), rules: rules() });
+  assert.equal(r.intra.fruido, 55);
+  assert.equal(r.intra.suprimido, 0);
+  const r2 = computeDay({ punches: ['08:00', '12:03', '12:57', '17:48'], expected: sched(P_44), rules: rules() });
+  assert.equal(r2.intra.suprimido, 6);
+});
+
+test('12x36 não gera alerta de jornada acima de 10h quando cumpre a escala (art. 59-A)', () => {
+  const doze = sched([['07:00', '13:00'], ['14:00', '19:00']]);
+  const r = computeDay({ punches: ['07:00', '13:00', '14:00', '19:00'], expected: doze, rules: rules() });
+  assert.ok(!r.alertas.some((a) => a.codigo === 'JORNADA_EXCESSIVA'));
+  const longa = computeDay({ punches: ['08:00', '12:00', '13:00', '19:30'], expected: sched(P_44), rules: rules() });
+  assert.ok(longa.alertas.some((a) => a.codigo === 'JORNADA_EXCESSIVA'));
+});

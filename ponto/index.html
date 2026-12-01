@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Efficio Ponto — Apuração de jornada e horas extras</title>
+  <meta name="description" content="Apuração de cartão ponto: importação de PDF e imagens, horas extras por faixas, adicional noturno, intervalos e conformidade com a CLT.">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><img src="../assets/logo-branco.png" alt="Efficio"><span>Ponto</span></div>
+    <nav class="nav" id="nav">
+      <div class="grp">Visão geral</div>
+      <a href="#/painel"><span class="ic">📊</span>Painel</a>
+      <div class="grp">Operação</div>
+      <a href="#/cartao"><span class="ic">🕒</span>Cartão de ponto</a>
+      <a href="#/importar"><span class="ic">📥</span>Importar PDF / imagem</a>
+      <a href="#/ausencias"><span class="ic">🩺</span>Atestados e ausências</a>
+      <div class="grp">Resultados</div>
+      <a href="#/apuracao"><span class="ic">🧮</span>Apuração / espelho</a>
+      <a href="#/analise"><span class="ic">⚖️</span>Conformidade e sugestões</a>
+      <div class="grp">Cadastros</div>
+      <a href="#/funcionarios"><span class="ic">👥</span>Funcionários</a>
+      <a href="#/jornadas"><span class="ic">📅</span>Jornadas semanais</a>
+      <a href="#/escalas"><span class="ic">🔁</span>Escalas</a>
+      <a href="#/feriados"><span class="ic">🎉</span>Feriados</a>
+      <a href="#/regras"><span class="ic">📐</span>Regras de cálculo</a>
+      <div class="grp">Sistema</div>
+      <a href="#/config"><span class="ic">⚙️</span>Empresa e backup</a>
+      <a href="#/ajuda"><span class="ic">📘</span>Base legal e ajuda</a>
+    </nav>
+    <div class="side-foot">Dados salvos neste navegador.<br>Faça backup em “Empresa e backup”.</div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="row"><button class="btn menu-btn" id="menuBtn" aria-label="Menu">☰</button><strong id="pageTitle"></strong></div>
+      <div class="ctx" id="ctx"></div>
+    </header>
+    <main class="content" id="view"></main>
+  </div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -25,7 +25,7 @@ export function defaultRules() {
       folga: [{ ate: null, pct: 100 }],
     },
     noturno: { inicio: '22:00', fim: '05:00', pct: 20, horaReduzida: true, prorrogacao: true },
-    intrajornada: { minimoAcima6h: 60, minimoAte6h: 15, pct: 50, modo: 'suprimido', maximo: 120, preAssinalado: false },
+    intrajornada: { minimoAcima6h: 60, minimoAte6h: 15, pct: 50, modo: 'suprimido', maximo: 120, preAssinalado: false, tolerancia: 5 },
     interjornada: { minimo: 660, pct: 50, sumula110: true },
     bancoHoras: { ativo: false, prazoMeses: 6 },
     dsrReflexo: true,
@@ -201,13 +201,15 @@ export function computeDay({ punches = [], expected, rules, bandUsed = 0 }) {
   for (let i = 1; i < pairs.length; i++) gaps.push(pairs[i][0] - pairs[i - 1][1]);
   let fruido = gaps.reduce((a, b) => a + b, 0);
   if (I.preAssinalado && pairs.length === 1 && exigido) fruido = exigido;
-  const suprimido = exigido ? Math.max(0, exigido - fruido) : 0;
+  const falta = exigido ? Math.max(0, exigido - fruido) : 0;
+  const suprimido = falta > (Number(I.tolerancia) || 0) ? falta : 0; // redução ínfima tolerada (SBDI-1 TST)
   const pago = suprimido > 0 && I.modo === 'integral' ? exigido : suprimido;
   if (suprimido > 0) alertas.push({ codigo: 'INTRA_SUPRIMIDO', msg: `Intervalo intrajornada suprimido em ${suprimido} min (art. 71 CLT)` });
   if (gaps.some((g) => g > Number(I.maximo))) alertas.push({ codigo: 'INTERVALO_EXCESSIVO', msg: `Intervalo superior a ${I.maximo / 60}h (art. 71 caput)` });
 
   if (extras > R.limiteHEDiario) alertas.push({ codigo: 'HE_ACIMA_LIMITE', msg: `Horas extras acima de ${R.limiteHEDiario / 60}h no dia (art. 59 CLT)` });
-  if (w.real > R.limiteJornadaDiaria) alertas.push({ codigo: 'JORNADA_EXCESSIVA', msg: `Jornada acima de ${R.limiteJornadaDiaria / 60}h` });
+  const previstoReal = schedPairs.reduce((t, [s, e]) => t + (e - s), 0);
+  if (w.real > Math.max(R.limiteJornadaDiaria, previstoReal) + R.toleranciaDiaria) alertas.push({ codigo: 'JORNADA_EXCESSIVA', msg: `Jornada acima de ${R.limiteJornadaDiaria / 60}h` });
   if (previstoF > 0 && abs.length === 0) alertas.push({ codigo: 'SEM_MARCACAO', msg: 'Dia de trabalho sem marcações (falta)' });
 
   return {
