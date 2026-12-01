@@ -29,3 +29,9 @@ description = "Public development master key (apps/api/.env.example); the API re
 targetRules = ["generic-api-key"]
 regexTarget = "match"
 regexes = ['''6RyI0WfyJp62Brjgw/Yafu9J1ilEjfF7\+58U/TpsdOc=''']
+
+[[allowlists]]
+description = "Fake passwords of the password-policy tests (audit 30/11/2026, A3): a passphrase the policy accepts and a common password it refuses"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^Cafe-Azul-Ponte-47$''', '''^qwerty123456$''']
