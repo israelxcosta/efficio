@@ -307,7 +307,10 @@ export function divisorFor(employee, db) {
 export function computeMonth({ employee, year, month, db, ate }) {
   const R = rulesFor(employee, db);
   const dates = monthDays(year, month);
-  const limit = ate || todayISO();
+  const ym = `${year}-${String(month).padStart(2, '0')}`;
+  const periodo = db.apuracao?.[employee.id]?.[ym] || null; // período coberto pelos arquivos importados
+  const limit = ate || (periodo ? periodo.fim : todayISO());
+  const inicio = periodo ? periodo.inicio : dates[0];
   const punchesOf = (date) => (db.ponto?.[employee.id]?.[date]?.marcacoes || []).filter((x) => x && String(x).trim());
   const used = {};
   const days = [];
@@ -326,7 +329,7 @@ export function computeMonth({ employee, year, month, db, ate }) {
     const punches = punchesOf(date);
     const exp = expectedFor(date, employee, db, R);
     const rec = db.ponto?.[employee.id]?.[date] || null;
-    if (date > limit && !punches.length) {
+    if ((date > limit || date < inicio) && !punches.length) {
       days.push({ date, exp, futuro: true, punches, rec });
       return;
     }
@@ -407,5 +410,5 @@ export function computeMonth({ employee, year, month, db, ate }) {
     descontoDebito,
   };
   const bancoInfo = banco ? { credito: totais.extras, debito: totais.debito, saldo: totais.extras - totais.debito } : null;
-  return { employee, year, month, rules: R, days, totais, valores, banco: bancoInfo };
+  return { employee, year, month, rules: R, days, totais, valores, banco: bancoInfo, periodo };
 }

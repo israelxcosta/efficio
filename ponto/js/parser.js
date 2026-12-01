@@ -23,7 +23,7 @@ export function normalizeOcr(text) {
 const OCORRENCIAS = [
   [/F[EÉ]RIAS/i, 'FERIAS'],
   [/ATESTADO/i, 'ATESTADO'],
-  [/FERIADO/i, 'FERIADO'],
+  [/FERIADO|RECESSO/i, 'FERIADO'],
   [/\bD\.?S\.?R\.?\b|DESCANSO/i, 'DSR'],
   [/FOLGA/i, 'FOLGA'],
   [/COMPENSA/i, 'COMPENSADO'],
@@ -43,10 +43,12 @@ function header(text) {
   const out = { funcionario: {}, periodo: null };
   const p = text.match(PERIOD_RE);
   if (p) out.periodo = { inicio: isoDate(fullYear(p[3]), +p[2], +p[1]), fim: isoDate(fullYear(p[6]), +p[5], +p[4]) };
-  const nome = text.match(/(?:funcion[áa]rio|empregado|colaborador|nome)\s*[:\-]?\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'.\- ]{2,}?)(?=\s{2,}|\s+(?:CPF|PIS|MATR|CTPS|CARGO|FUN[CÇ]|ADMISS|SETOR)|\s*$)/im);
+  const nome = text.match(/\b(?:funcion[áa]rio|empregado|colaborador|nome)\b\s*[:\-]?\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'.\- ]{2,}?)(?=\s{2,}|\s+(?:CPF|PIS|MATR|CTPS|CARGO|FUN[CÇ]|ADMISS|SETOR)|\s*$)/im);
   if (nome) out.funcionario.nome = nome[1].trim();
-  const cpf = text.match(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/);
-  if (cpf) out.funcionario.cpf = cpf[0];
+  const cpf = text.match(/CPF\D{0,5}(\d{3}\.?\d{3}\.?\d{3}-?\d{2})\b/i) || text.match(/\b(\d{3}\.\d{3}\.\d{3}-\d{2})\b/);
+  if (cpf) out.funcionario.cpf = cpf[1];
+  const adm = text.match(/admiss[ãa]o\D{0,5}(\d{2})\/(\d{2})\/(\d{4})/i);
+  if (adm) out.funcionario.admissao = `${adm[3]}-${adm[2]}-${adm[1]}`;
   const pis = text.match(/PIS(?:\/PASEP)?[^\d]{0,10}([\d.\-]{11,14})/i);
   if (pis) out.funcionario.pis = pis[1];
   const mat = text.match(/matr[íi]cula\s*[:\-]?\s*([\w.\-]+)/i);
@@ -114,7 +116,7 @@ export function parseTimesheetText(text, opts = {}) {
   const items = [];
   const lines = norm.split(/\r?\n/).map((l) => l.replace(/[;,\t]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
   for (const line of lines) {
-    if (PERIOD_RE.test(line)) continue;
+    if (PERIOD_RE.test(line) || /\b(emitido|emiss[ãa]o|impresso|gerado)\b/i.test(line)) continue;
     let rest = line;
     let d = null;
     let m;
@@ -133,8 +135,12 @@ export function parseTimesheetText(text, opts = {}) {
     if (d !== null && (d < 1 || d > 31 || (m && (m < 1 || m > 12)))) d = null;
     const wdm = rest.match(WD_RE);
     const wd = wdm ? WD_MAP[wdm[1].toLowerCase()] : null;
-    const times = [...rest.matchAll(/(?<![\d\/:])([01]?\d|2[0-3]):([0-5]\d)(?![\d\/:])/g)].map((x) => `${x[1].padStart(2, '0')}:${x[2]}`);
+    const TIME = /(?<![\d\/:])(?<!(?:^|\s)-)([01]?\d|2[0-3]):([0-5]\d)(?![\d\/:])(\s*\((?:E|S|Ent|Sai)\))?/gi;
+    let found = [...rest.matchAll(TIME)];
+    if (found.some((x) => x[3])) found = found.filter((x) => x[3]); // espelhos com (E)/(S): ignora colunas de totais
+    let times = found.map((x) => `${x[1].padStart(2, '0')}:${x[2]}`);
     const oc = OCORRENCIAS.find(([re]) => re.test(rest));
+    if (oc && times.length < 2) times = []; // ex.: "Falta 06:00 ... -06:00" (previsto/saldo)
     if (!times.length && !oc) continue;
     // linhas sem data só entram se parecerem uma linha de marcação (≥2 horários ou ocorrência + dia da semana)
     if (d === null && times.length < 2 && !(oc && wd !== null)) continue;
@@ -143,6 +149,7 @@ export function parseTimesheetText(text, opts = {}) {
       avisos.push(`Linha sem mês/ano identificável: "${line}"`);
       continue;
     }
+    if (date && periodo && (date < periodo.inicio || date > periodo.fim)) continue; // fora do período do espelho
     items.push({ date, wd, times, oc, line, inferida: false });
   }
   // infere datas ilegíveis pelo dia da semana e pelas linhas vizinhas
@@ -152,7 +159,14 @@ export function parseTimesheetText(text, opts = {}) {
     for (let k = 0; k < 7 && weekday(dt) !== wd; k++) dt = addDays(dt, dir);
     return dt;
   };
-  for (let i = 0; i < items.length; i++) {
+  const datados = items.filter((x) => x.date).length;
+  const inferir = datados / Math.max(1, items.length) < 0.6;
+  const dentro = (dt) => {
+    if (periodo) return dt >= periodo.inicio && dt <= periodo.fim;
+    if (o.year && o.month) return dt.startsWith(`${o.year}-${String(o.month).padStart(2, '0')}`);
+    return true;
+  };
+  for (let i = 0; i < items.length && inferir; i++) {
     if (items[i].date) continue;
     const prev = items.slice(0, i).reverse().find((x) => x.date);
     if (prev) {
@@ -160,7 +174,7 @@ export function parseTimesheetText(text, opts = {}) {
       items[i].inferida = true;
     }
   }
-  for (let i = items.length - 1; i >= 0; i--) {
+  for (let i = items.length - 1; i >= 0 && inferir; i--) {
     if (items[i].date) continue;
     const nxt = items.slice(i + 1).find((x) => x.date);
     if (nxt) {
@@ -170,6 +184,8 @@ export function parseTimesheetText(text, opts = {}) {
   }
   const byDate = new Map();
   for (const it of items) {
+    if (it.inferida && !dentro(it.date)) it.date = null;
+    if (!it.date && !inferir) continue; // linha solta (ex.: texto do expediente)
     if (!it.date) {
       avisos.push(`Não foi possível identificar o dia da linha: "${it.line}"`);
       continue;
@@ -240,4 +256,38 @@ export function mergeNightShifts(byDate, limite = '12:00') {
   }
   for (const d of Object.keys(out)) if (!out[d].length) delete out[d];
   return out;
+}
+
+const DIAS_EXT = { domingo: 0, segunda: 1, 'terça': 2, terca: 2, quarta: 3, quinta: 4, sexta: 5, 'sábado': 6, sabado: 6 };
+
+/**
+ * Lê a jornada descrita no próprio espelho, ex.: "Segunda-feira de 06:00 às 14:36 e intervalo pré-assinalado de 12:30 às 13:30".
+ * Retorna { dias: { [0-6]: [[ini, fim], ...] }, preAssinalado } ou null.
+ */
+export function parseExpediente(text) {
+  const t = String(text || '').replace(/\s+/g, ' ');
+  const re = /(domingo|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado)(?:-feira)?\s+(?:das?\s+|de\s+)?(\d{1,2}:\d{2})\s*(?:às|as|a|-|até)\s*(\d{1,2}:\d{2})(?:\s*(?:e|com)\s+intervalo(\s+pr[ée]-?assinalado)?\s+(?:das?\s+|de\s+)?(\d{1,2}:\d{2})\s*(?:às|as|a|-|até)\s*(\d{1,2}:\d{2}))?/gi;
+  const dias = {};
+  let pre = false;
+  const pad = (x) => x.padStart(5, '0');
+  for (const m of t.matchAll(re)) {
+    const wd = DIAS_EXT[m[1].toLowerCase()];
+    if (wd === undefined) continue;
+    if (m[4]) pre = true;
+    dias[wd] = m[5] ? [[pad(m[2]), pad(m[5])], [pad(m[6]), pad(m[3])]] : [[pad(m[2]), pad(m[3])]];
+  }
+  return Object.keys(dias).length ? { dias, preAssinalado: pre } : null;
+}
+
+const MESES_ARQ = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+/** Competência a partir do nome do arquivo: "ALICE_11-2026.pdf", "ponto 2026-03.jpg", "cartao_marco_2026.png". */
+export function periodFromFilename(name) {
+  const n = String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  let m = n.match(/(?:^|[^\d])(0?[1-9]|1[0-2])[-_. /](20\d{2})(?!\d)/);
+  if (m) return { month: Number(m[1]), year: Number(m[2]) };
+  m = n.match(/(?:^|[^\d])(20\d{2})[-_. /](0?[1-9]|1[0-2])(?!\d)/);
+  if (m) return { month: Number(m[2]), year: Number(m[1]) };
+  m = n.match(/(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*[-_. /]*(20\d{2})/);
+  if (m) return { month: MESES_ARQ.indexOf(m[1]) + 1, year: Number(m[2]) };
+  return null;
 }

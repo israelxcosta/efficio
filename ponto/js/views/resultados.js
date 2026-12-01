@@ -5,6 +5,7 @@ import { computeMonth, DAY_TYPES } from '../engine.js';
 import { analyzeMonth } from '../analysis.js';
 import { WEEKDAYS_SHORT, fmtDate, weekday, MONTHS, toHours, fmtDur } from '../time.js';
 import { previstoText } from './operacao.js';
+import { iaDisponivel, setIaConfig, IA_MODEL } from '../ia.js';
 
 const S = () => store.state;
 const vinculo = (emp) => {
@@ -92,7 +93,8 @@ export function apuracao(el, { go }) {
     <div class="card"><div class="card-head"><div><h2 style="margin:0">Espelho de ponto — ${MONTHS[ctx.month - 1]}/${ctx.year}</h2><small>${esc(st.empresa.nome)}${st.empresa.cnpj ? ` · CNPJ ${esc(st.empresa.cnpj)}` : ''}</small></div><img src="../assets/logo.png" alt="Efficio" style="height:30px"></div>
       <div class="espelho-head">
         <div><b>Funcionário</b>${esc(emp.nome)}</div><div><b>CPF / PIS</b>${esc(emp.cpf || '—')} ${emp.pis ? `/ ${esc(emp.pis)}` : ''}</div><div><b>Cargo</b>${esc(emp.cargo || '—')}</div><div><b>Admissão</b>${fmtDate(emp.admissao) || '—'}</div>
-        <div><b>Jornada / escala</b>${esc(vinculo(emp))}</div><div><b>Regra de cálculo</b>${esc(R.nome)}</div><div><b>Divisor / hora normal</b>${v.divisor} / ${brl(v.horaNormal)}</div><div><b>Salário + adicionais fixos</b>${brl(v.base)}</div>
+        <div><b>Jornada / escala</b>${esc(vinculo(emp))}</div><div><b>Regra de cálculo</b>${esc(R.nome)}</div><div><b>Divisor / hora normal</b>${v.divisor} / ${brl(v.horaNormal)}</div><div><b>Salário + adicionais fixos</b>${brl(v.base)}${!v.base ? ' <span class="badge warn no-print">cadastre o salário</span>' : ''}</div>
+        ${m.periodo ? `<div><b>Período apurado</b>${fmtDate(m.periodo.inicio)} a ${fmtDate(m.periodo.fim)}</div>` : ''}
       </div>
       <div class="table-wrap"><table><thead><tr><th>Data</th><th>Dia</th><th>Previsto</th><th>Marcações</th><th class="n">Trab.</th><th class="n">Extras</th><th>Faixas</th><th class="n">Not.</th><th class="n">HE not.</th><th class="n">Débito</th><th class="n">Abono</th><th class="n">Intra</th><th class="n">Inter</th><th>Ocorrências</th></tr></thead><tbody>
       ${days.map((d) => `<tr class="${cls(d)}">
@@ -207,6 +209,11 @@ export function config(el, { render }) {
       <hr style="border:0;border-top:1px solid var(--border);margin:1rem 0">
       <div class="row"><button class="btn" id="demo">Adicionar dados de exemplo</button><button class="btn danger" id="zero">Começar do zero</button></div>
       <p class="hint">“Começar do zero” apaga funcionários, marcações e ausências e mantém jornadas, escalas, regras e feriados.</p></div></div>
+    <div class="card"><h2>Leitura com IA (Claude) <span class="badge ${iaDisponivel() ? 'ok' : 'gray'}">${iaDisponivel() ? 'ativa' : 'desativada'}</span></h2>
+      <p class="hint">Opcional. Lê cartões <b>manuscritos</b>, de <b>relógio mecânico</b> e fotos que o OCR gratuito não reconhece. Usa a chave de API da sua conta Anthropic (<a href="https://console.anthropic.com/" target="_blank" rel="noopener">console.anthropic.com</a>); o custo de cada leitura é cobrado nessa conta. Modelo: ${IA_MODEL}.</p>
+      <form id="iaForm" class="row" autocomplete="off"><input type="password" name="apiKey" placeholder="${iaDisponivel() ? 'Chave salva — digite outra para substituir' : 'sk-ant-…'}" style="max-width:420px">
+        <button class="btn primary">Salvar chave</button>${iaDisponivel() ? '<button type="button" class="btn danger" id="iaDel">Remover chave</button>' : ''}</form>
+      <p class="hint"><b>Privacidade (LGPD):</b> com a IA ativada, a imagem do cartão (com nome e horários do funcionário) é enviada à API da Anthropic para transcrição. Confirme a base legal e informe os titulares. A chave fica apenas neste navegador e não entra no backup; qualquer pessoa com acesso a este navegador poderá usá-la — prefira uma chave exclusiva, com limite de gastos.</p></div>
     <div class="card"><h2>Trilha de alterações</h2><p class="hint">Registro das inclusões, importações e alterações de marcações, para rastreabilidade dos ajustes (Portaria MTP 671/2021).</p>
       <div class="table-wrap" style="max-height:340px"><table><thead><tr><th>Quando</th><th>Ação</th><th>Detalhe</th></tr></thead><tbody>
       ${(st.auditoria || []).slice(0, 200).map((x) => `<tr><td>${new Date(x.quando).toLocaleString('pt-BR')}</td><td>${esc(x.acao)}</td><td>${esc(x.detalhe)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Sem registros.</td></tr>'}</tbody></table></div></div>`;
@@ -215,6 +222,24 @@ export function config(el, { render }) {
     Object.assign(st.empresa, Object.fromEntries(new FormData(e.target).entries()));
     store.save();
     toast('Empresa salva');
+  });
+  $('#iaForm', el).addEventListener('submit', (e) => {
+    e.preventDefault();
+    const k = e.target.apiKey.value.trim();
+    if (!k) return toast('Digite a chave', 'err');
+    if (!k.startsWith('sk-ant-')) return toast('A chave deve começar com sk-ant-', 'err');
+    setIaConfig({ apiKey: k });
+    store.log('Leitura com IA', 'Chave de API configurada');
+    store.save();
+    toast('Leitura com IA ativada');
+    render();
+  });
+  $('#iaDel', el)?.addEventListener('click', () => {
+    setIaConfig(null);
+    store.log('Leitura com IA', 'Chave de API removida');
+    store.save();
+    toast('Chave removida');
+    render();
   });
   $('#exp', el).addEventListener('click', () => download(`efficio-ponto-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(st, null, 1), 'application/json'));
   $('#imp', el).addEventListener('change', async (e) => {

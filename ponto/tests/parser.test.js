@@ -87,3 +87,38 @@ e5 Sex 08:01 12:00 13:02 20:15,`;
   assert.deepEqual(by['2026-06-05'].marcacoes, ['08:01', '12:00', '13:02', '20:15']);
   assert.equal(r.funcionario.matricula, '77');
 });
+
+import { readFileSync } from 'node:fs';
+import { parseExpediente, periodFromFilename } from '../js/parser.js';
+
+const sistema = readFileSync(new URL('./fixtures/espelho-sistema.txt', import.meta.url), 'utf8');
+
+test('espelho de sistema: marcações (E)/(S), sem colunas de totais, Falta e Recesso', () => {
+  const r = parseTimesheetText(sistema);
+  const by = Object.fromEntries(r.registros.map((x) => [x.date, x]));
+  assert.equal(r.funcionario.nome, 'JOAO EXEMPLO DA SILVA');
+  assert.equal(r.funcionario.cpf, '529.982.247-25');
+  assert.equal(r.funcionario.admissao, '2026-05-01');
+  assert.deepEqual(by['2026-11-03'].marcacoes, ['05:51', '11:06', '11:57', '14:39']);
+  assert.deepEqual(by['2026-11-21'].marcacoes, []);
+  assert.equal(by['2026-11-21'].ocorrencia, 'FALTA');
+  assert.equal(by['2026-11-02'].ocorrencia, 'FERIADO');
+  assert.ok(r.registros.every((x) => x.date >= '2026-11-01' && x.date <= '2026-11-25'), 'nada fora do período');
+});
+
+test('parseExpediente lê a jornada descrita no espelho (intervalo pré-assinalado)', () => {
+  const e = parseExpediente(sistema);
+  assert.deepEqual(e.dias[1], [['06:00', '12:30'], ['13:30', '14:36']]);
+  assert.deepEqual(e.dias[5], [['06:00', '12:30'], ['13:30', '14:36']]);
+  assert.deepEqual(e.dias[6], [['06:00', '10:00'], ['11:00', '13:00']]);
+  assert.equal(e.dias[0], undefined);
+  assert.equal(e.preAssinalado, true);
+  assert.equal(parseExpediente('sem expediente aqui'), null);
+});
+
+test('periodFromFilename: ALICE_11-2026.pdf, ponto 2026-03, marco_2026', () => {
+  assert.deepEqual(periodFromFilename('ALICE_11-2026.pdf'), { month: 11, year: 2026 });
+  assert.deepEqual(periodFromFilename('ponto 2026-03.jpg'), { month: 3, year: 2026 });
+  assert.deepEqual(periodFromFilename('cartao_marco_2026.png'), { month: 3, year: 2026 });
+  assert.equal(periodFromFilename('foto.jpg'), null);
+});

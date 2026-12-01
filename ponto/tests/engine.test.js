@@ -187,3 +187,12 @@ test('12x36 não gera alerta de jornada acima de 10h quando cumpre a escala (art
   const longa = computeDay({ punches: ['08:00', '12:00', '13:00', '19:30'], expected: sched(P_44), rules: rules() });
   assert.ok(longa.alertas.some((a) => a.codigo === 'JORNADA_EXCESSIVA'));
 });
+
+test('computeMonth: período apurado do arquivo — dias fora dele não viram falta', () => {
+  const emp = { id: 'a', jornadaId: 'j1', regraId: 'r1', salario: 2200 };
+  const ponto = { a: { '2026-03-02': { marcacoes: ['08:00', '12:00', '13:00', '17:48'] } } };
+  const m = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto, apuracao: { a: { '2026-03': { inicio: '2026-03-01', fim: '2026-03-02' } } } }) });
+  assert.equal(m.totais.debito, 0);
+  assert.equal(m.days.find((d) => d.date === '2026-03-10').futuro, true);
+  assert.equal(m.periodo.fim, '2026-03-02');
+});

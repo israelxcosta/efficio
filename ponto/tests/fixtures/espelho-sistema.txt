@@ -1,0 +1,28 @@
+Folha de Ponto
+Apuração: de 01/11/2026 a 25/11/2026
+Emitido em 01/12/2026 17:09
+DADOS DO EMPREGADOR
+Razão Social: EMPRESA EXEMPLO INDUSTRIAL LTDA   CNPJ: 11.222.333/0001-81
+DADOS DO TRABALHADOR
+Nome: JOAO EXEMPLO DA SILVA   Data de admissão: 01/05/2026
+Departamento:   Setor:   Cargo:
+CPF: 529.982.247-25 CTPS:   Série:   PIS / PASEP: eSocial:
+EXPEDIENTE(S)
+- Segunda-feira de 06:00 às 14:36 e intervalo pré-assinalado de 12:30 às 13:30. Terça-feira de 06:00 às 14:36 e intervalo pré-assinalado de 12:30 às 13:30. Quarta-feira
+de 06:00 às 14:36 e intervalo pré-assinalado de 12:30 às 13:30. Quinta-feira de 06:00 às 14:36 e intervalo pré-assinalado de 12:30 às 13:30. Sexta-feira de 06:00 às
+14:36 e intervalo pré-assinalado de 12:30 às 13:30. Sábado de 06:00 às 13:00 e intervalo pré-assinalado de 10:00 às 11:00. - vigente a partir do dia 01/10/2026
+REGISTROS
+Dia   Marcações   Previstas   Trabalhadas   Abonos   Saldo
+01/11/2026 dom   -   -   -   -   -
+02/11/2026 seg   Recesso: Finados   -   -   -   -
+03/11/2026 ter   05:51(E) 11:06(S) 11:57(E) 14:39(S)   07:36   07:57   -   00:21
+07/11/2026 sáb   05:48(E) 11:04(S) 11:34(E) 13:24(S)   06:00   07:06   -   01:06
+08/11/2026 dom   -   -   -   -   -
+20/11/2026 sex   Recesso: Consciência Negra   -   -   -   -
+21/11/2026 sáb   Falta   06:00   -   -   -06:00
+25/11/2026 qua   05:48(E) 12:30(S) 13:30(E) 14:36(S)   07:36   07:48   -   00:12
+TOTAL   139:36   142:04   -   02:28
+Legenda: (E) = Entrada. (S) = Saída.   Neste período: saldo positivo de 08:28 e saldo negativo de 06:00.
+HORAS EXTRAS SIMPLIFICADAS
+Previstas   Trabalhadas   Abonos   Extra DSR/Recesso   Excedente 1   Excedente 2   Noturna
+139:36   142:04   -   -   08:28   -   -
