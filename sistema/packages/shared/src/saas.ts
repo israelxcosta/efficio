@@ -411,15 +411,23 @@ export const switchWorkspaceSchema = z.object({
   workspaceId: z.uuid(),
 });
 
+/** Name of a workspace: it goes to e-mail subjects, so no line breaks or control characters (pentest 30/11). */
+const workspaceNameSchema = z
+  .string()
+  .trim()
+  .min(1, { message: 'Informe o nome' })
+  .max(60)
+  .refine((v) => !/[\u0000-\u001f\u007f\u2028\u2029]/.test(v), { message: 'Nome inválido' });
+
 export const workspaceInputSchema = z.object({
-  name: z.string().trim().min(1, { message: 'Informe o nome' }).max(60),
+  name: workspaceNameSchema,
   /** Companies only in the interface; 'family' stays accepted for compatibility with older clients. */
   kind: z.enum(['family', 'business']).default('business'),
 });
 export type WorkspaceInput = z.input<typeof workspaceInputSchema>;
 
 export const workspaceUpdateSchema = z.object({
-  name: z.string().trim().min(1, { message: 'Informe o nome' }).max(60),
+  name: workspaceNameSchema,
 });
 
 export const deleteWorkspaceSchema = z.object({

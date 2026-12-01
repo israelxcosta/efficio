@@ -172,6 +172,36 @@ describe('A5 [corrigido] — sessão de 2FA vale semanas sem reautenticar (NIST 
   });
 });
 
+describe('pentest 30/11 (M-1, I-4): cadastro fechado não abre espaço para membro nem ex-membro', () => {
+  it('colaborador não cria espaço próprio; removido perde a sessão; nome com quebra de linha é recusado', async () => {
+    const owner = await registerUser(app, 'Dona', 'dona-espacos@teste.com');
+    const invite = await owner.post('/workspaces/current/invites', { email: 'colab-espaco@teste.com', role: 'editor' });
+    expect(invite.status, JSON.stringify(invite.body)).toBe(201);
+    const inviteToken = String(invite.body.inviteUrl).split('/').at(-1);
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: 'Colab', email: 'colab-espaco@teste.com', password: TEST_PASSWORD, acceptTerms: true, inviteToken },
+    });
+    expect(reg.statusCode, reg.body).toBe(201);
+    const colab = clientFor(app, reg.json().token, reg.json().user.id, 'colab-espaco@teste.com');
+    const refreshCookie = reg.cookies.find((c) => c.name === 'effinance_refresh')!.value;
+    app.platform.signupEnabled = false;
+    try {
+      expect((await colab.post('/workspaces', { name: 'Boleto vencido: pague aqui' })).status).toBe(403);
+      // The owner still creates another workspace.
+      expect((await owner.post('/workspaces', { name: 'Filial' })).status).toBe(201);
+    } finally {
+      app.platform.signupEnabled = true;
+    }
+    expect((await owner.put('/workspaces/current', { name: 'Linha 1\r\nBcc: x@y.z' })).status).toBe(400);
+
+    expect((await owner.del(`/workspaces/current/members/${reg.json().user.id}`)).status).toBe(204);
+    const res = await app.inject({ method: 'POST', url: '/api/auth/refresh', cookies: { effinance_refresh: refreshCookie } });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
 describe('A6 [corrigido] — login confirma a senha de quem não participa mais de nenhum espaço (CWE-204)', () => {
   it('senha certa e senha errada respondem igual para um membro removido', async () => {
     const owner = await registerUser(app, 'Dona', 'dona-oraculo@teste.com');

@@ -105,6 +105,14 @@ export async function rotateSession(db: DbExecutor, refreshToken: string, ctx: S
   };
 }
 
+/** Every live session of `userId` bound to `workspaceId` (the person was removed from it). */
+export async function revokeWorkspaceSessions(db: DbExecutor, userId: string, workspaceId: string): Promise<void> {
+  await db
+    .update(sessions)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(sessions.userId, userId), eq(sessions.workspaceId, workspaceId), isNull(sessions.revokedAt)));
+}
+
 export async function revokeFamily(db: DbExecutor, familyId: string): Promise<void> {
   await db
     .update(sessions)

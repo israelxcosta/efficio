@@ -50,8 +50,13 @@ export interface ZipInfo {
 const DANGEROUS_ENTRY =
   /(?:^|\/)(?:vbaProject\.bin|vbaData\.xml)$|(?:^|\/)activeX\/|\.(?:exe|dll|com|scr|pif|msi|msp|msc|cpl|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|jar|apk|app|dmg|pkg|deb|rpm|sh|run|iso|img|vhd|vhdx|reg|inf|docm|dotm|xlsm|xltm|xlsb|xlam|pptm|potm|ppsm|ppam|sldm)$/i;
 
+/** Archives inside the archive cannot be inspected: an executable could hide in them (pentest 30/11, L-1). */
+const NESTED_ARCHIVE = /\.(?:zip|7z|rar|tar|gz|tgz|bz2|tbz2|xz|txz|cab|arj|lzh|lha|ace|z|zst|zipx)$/i;
+
 export function isDangerousZipEntry(name: string): boolean {
-  return DANGEROUS_ENTRY.test(name.replace(/\\/g, '/'));
+  // Windows drops trailing dots and spaces: "evil.exe." and "evil.exe " open as evil.exe.
+  const path = name.replace(/\\/g, '/').replace(/[. ]+$/, '');
+  return DANGEROUS_ENTRY.test(path) || NESTED_ARCHIVE.test(path);
 }
 
 /** `../x`, `a/../../x`, `/etc/x`, `C:\x` (with either separator): escapes the folder it is extracted to. */
@@ -134,7 +139,8 @@ function containsSequence(bytes: Uint8Array, sequence: readonly number[]): boole
   return false;
 }
 
-export const MACRO_REFUSED = 'Arquivos com macros ou programas não são aceitos. Salve sem macros (por exemplo, .docx/.xlsx) e envie de novo.';
+export const MACRO_REFUSED =
+  'Arquivos com macros, programas ou outro arquivo compactado dentro não são aceitos. Salve sem macros (por exemplo, .docx/.xlsx) ou descompacte e envie de novo.';
 
 function hasNul(bytes: Uint8Array, length = 8192): boolean {
   const end = Math.min(bytes.length, length);

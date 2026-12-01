@@ -2,8 +2,8 @@
 
 > **Atualização de 01/12/2026:** `auditoria-2026-11-30.md` é a auditoria completa com 6 agentes:
 > login/2FA, permissões, dados/LGPD, navegador, servidor de produção e teste de invasão. Resultado:
-> 0 crítico/alto. Médios: 3 de login, 2 de dados e 2 de servidor, todos corrigidos. Baixos: corrigidos,
-> menos D3 (risco aceito). Cada achado tem teste de regressão (`security-audit-*.test.ts`).
+> 0 crítico/alto. Médios: 3 de login, 2 de dados, 2 de servidor e 1 do teste de invasão, todos
+> corrigidos. Baixos: corrigidos, menos D3 e PDF com JavaScript (riscos aceitos). Cada achado tem teste de regressão (`security-audit-*.test.ts`).
 
 > **Atualização de 25/11/2026:** `auditoria-2026-11-25.md` revisou o que mudou depois desta auditoria
 > (conciliação, Recebimentos, sincronização de tarefas, migrações 0028/0029, painéis): 0 crítico/alto/médio,

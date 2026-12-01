@@ -17,9 +17,10 @@ import {
   WORKSPACE_KIND_LABELS,
 } from '@effinance/shared';
 import { audit } from '../../lib/audit';
-import { ValidationError } from '../../lib/errors';
+import { ForbiddenError, ValidationError } from '../../lib/errors';
 import { oneLine } from '../../lib/mailer';
-import { auditLogRetentionMonths, billingEnabled, rateLimited, requireMfa } from '../../lib/platform';
+import { auditLogRetentionMonths, billingEnabled, rateLimited, requireMfa, signupEnabled } from '../../lib/platform';
+import { revokeWorkspaceSessions } from '../auth/sessions';
 import { auditRetentionStatus, exportAuditCsv } from './audit-retention';
 import { assertPermission } from '../../lib/permissions';
 import { requestContext } from '../../lib/request-context';
@@ -63,6 +64,11 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/', async (req) => listWorkspaceSummaries(app.db, req.userId, billingEnabled(app.platform)));
 
   app.post('/', { schema: { body: workspaceInputSchema }, config: rateLimited(app.platform, 10, '1 hour') }, async (req, reply) => {
+    // Sign-up closed (production): a member (or an ex-member) cannot open a workspace of their own and
+    // send invites from the office's mailbox; only an owner creates another one (pentest 30/11, M-1).
+    if (!signupEnabled(app.platform) && (await countOwnedWorkspaces(app.db, req.userId)) === 0) {
+      throw new ForbiddenError('Somente o proprietário de um espaço pode criar outro.');
+    }
     const id = await createSharedWorkspace(app.db, req.userId, req.body);
     await audit(app.db, { ...requestContext(req), action: 'workspace.created', workspaceId: id, userId: req.userId, entity: 'workspace', entityId: id, metadata: { kind: req.body.kind } });
     return reply.code(201).send(await summaryOf(req.userId, id));
@@ -146,6 +152,11 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.delete('/current/members/:userId', { schema: { params: userParams, querystring: memberRemovalQuerySchema } }, async (req, reply) => {
     const result = await removeMember(app.db, req.access, req.params.userId, req.query.replacementId);
+    // Someone left with no workspace loses the sessions now, not at the next refresh (pentest 30/11, M-1);
+    // with another workspace of their own, the refresh moves them there.
+    if (result === 'removed' && !(await resolveWorkspaceFor(app.db, req.params.userId))) {
+      await revokeWorkspaceSessions(app.db, req.params.userId, req.workspaceId);
+    }
     await audit(app.db, { ...requestContext(req), action: result === 'left' ? 'member.left' : 'member.removed', workspaceId: req.workspaceId, userId: req.userId, entity: 'user', entityId: req.params.userId });
     if (result === 'left') {
       const next = await resolveWorkspaceFor(app.db, req.userId);

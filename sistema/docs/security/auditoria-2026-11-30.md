@@ -13,7 +13,7 @@ correção e hoje passa. Esses testes ficam como regressão.
 | Dados em repouso e LGPD | security-postgres-sql + privacy-lgpd | 0 | 0 | 2 | 4 | `apps/api/test/security-audit-dados.test.ts` |
 | Navegador | security-react-web | 0 | 0 | 0 | 3 | `apps/web/src/features/security-audit-web.test.tsx` |
 | Servidor e cadeia de suprimentos | security-producao-vps + infra | 0 | 0 | 2 | 8 | `apps/api/test/security-audit-producao.test.ts` |
-| Teste de invasão (API rodando) | security-pentest-dast | ver seção própria | | | | `docs/security/pentest-scripts/2026-11-30-*` |
+| Teste de invasão (API rodando) | security-pentest-dast | 0 | 0 | 1 | 1 | `docs/security/pentest-scripts/2026-11-30-*` (344 verificações) |
 
 **Nenhum achado crítico ou alto.** Todos os médios foram corrigidos. Dos baixos, só um ficou como risco
 aceito (D3).
@@ -93,11 +93,35 @@ O checklist de verificação do servidor no ar está no relatório do agente e n
 
 ### Teste de invasão (security-pentest-dast)
 
-Ver o adendo no fim deste arquivo.
+API em modo produção (porta própria, 2FA obrigatório, cadastro fechado, e-mail real para uma caixa de
+teste), dois escritórios e quatro papéis. Foram 344 verificações.
+
+| # | Achado | Grav. | Correção |
+|---|---|---|---|
+| M-1 | Com o cadastro fechado, um Colaborador criava espaço próprio e mandava convites pela caixa do escritório (phishing com SPF/DKIM válidos); removido, continuava com sessão | Média | Com o cadastro fechado, só quem já é proprietário cria outro espaço (403 para os demais). Removido sem outro espaço, perde as sessões na hora |
+| L-1 | O filtro de executáveis em ZIP era contornável (`evil.exe.`, `evil.exe `, ZIP dentro de ZIP, `.7z`/`.rar`) | Baixa | Nome normalizado (pontos e espaços finais) e compactados dentro do ZIP recusados |
+| I-4 | O nome do espaço aceitava CR/LF (o assunto já era saneado) | Info | Recusado no esquema |
+| I-1 | Logo PNG poliglota aceito | Info | Sem mudança: sai como data URL em `<img>` (já aceito em 20/11, P-4) |
+| I-2 | Conciliação fora da trilha de auditoria | Info | Sem mudança (igual aos demais lançamentos) |
+| I-3 | Quem tem a senha bloqueia o 2FA do dono por 15 min (orçamento de falhas) | Info | Escolha de desenho, documentada |
+
+PDF com JavaScript (parte do L-1) fica como risco aceito. O JavaScript pode vir comprimido (a busca por
+`/JS` seria fácil de contornar), formulários oficiais às vezes usam JavaScript, e o download já sai
+como anexo, com `nosniff` e CSP `sandbox`.
+
+Resistiu:
+- **BOLA**: 99 rotas e 20 referências cruzadas.
+- **BFLA e mass assignment**: 23 rotas.
+- **Login e sessão**: sem enumeração (tempos iguais), JWT `none`/HS512/alterado recusados, rotação
+  com detecção de reuso, P-1 de 20/11 continua corrigido.
+- **Injeção**: SQLi (scripts próprios e sqlmap), CSV, CRLF e Host header.
+- **Consumo de recursos**: paginação, horizontes, corpo de 2 MB, JSON com 500 mil níveis.
+- **Rotas públicas** e **CORS/CSRF**.
+- **Funções novas**: conciliação, Recebimentos e sincronização de tarefas.
 
 ## Riscos aceitos e o que não pôde ser testado
 
-- **D3** (acima).
+- **D3** (acima) e **PDF com JavaScript** (teste de invasão, L-1).
 - **Senhas do banco no `docker inspect` do contêiner db**: usadas só na primeira subida. Quem lê o
   inspect já é root no servidor.
 - **Chave mestra no mesmo disco do servidor** (modelo escolhido para a Hostinger): os snapshots da

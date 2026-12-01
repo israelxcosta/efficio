@@ -236,6 +236,13 @@ describe('attachments never carry macros or programs (T10, CWE-434)', () => {
     expect(attachmentProblem('a.xls', 'application/vnd.ms-excel', ole)).toBe(MACRO_REFUSED);
   });
 
+  it('pentest 30/11 (L-1): trailing dots/spaces and archives inside the ZIP are refused', () => {
+    for (const inner of ['evil.exe.', 'evil.exe ', 'atalho.lnk ', 'inner.zip', 'pacote.7z', 'pacote.rar', 'dados.tar.gz']) {
+      expect(attachmentProblem('a.zip', 'application/zip', zip(['nota.pdf', inner])), inner).toBe(MACRO_REFUSED);
+    }
+    expect(attachmentProblem('a.zip', 'application/zip', zip(['pasta/', 'pasta/nota.xml', 'relatório final.pdf']))).toBeNull();
+  });
+
   it('refuses executables, scripts and macro-enabled files inside a ZIP — every entry, not only the first 200', () => {
     expect(attachmentProblem('a.zip', 'application/zip', zip(['nota.pdf', 'planilha.xlsx']))).toBeNull();
     for (const bad of ['setup.exe', 'run.BAT', 'x/script.ps1', 'relatorio.xlsm', 'modelo.dotm', 'a.xlsb', 'deck.pptm', 'atalho.lnk']) {

@@ -385,7 +385,9 @@ describe('finding: workspace abuse', () => {
 
   it('keeps e-mail subjects on one line (header injection through the workspace name, CWE-93)', async () => {
     const owner = await registerUser(app, 'Cabeçalho');
-    await familyOf(owner, 'Casa\r\nBcc: alvo@evil.example');
+    // The name itself is refused since the pentest of 30/11 (I-4); the subject stays on one line anyway.
+    expect((await owner.post('/workspaces', { name: 'Casa\r\nBcc: alvo@evil.example' })).status).toBe(400);
+    expect((await owner.put('/workspaces/current', { name: 'Casa\u2028Bcc: alvo@evil.example' })).status).toBe(400);
     expect((await owner.post('/workspaces/current/invites', { email: 'convite@teste.com', role: 'viewer' })).status).toBe(201);
     const mail = outbox().at(-1)!;
     expect(mail.subject).not.toMatch(/[\r\n]/);
