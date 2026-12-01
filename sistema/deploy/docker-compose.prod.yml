@@ -90,6 +90,9 @@ services:
       - password_encryption=scram-sha-256
       - -c
       - log_min_duration_statement=2000
+      # Consultas lentas entram no log sem os parâmetros (dados pessoais); auditoria 30/11/2026, B2.
+      - -c
+      - log_parameter_max_length=0
     volumes:
       - db-data:/var/lib/postgresql/data
       # Somente leitura: o script que cria os papéis/banco (não expõe nada do host).
@@ -110,6 +113,8 @@ services:
         limits:
           memory: 1g
           pids: 200
+          # 1 vCPU no plano KVM 1: sobra para o SSH mesmo com o banco ocupado (auditoria, B5).
+          cpus: '0.8'
 
   # Roda as migrações (node dist/migrate.js) como o DONO do banco e termina; depois o serviço grants
   # reaplica os privilégios da API. A API só sobe se os dois terminarem com sucesso.
@@ -195,6 +200,7 @@ services:
         limits:
           memory: 512m
           pids: 200
+          cpus: '0.8'
 
   caddy:
     # Caddy + build de produção do web embutido (deploy/web.Dockerfile).
@@ -207,9 +213,11 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?}
       ACME_EMAIL: ${ACME_EMAIL:?}
+    # Só IPv4 (o guia não cria registro AAAA): por IPv6 a API veria o gateway do Docker no lugar do IP
+    # real, um balde só no limite por IP e sem IP na auditoria (auditoria 30/11/2026, B6).
     ports:
-      - '80:80'
-      - '443:443'
+      - '0.0.0.0:80:80'
+      - '0.0.0.0:443:443'
     # Usuário sem privilégio abrindo 80/443 dentro do próprio namespace de rede (sem capabilities).
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 0
@@ -234,6 +242,7 @@ services:
         limits:
           memory: 256m
           pids: 100
+          cpus: '0.5'
 
 networks:
   # Sem rota para fora: só db, migrate, grants e api.

@@ -7,6 +7,8 @@ import {
   categories,
   clientDocuments,
   clientFees,
+  feeAdjustmentItems,
+  feeAdjustments,
   contacts,
   creditCards,
   goalContributions,
@@ -101,7 +103,7 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
   ]);
 
   const data = await withTenant(db, access.workspaceId, async (tx) => {
-    const [cats, accs, cards, goalRows, contributionRows, contactRows, feeRows, seriesRows, txRows] = await Promise.all([
+    const [cats, accs, cards, goalRows, contributionRows, contactRows, feeRows, seriesRows, txRows, adjustmentRows, adjustmentItemRows] = await Promise.all([
       tx.select().from(categories).orderBy(asc(categories.createdAt)),
       tx.select().from(accounts).orderBy(asc(accounts.createdAt)),
       tx.select().from(creditCards).orderBy(asc(creditCards.createdAt)),
@@ -111,6 +113,9 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
       tx.select().from(clientFees).orderBy(asc(clientFees.clientId), asc(clientFees.periodIndex)),
       tx.select().from(recurrences).orderBy(asc(recurrences.createdAt)),
       tx.select().from(transactions).orderBy(asc(transactions.date), asc(transactions.createdAt)),
+      // Fee adjustment batches and their per-client items (audit 30/11/2026, D6).
+      tx.select().from(feeAdjustments).orderBy(asc(feeAdjustments.createdAt)),
+      tx.select().from(feeAdjustmentItems).orderBy(asc(feeAdjustmentItems.adjustmentId), asc(feeAdjustmentItems.createdAt)),
     ]);
     const decrypt = (table: string, column: string, value: string | null) => cipher.decrypt(table, column, value);
     // Connections and import batches: metadata only (no aggregator ids, blind indexes or cursors).
@@ -216,6 +221,7 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
       ),
       // Fee periods (honorários): dates derive from the client's contract start + period index.
       clientFees: feeRows,
+      feeAdjustments: adjustmentRows.map((a) => ({ ...a, items: adjustmentItemRows.filter((i) => i.adjustmentId === a.id) })),
       recurrences: await Promise.all(
         seriesRows.map(async (r) => ({
           ...r,

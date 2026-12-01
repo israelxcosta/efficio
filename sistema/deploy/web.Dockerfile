@@ -37,6 +37,10 @@ RUN setcap -r /usr/bin/caddy \
  && chown -R 10002:10002 /data /config
 COPY --chmod=0644 deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build --chmod=0644 /repo/csp.caddy /etc/caddy/csp.caddy
+# Configuração inválida para o build aqui (o site no ar continua com a imagem anterior).
+RUN DOMAIN=exemplo.com.br ACME_EMAIL=ti@exemplo.com.br XDG_DATA_HOME=/tmp/v XDG_CONFIG_HOME=/tmp/v \
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile \
+ && rm -rf /tmp/v
 # Arquivos do site pertencem ao root (somente leitura para o processo).
 COPY --from=build /repo/apps/web/dist /srv
 USER 10002:10002

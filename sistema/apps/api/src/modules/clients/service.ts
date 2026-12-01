@@ -2,7 +2,7 @@
 // (honorários). Stored in `contacts` with kind = 'client', so receivables link to a client like to
 // any contact. A client with linked transactions cannot be deleted, only inactivated.
 
-import { and, asc, desc, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import {
   feePeriod,
   feePeriodIndexAt,
@@ -11,6 +11,7 @@ import {
   TASK_TIME_ZONE,
   TAX_REGIMES,
   type Client,
+  type ISODate,
   type ClientDocument,
   type ClientFee,
   type ClientFeesResponse,
@@ -494,7 +495,7 @@ export async function deleteClient(db: DbExecutor, workspaceId: string, id: stri
       { tasks: withTasks?.total ?? 0 },
     );
   }
-  await db.delete(contacts).where(eq(contacts.id, id));
+  await db.delete(contacts).where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, id)));
 }
 
 export async function inactivateClient(db: DbExecutor, workspaceId: string, id: string, input: InactivationInput): Promise<Client> {
@@ -513,9 +514,43 @@ export async function inactivateClient(db: DbExecutor, workspaceId: string, id: 
       inactivatedAt: input.date,
       inactivationReason: input.reason,
       inactivationNotes: await cipher.encrypt(TABLE, 'inactivationNotes', input.notes),
+      // Moved to another accounting office: the office no longer keeps the client's portal accesses
+      // (LGPD art. 6º III and 16; audit 30/11/2026, D1). Other reasons may be temporary.
+      ...(input.reason === 'accounting_transfer' ? { simplesAccessCode: null, accountantPassword: null } : {}),
     })
-    .where(eq(contacts.id, id));
+    .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, id)));
   return getClient(db, workspaceId, id, FULL_VIEW);
+}
+
+/** Years an inactive client's records are kept for the tax authorities (CTN art. 173/174: 5 years). */
+export const INACTIVE_CLIENT_RETENTION_YEARS = 5;
+
+/**
+ * Daily clean-up (jobs/daily.ts): once a client has been inactive past the fiscal retention, the
+ * portal accesses and the responsible person's CPF, e-mail and phone go (LGPD art. 15 and 16; audit
+ * 30/11/2026, D1). The company itself and its history stay, as the records of what was done.
+ */
+export async function purgeInactiveClientData(db: DbExecutor, workspaceId: string, onDate: ISODate): Promise<number> {
+  const cleared = await db
+    .update(contacts)
+    .set({ simplesAccessCode: null, accountantPassword: null, responsibleDocument: null, responsibleEmail: null, responsiblePhone: null })
+    .where(
+      and(
+        eq(contacts.workspaceId, workspaceId),
+        eq(contacts.kind, 'client'),
+        eq(contacts.status, 'inactive'),
+        sql`${contacts.inactivatedAt} < ${onDate}::date - make_interval(years => ${INACTIVE_CLIENT_RETENTION_YEARS})`,
+        or(
+          isNotNull(contacts.simplesAccessCode),
+          isNotNull(contacts.accountantPassword),
+          isNotNull(contacts.responsibleDocument),
+          isNotNull(contacts.responsibleEmail),
+          isNotNull(contacts.responsiblePhone),
+        ),
+      ),
+    )
+    .returning({ id: contacts.id });
+  return cleared.length;
 }
 
 export async function reactivateClient(db: DbExecutor, workspaceId: string, id: string): Promise<Client> {
@@ -523,7 +558,7 @@ export async function reactivateClient(db: DbExecutor, workspaceId: string, id: 
   await db
     .update(contacts)
     .set({ status: 'active', inactivatedAt: null, inactivationReason: null, inactivationNotes: null })
-    .where(eq(contacts.id, id));
+    .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, id)));
   return getClient(db, workspaceId, id, FULL_VIEW);
 }
 
@@ -597,7 +632,7 @@ export async function updateFee(
   const [row] = await db
     .update(clientFees)
     .set({ amount: input.amount, employeeFee: input.employeeFee, discountBps: input.discountBps })
-    .where(eq(clientFees.id, feeId))
+    .where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.id, feeId)))
     .returning();
   return toFee(row!, client.contractStartDate!);
 }
@@ -610,5 +645,5 @@ export async function deleteFee(db: DbExecutor, workspaceId: string, clientId: s
   if (last && last.periodIndex !== fee.periodIndex) {
     throw new ValidationError('Só a vigência mais recente pode ser excluída');
   }
-  await db.delete(clientFees).where(eq(clientFees.id, feeId));
+  await db.delete(clientFees).where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.id, feeId)));
 }

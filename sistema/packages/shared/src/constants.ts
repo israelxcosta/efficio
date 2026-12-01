@@ -481,6 +481,8 @@ export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
  */
 export const TASK_REQUEST_CHANNELS = ['portal', 'whatsapp', 'email', 'phone', 'in_person', 'other'] as const;
 export type TaskRequestChannel = (typeof TASK_REQUEST_CHANNELS)[number];
+/** Channels a member may record: `portal` is written only by the client portal (audit 30/11/2026, BOPLA). */
+export const MEMBER_REQUEST_CHANNELS = ['whatsapp', 'email', 'phone', 'in_person', 'other'] as const satisfies readonly TaskRequestChannel[];
 
 export const TASK_REQUEST_CHANNEL_LABELS: Record<TaskRequestChannel, string> = {
   portal: 'Portal do cliente',

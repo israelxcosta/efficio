@@ -93,6 +93,40 @@ if (( teste )); then
   exit 0
 fi
 
+# LGPD (art. 16): um cliente excluído depois da data do backup não volta para a base ativa. As
+# exclusões ficam na auditoria do banco em uso ('client.deleted', só o id) e são refeitas no restaurado.
+reaplicar_exclusoes() {
+  local banco="$1" corte id refeitas=0
+  local -a ids=() falhas=()
+  if [[ "$(psql_su -d postgres -At -c "SELECT 1 FROM pg_database WHERE datname = 'efficio'")" != "1" ]]; then
+    echo "AVISO: não há banco em uso para ler as exclusões feitas depois do backup (servidor novo)."
+    echo "       Refaça manualmente as exclusões de clientes posteriores à data do backup."
+    return 0
+  fi
+  # O instante do backup: o último registro de auditoria que ele contém.
+  corte="$(psql_su -d "$banco" -At -c "SELECT coalesce(max(created_at), '-infinity')::text FROM audit_logs")"
+  if [[ ! "$corte" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}[\ T][0-9:.]+([+-][0-9:]+)?$ && "$corte" != "-infinity" ]]; then
+    echo "AVISO: data do backup ilegível ($corte); exclusões posteriores não foram refeitas." >&2
+    return 0
+  fi
+  mapfile -t ids < <(psql_su -d efficio -At -c \
+    "SELECT DISTINCT entity_id FROM audit_logs WHERE action = 'client.deleted' AND created_at > '$corte'" || true)
+  for id in "${ids[@]}"; do
+    [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || continue
+    if psql_su -d "$banco" -c "DELETE FROM contacts WHERE id = '$id' AND kind = 'client'" >/dev/null 2>&1; then
+      refeitas=$((refeitas + 1))
+    else
+      falhas+=("$id")
+    fi
+  done
+  echo "==> Exclusões de clientes feitas depois do backup e refeitas no restaurado: $refeitas"
+  if ((${#falhas[@]})); then
+    echo "AVISO: não consegui refazer a exclusão destes clientes (exclua pelo sistema depois de restaurar):" >&2
+    printf '  %s\n' "${falhas[@]}" >&2
+  fi
+}
+reaplicar_exclusoes "$novo"
+
 antigo="efficio_antigo_$(date +%Y%m%d_%H%M%S)"
 cat <<EOF
 

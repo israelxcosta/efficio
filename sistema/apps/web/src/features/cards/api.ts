@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CreditCard, CreditCardInput, Invoice, InvoiceSummary, PayInvoiceInput } from '@effinance/shared';
 import { api } from '@/lib/api';
+import { isUuid } from '@/lib/safe-url';
 import { invalidateFinancialData, qk } from '@/lib/query-keys';
 
 export function useCards(params: { includeArchived?: boolean } = {}) {
@@ -23,7 +24,8 @@ export function useInvoice(cardId: string | undefined, month: string) {
   return useQuery({
     queryKey: qk.invoice(cardId ?? '', month),
     queryFn: () => api<Invoice>(`/credit-cards/${cardId}/invoices/${month}`),
-    enabled: Boolean(cardId),
+    // `month` may come from `?fatura=`: only YYYY-MM reaches the API path (audit 30/11/2026, W2a).
+    enabled: isUuid(cardId) && /^\d{4}-(0[1-9]|1[0-2])$/.test(month),
     placeholderData: keepPreviousData,
   });
 }

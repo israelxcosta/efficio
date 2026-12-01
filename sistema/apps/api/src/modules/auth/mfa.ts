@@ -3,6 +3,7 @@
 // per-account budget (counted in the audit log), so an attacker holding the password cannot
 // brute-force the 6-digit code from many IPs, and code consumption is atomic (no replay by racing).
 
+import { withAttemptLock } from '../../lib/attempt-lock';
 import { and, count, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { MfaEnableResponse, MfaSetupResponse } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
@@ -204,10 +205,13 @@ export async function verifyMfaCode(
   ctx: AuditContext = {},
 ): Promise<'totp' | 'recovery' | null> {
   if (!user.mfaEnabled) return null;
-  await assertAttemptsLeft(db, user.id);
-  const method = await consumeCode(db, user, code.trim());
-  if (!method) await audit(db, { ...ctx, action: MFA_FAILED_ACTION, userId: user.id });
-  return method;
+  // One code at a time per account: a burst of parallel guesses cannot slip past the budget.
+  return withAttemptLock(db, `mfa:${user.id}`, async (tx) => {
+    await assertAttemptsLeft(tx, user.id);
+    const method = await consumeCode(tx, user, code.trim());
+    if (!method) await audit(tx, { ...ctx, action: MFA_FAILED_ACTION, userId: user.id });
+    return method;
+  });
 }
 
 /** New recovery codes (the old ones stop working at once); the caller checks the step-up. */

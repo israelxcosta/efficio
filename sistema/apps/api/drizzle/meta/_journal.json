@@ -211,6 +211,13 @@
       "when": 1795539015708,
       "tag": "0029_task_request_channel",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796132126576,
+      "tag": "0030_mfa_secret_format",
+      "breakpoints": true
     }
   ]
 }

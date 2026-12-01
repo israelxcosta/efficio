@@ -7,6 +7,7 @@
 // with a per-workspace data key (envelope encryption, AWS KMS in production).
 
 import { z } from 'zod';
+import { COMMON_PASSWORD_MESSAGE, isCommonPassword } from './utils/common-passwords';
 import { isISODate } from './utils/dates';
 import type { PermissionMap, PermissionOverrides } from './permissions';
 import type { User } from './types';
@@ -326,12 +327,13 @@ export interface AuditRetentionResponse {
 // Input schemas
 // ---------------------------------------------------------------------------
 
-/** New passwords: 10+ chars with letters and numbers. */
+/** New passwords: 10+ chars with letters and numbers, not a common one (audit 30/11/2026, A3). */
 export const newPasswordSchema = z
   .string()
   .min(10, { message: 'A senha deve ter ao menos 10 caracteres' })
   .max(128, { message: 'Senha muito longa' })
-  .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), { message: 'Use letras e números' });
+  .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), { message: 'Use letras e números' })
+  .refine((v) => !isCommonPassword(v), { message: COMMON_PASSWORD_MESSAGE });
 
 /**
  * A password typed to prove who one is (login, re-authentication): no strength rule (accounts may

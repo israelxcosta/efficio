@@ -17,6 +17,7 @@ import { inTenant } from '../lib/tenant-scope';
 import { summarizeSubscription } from '../modules/billing/entitlements';
 import { loadMembers } from '../modules/tasks/access';
 import { ensureOccurrences } from '../modules/tasks/generation';
+import { purgeInactiveClientData } from '../modules/clients/service';
 import { purgeExpiredAccesses } from '../modules/onboarding/service';
 
 export interface JobLog {
@@ -58,6 +59,8 @@ export interface DailyJobsResult {
   auditNotices: number | 'skipped' | 'failed';
   /** Onboarding accesses deleted (links expired more than 12 months ago), or `failed`. */
   onboardingAccesses: number | 'failed';
+  /** Clients inactive past the fiscal retention whose accesses and responsible's data were erased. */
+  inactiveClients: number | 'failed';
 }
 
 const INSUFFICIENT_PRIVILEGE = '42501';
@@ -128,7 +131,21 @@ async function generateAll(o: DailyJobsOptions, at: Date, competences: MonthKey[
   return { workspaces: rows.length, created, failed };
 }
 
-/** One maintenance run. Never throws for a failing part (each one is logged). */
+/** Every workspace: accesses and responsible's data of clients inactive past the fiscal retention. */
+async function purgeInactiveClients(o: DailyJobsOptions, at: Date): Promise<number> {
+  const today = dateInTimeZone(at, TASK_TIME_ZONE);
+  const rows = await o.db.select({ id: workspaces.id }).from(workspaces);
+  let cleared = 0;
+  for (const row of rows) {
+    try {
+      cleared += await inTenant(o.db, row.id, (db) => purgeInactiveClientData(db, row.id, today));
+    } catch (error) {
+      o.log.warn({ job: 'inactive-clients', workspaceId: row.id, err: error }, 'inactive clients clean-up failed (retried tomorrow)');
+    }
+  }
+  return cleared;
+}
+
 /** Every workspace: the accesses of its links expired more than 12 months ago. */
 async function purgeOnboardingAccesses(o: DailyJobsOptions): Promise<number> {
   const rows = await o.db.select({ id: workspaces.id }).from(workspaces);
@@ -143,6 +160,7 @@ async function purgeOnboardingAccesses(o: DailyJobsOptions): Promise<number> {
   return deleted;
 }
 
+/** One maintenance run. Never throws for a failing part (each one is logged). */
 export async function runDailyJobs(o: DailyJobsOptions): Promise<DailyJobsResult> {
   const at = (o.now ?? (() => new Date()))();
   const retention = await runRetention(o, at);
@@ -177,5 +195,12 @@ export async function runDailyJobs(o: DailyJobsOptions): Promise<DailyJobsResult
     o.log.error({ job: 'onboarding-accesses', err: error }, 'onboarding accesses clean-up failed');
     onboardingAccesses = 'failed';
   }
-  return { retention, competences, ...generation, auditNotices, onboardingAccesses };
+  let inactiveClients: DailyJobsResult['inactiveClients'] = 0;
+  try {
+    inactiveClients = await purgeInactiveClients(o, at);
+  } catch (error) {
+    o.log.error({ job: 'inactive-clients', err: error }, 'inactive clients clean-up failed');
+    inactiveClients = 'failed';
+  }
+  return { retention, competences, ...generation, auditNotices, onboardingAccesses, inactiveClients };
 }

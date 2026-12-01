@@ -42,6 +42,7 @@ import {
 } from './helpers';
 
 const DAY = 86_400_000;
+const HOUR = 3_600_000;
 const FAKE_ID = '00000000-0000-4000-8000-000000000000';
 
 let app: App;
@@ -111,16 +112,22 @@ describe('finding: second factor', () => {
   it('accepts a TOTP code only once, even for concurrent requests (CWE-367)', async () => {
     const user = await registerUser(app, 'Corrida TOTP');
     const { secret } = await enableMfa(user);
-    const tokens = await Promise.all([1, 2, 3, 4].map(() => mfaToken(user.email)));
+    // One login of an account at a time (audit 30/11/2026, A2): the challenges come in sequence.
+    const tokens: string[] = [];
+    for (let i = 0; i < 4; i++) tokens.push(await mfaToken(user.email));
     const code = await totpCode(secret, totpStep() + 1);
     const results = await Promise.all(tokens.map((t) => mfaVerify(t, code)));
     expect(results.filter((r) => r.statusCode === 200)).toHaveLength(1);
+    // The others: code already used (401) or another attempt of the account running (429).
+    expect(results.every((r) => [200, 401, 429].includes(r.statusCode))).toBe(true);
   });
 
   it('consumes a recovery code only once, even for concurrent requests (CWE-367)', async () => {
     const user = await registerUser(app, 'Corrida Recuperação');
     const { recoveryCodes } = await enableMfa(user);
-    const tokens = await Promise.all([1, 2, 3, 4].map(() => mfaToken(user.email)));
+    // One login of an account at a time (audit 30/11/2026, A2): the challenges come in sequence.
+    const tokens: string[] = [];
+    for (let i = 0; i < 4; i++) tokens.push(await mfaToken(user.email));
     const results = await Promise.all(tokens.map((t) => mfaVerify(t, recoveryCodes[0]!)));
     expect(results.filter((r) => r.statusCode === 200)).toHaveLength(1);
     const [row] = await executeRows<{ n: number }>(
@@ -190,17 +197,24 @@ describe('finding: sessions and passwords', () => {
   });
 
   it('caps the absolute lifetime of a session however often it is refreshed (CWE-613)', async () => {
+    // Audit 30/11/2026 (A5): 24 h without use ends the session; refreshed, at most 7 days per login.
     const user = await registerUser(app, 'Sessão Eterna');
     const start = Date.now();
     let token = user.refreshToken!;
-    for (const day of [25, 50, 75]) {
-      vi.useFakeTimers({ toFake: ['Date'], now: start + day * DAY });
+    for (let hours = 20; hours <= 6 * 24 + 20; hours += 20) {
+      vi.useFakeTimers({ toFake: ['Date'], now: start + hours * HOUR });
       const res = await refresh(token);
-      expect(res.statusCode).toBe(204);
+      expect(res.statusCode, `${hours} h`).toBe(204);
       token = cookie(res, 'effinance_refresh')!;
     }
-    vi.useFakeTimers({ toFake: ['Date'], now: start + 91 * DAY });
+    vi.useFakeTimers({ toFake: ['Date'], now: start + 7 * DAY + HOUR });
     expect((await refresh(token)).statusCode).toBe(401);
+  });
+
+  it('ends a session unused for more than 24 hours (CWE-613)', async () => {
+    const user = await registerUser(app, 'Sessão Parada');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 25 * HOUR });
+    expect((await refresh(user.refreshToken!)).statusCode).toBe(401);
   });
 
   it('answers forgot-password without waiting for e-mail delivery (timing enumeration, CWE-208)', async () => {

@@ -1,0 +1,807 @@
+// Production server audit, 30/11/2026: Hostinger VPS running Ubuntu 24.04, Docker Compose, Caddy and
+// PostgreSQL (agents security-producao-vps + security-infra-supply-chain).
+//
+// Configuration tests only. They do not use the database. They:
+// - read the deploy kit (deploy/), the Dockerfiles, the CI workflow and the publishing guides;
+// - render the effective compose file with `docker compose config` (no daemon needed);
+// - run the secret generator, the backup script and the restore script in a sandbox, with real
+//   gpg/openssl and a fake `docker` CLI.
+//
+// Tests named "FIXED" were findings of the audit (30/11/2026), fixed on 01/12/2026: they now guard the
+// fix. An open finding would be `it.fails(...)` (states the desired property and fails until fixed).
+
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SISTEMA = path.resolve(here, '../../..');
+const REPO = path.resolve(SISTEMA, '..');
+const read = (rel: string): string => readFileSync(path.join(SISTEMA, rel), 'utf8');
+const mode = (file: string): number => statSync(file).mode & 0o777;
+
+function available(cmd: string, args: string[] = ['--version']): boolean {
+  return spawnSync(cmd, args, { stdio: 'ignore' }).status === 0;
+}
+const HAS_COMPOSE = available('docker', ['compose', 'version']);
+const HAS_GPG = available('gpg');
+const HAS_OPENSSL = available('openssl', ['version']);
+const SHELLCHECK = process.env.SHELLCHECK ?? 'shellcheck';
+const HAS_SHELLCHECK = available(SHELLCHECK);
+
+const sandboxes: string[] = [];
+/** Short path under the system temp dir: gpg-agent's socket path must stay under 108 bytes. */
+function sandbox(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'efp-'));
+  sandboxes.push(dir);
+  return dir;
+}
+afterAll(() => {
+  for (const dir of sandboxes) rmSync(dir, { recursive: true, force: true });
+});
+
+const SCRIPTS = ['install.sh', 'gerar-segredos.sh', 'atualizar.sh', 'backup.sh', 'restaurar.sh'].map((f) => `deploy/scripts/${f}`);
+const SHELL_FILES = [...SCRIPTS, 'deploy/db-init/10-efficio.sh'];
+
+// ------------------------------------------------------------------------------------------------
+// docker-compose.prod.yml (effective configuration: anchors and merge keys resolved by compose)
+// ------------------------------------------------------------------------------------------------
+
+interface Port { target: number; published: string; protocol: string; host_ip?: string }
+interface Volume { type: string; source?: string; target: string; read_only?: boolean }
+interface Service {
+  image?: string;
+  build?: unknown;
+  pull_policy?: string;
+  user?: string;
+  read_only?: boolean;
+  privileged?: boolean;
+  cap_drop?: string[];
+  cap_add?: string[];
+  security_opt?: string[];
+  network_mode?: string;
+  pid?: string;
+  ipc?: string;
+  ports?: Port[];
+  networks?: Record<string, unknown>;
+  volumes?: Volume[];
+  environment?: Record<string, string | null>;
+  command?: string[];
+  sysctls?: Record<string, string>;
+  cpus?: number | string;
+  logging?: { driver?: string; options?: Record<string, string> };
+  deploy?: { resources?: { limits?: { memory?: string; pids?: number; cpus?: string } } };
+}
+interface Compose {
+  services: Record<string, Service>;
+  networks: Record<string, { internal?: boolean; enable_ipv6?: boolean }>;
+}
+
+let composeCache: Compose | undefined;
+function compose(): Compose {
+  if (!composeCache) {
+    const r = spawnSync(
+      'docker',
+      ['compose', '--env-file', 'deploy/.env.example', '-f', 'deploy/docker-compose.prod.yml', 'config', '--format', 'json'],
+      // Clean environment: the test runner's JWT_SECRET/DATABASE_URL must not leak into the interpolation.
+      { cwd: SISTEMA, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? tmpdir() } },
+    );
+    expect(r.status, r.stderr).toBe(0);
+    composeCache = JSON.parse(r.stdout) as Compose;
+  }
+  return composeCache;
+}
+const LONG_RUNNING = ['db', 'api', 'caddy'];
+const DB_CAPS = ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'SETGID', 'SETUID'];
+
+describe('docker-compose.prod.yml (source)', () => {
+  it('has a single ports: block, the Caddy one (Docker publishes ports around ufw)', () => {
+    const raw = read('deploy/docker-compose.prod.yml');
+    expect(raw.match(/^\s+ports:/gm)).toHaveLength(1);
+    expect(raw).toMatch(/caddy:[\s\S]*ports:\s*\n\s*- '0\.0\.0\.0:80:80'\s*\n\s*- '0\.0\.0\.0:443:443'/);
+  });
+});
+
+describe.skipIf(!HAS_COMPOSE)('docker-compose.prod.yml (effective configuration)', () => {
+  it('only Caddy publishes ports, and only 80 and 443 over TCP', () => {
+    const c = compose();
+    for (const [name, s] of Object.entries(c.services)) if (name !== 'caddy') expect(s.ports ?? [], name).toEqual([]);
+    expect(c.services.caddy!.ports!.map((p) => `${p.published}:${p.target}/${p.protocol}`).sort()).toEqual(['443:443/tcp', '80:80/tcp']);
+  });
+
+  it('database: internal network only, no route out, SCRAM passwords; Caddy cannot reach it', () => {
+    const c = compose();
+    const nets = (s: string) => Object.keys(c.services[s]!.networks ?? {}).sort();
+    expect(c.networks.interna?.internal).toBe(true);
+    expect(nets('db')).toEqual(['interna']);
+    expect(nets('migrate')).toEqual(['interna']);
+    expect(nets('grants')).toEqual(['interna']);
+    expect(nets('api')).toEqual(['borda', 'interna']);
+    expect(nets('caddy')).toEqual(['borda']);
+    const db = c.services.db!;
+    expect(db.command).toContain('password_encryption=scram-sha-256');
+    expect(db.environment?.POSTGRES_INITDB_ARGS).toContain('--auth-host=scram-sha-256');
+  });
+
+  it('every container: read-only root, cap_drop ALL, no-new-privileges, memory and pids limits, rotated logs', () => {
+    for (const [name, s] of Object.entries(compose().services)) {
+      expect(s.read_only, name).toBe(true);
+      expect(s.cap_drop, name).toEqual(['ALL']);
+      expect(s.security_opt, name).toContain('no-new-privileges:true');
+      expect(Number(s.deploy?.resources?.limits?.memory), name).toBeGreaterThan(0);
+      expect(s.deploy?.resources?.limits?.pids, name).toBeGreaterThan(0);
+      expect(s.logging?.driver, name).toBe('local');
+      expect(s.logging?.options?.['max-size'], name).toBeTruthy();
+    }
+  });
+
+  it('no privileged mode, host namespace, Docker socket, writable host folder or extra capability', () => {
+    for (const [name, s] of Object.entries(compose().services)) {
+      expect(s.privileged ?? false, name).toBe(false);
+      for (const ns of [s.network_mode, s.pid, s.ipc]) expect(ns, name).not.toBe('host');
+      expect(['0', 'root', '0:0'], name).not.toContain(s.user ?? '');
+      for (const v of s.volumes ?? []) {
+        expect(v.source ?? '', name).not.toMatch(/docker\.sock/);
+        if (v.type === 'bind') expect(v.read_only, `${name}: ${v.source}`).toBe(true);
+      }
+      if (name === 'db') {
+        // The official entrypoint starts as root and switches to the postgres user.
+        for (const cap of s.cap_add ?? []) expect(DB_CAPS).toContain(cap);
+      } else {
+        expect(s.cap_add ?? [], name).toEqual([]);
+      }
+      if (name === 'caddy') expect(s.sysctls).toEqual({ 'net.ipv4.ip_unprivileged_port_start': '0' });
+      else expect(s.sysctls ?? {}, name).toEqual({});
+    }
+    expect(compose().services.grants!.user).toBe('70:70');
+  });
+
+  it('images: third-party ones pinned by digest; local ones built here and never pulled from a registry', () => {
+    for (const [name, s] of Object.entries(compose().services)) {
+      const image = s.image ?? '';
+      if (image.startsWith('efficio-')) {
+        expect(image, name).toMatch(/:local$/);
+        expect(s.build !== undefined || s.pull_policy === 'never', name).toBe(true);
+      } else {
+        expect(image, name).toMatch(/^[a-z0-9./-]+:[\w.-]+@sha256:[0-9a-f]{64}$/);
+      }
+    }
+  });
+
+  it('API: production flags, least-privileged login, no maintenance secret; Caddy gets no secret at all', () => {
+    const c = compose();
+    const api = c.services.api!.environment!;
+    expect(api.NODE_ENV).toBe('production');
+    expect(api.SIGNUP_ENABLED).toBe('false');
+    expect(api.REQUIRE_MFA).toBe('true');
+    expect(api.TRUST_PROXY).toBe('1');
+    // Plain connection only to the host "db" of the internal network (env.ts refuses any other host).
+    expect(api.DATABASE_SSL).toBe('disable');
+    expect(api.DATABASE_URL).toMatch(/^postgres:\/\/efficio:[^@]+@db:5432\/efficio$/);
+    for (const key of ['POSTGRES_PASSWORD', 'EFFICIO_OWNER_DB_PASSWORD', 'EFFICIO_DB_PASSWORD']) expect(api).not.toHaveProperty(key);
+    expect(JSON.stringify(api)).not.toContain('efficio_owner');
+    // Only the one-shot services use the owner (DDL); the grants file runs as the owner too.
+    expect(c.services.migrate!.environment!.DATABASE_URL).toMatch(/^postgres:\/\/efficio_owner:/);
+    expect(c.services.grants!.environment!.PGUSER).toBe('efficio_owner');
+    expect(Object.keys(c.services.caddy!.environment ?? {}).sort()).toEqual(['ACME_EMAIL', 'DOMAIN']);
+  });
+
+  it('FIXED B5: long-running containers have a CPU limit (1 vCPU shared with sshd)', () => {
+    for (const name of LONG_RUNNING) {
+      const s = compose().services[name]!;
+      expect(s.cpus ?? s.deploy?.resources?.limits?.cpus, name).toBeTruthy();
+    }
+  });
+
+  it('FIXED B2: PostgreSQL never writes bind parameters (personal data) of slow queries to its log', () => {
+    // log_min_duration_statement=2000 logs the statement AND its parameters (log_parameter_max_length
+    // defaults to -1, i.e. in full) in the db container log.
+    expect(compose().services.db!.command).toContain('log_parameter_max_length=0');
+  });
+
+  it('FIXED B6: published ports bound to IPv4, or IPv6 enabled on the edge network (real client IP)', () => {
+    // Without either, docker-proxy also listens on [::]:80/443 and every IPv6 client reaches the API as the
+    // bridge gateway: one rate-limit bucket for all of them, no real IP in the audit trail.
+    const c = compose();
+    const ipv4Only = c.services.caddy!.ports!.every((p) => p.host_ip === '0.0.0.0');
+    expect(ipv4Only || c.networks.borda?.enable_ipv6 === true).toBe(true);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Caddy: TLS, security headers, redirects and the access log
+// ------------------------------------------------------------------------------------------------
+
+describe('Caddyfile', () => {
+  const caddy = read('deploy/Caddyfile');
+  /** `handle` blocks with one level of nested braces. */
+  const handles = [...caddy.matchAll(/^\thandle[^{\n]*\{\n((?:[^{}]|\{[^{}]*\})*)\n\t\}/gm)].map((m) => m[0]);
+  const header = (name: string): string => caddy.match(new RegExp(`^\\s*${name} "([^"]+)"`, 'm'))?.[1] ?? '';
+
+  it('admin API off, HTTP/1.1 and HTTP/2 only, no TLS downgrade, plain HTTP only for the loopback health check', () => {
+    expect(caddy).toMatch(/^\tadmin off$/m);
+    expect(caddy).toMatch(/^\t\tprotocols h1 h2$/m);
+    // Caddy's defaults: TLS 1.2+ with AEAD suites only. Nothing may lower them.
+    expect(caddy).not.toMatch(/\btls1\.[01]\b|\bciphers\b|\binsecure_skip_verify\b/);
+    const sites = [...caddy.matchAll(/^(\S[^\n]*?) \{$/gm)].map((m) => m[1]);
+    expect(sites).toEqual(['(seguranca)', 'www.{$DOMAIN}', '{$DOMAIN}', 'http://:8081']);
+    expect(caddy).toMatch(/http:\/\/:8081 \{\n\tbind 127\.0\.0\.1\n\trespond \/healthz "ok" 200\n\}/);
+  });
+
+  it('headers: HSTS of 1 year or more with subdomains, nosniff, anti-framing, referrer and permissions policies, CSP from the build', () => {
+    const hsts = header('Strict-Transport-Security');
+    expect(Number(hsts.match(/max-age=(\d+)/)?.[1])).toBeGreaterThanOrEqual(31_536_000);
+    expect(hsts).toContain('includeSubDomains');
+    expect(header('X-Content-Type-Options')).toBe('nosniff');
+    expect(header('X-Frame-Options')).toBe('DENY');
+    expect(header('Referrer-Policy')).toMatch(/^(same-origin|no-referrer|strict-origin(-when-cross-origin)?)$/);
+    expect(header('Permissions-Policy')).toMatch(/camera=\(\).*microphone=\(\).*geolocation=\(\)/);
+    expect(caddy).toMatch(/^\timport \/etc\/caddy\/csp\.caddy$/m);
+  });
+
+  it('every block that serves files sends the headers; www redirects permanently to the apex over HTTPS; no Server banner', () => {
+    const fileBlocks = handles.filter((h) => h.includes('file_server'));
+    expect(fileBlocks).toHaveLength(2);
+    for (const h of fileBlocks) expect(h).toContain('import seguranca');
+    expect(caddy).toMatch(/www\.\{\$DOMAIN\} \{\n\timport seguranca\n\theader -Server\n\tredir https:\/\/\{\$DOMAIN\}\{uri\} permanent\n\}/);
+    const api = handles.find((h) => h.includes('reverse_proxy'))!;
+    expect(api).toMatch(/reverse_proxy api:3333/);
+    expect(api).toContain('header_down -Server');
+    expect(api).toContain('header_down -X-Powered-By');
+    expect(api).toMatch(/max_size 15MB/);
+  });
+
+  it('access log: no cookies, authorization, user agent, referer or forwarded IPs; IPs truncated; tokens and querystrings masked', () => {
+    for (const h of ['User-Agent', 'Referer', 'Cookie', 'Authorization', 'X-Forwarded-For']) {
+      expect(caddy).toContain(`request>headers>${h} delete`);
+    }
+    expect(caddy).toContain('resp_headers>Set-Cookie delete');
+    for (const field of ['remote_ip', 'client_ip']) {
+      expect(caddy).toMatch(new RegExp(`request>${field} ip_mask \\{\\n\\t+ipv4 24\\n\\t+ipv6 48\\n\\t+\\}`));
+    }
+    const rules = [...caddy.matchAll(/request>uri regexp "([^"]+)" "([^"]+)"/g)].map((m) => ({
+      re: new RegExp(m[1]!),
+      // Go's ${1} is JavaScript's $1.
+      to: m[2]!.replace(/\$\{(\d+)\}/g, '$$$1'),
+    }));
+    const mask = (uri: string) => rules.reduce((u, r) => u.replace(r.re, r.to), uri);
+    expect(mask('/o/AbC123_tok-en')).toBe('/o/***');
+    expect(mask('/convite/tok')).toBe('/convite/***');
+    expect(mask('/api/public/onboarding/tok/confirm')).toBe('/api/public/onboarding/***/confirm');
+    expect(mask('/api/invites/tok/accept')).toBe('/api/invites/***/accept');
+    expect(mask('/api/open-finance/webhooks/pluggy/s3cr3t')).toBe('/api/open-finance/webhooks/pluggy/***');
+    expect(mask('/api/reports/receipts?from=2026-01-01&q=Fulano')).toBe('/api/reports/receipts?***');
+    expect(mask('/api/clients')).toBe('/api/clients');
+  });
+
+  it('every public page of the web app that carries a token in the path is masked in the log', () => {
+    const routes = read('apps/web/src/app/routes.tsx');
+    const tokenPages = [...routes.matchAll(/path: '\/([\w-]+)\/:token'/g)].map((m) => m[1]!);
+    expect(tokenPages.length).toBeGreaterThan(0);
+    const alternatives = caddy.match(/request>uri regexp "\^\/\(([^)]+)\)/)![1]!.split('|');
+    for (const page of tokenPages) expect(alternatives, page).toContain(page);
+  });
+
+  it('the two regexp filters on request>uri need Caddy 2.11+ (older versions keep only the last one: tokens unmasked)', () => {
+    // Caddy 2.11 merges repeated regexp filters of one field into multi_regexp (httpcaddyfile
+    // filterencoder.go); up to 2.10 the second silently replaced the first.
+    // Two per logger: the site access log and the default logger (errors, B4), both with the same filter.
+    const filters = caddy.split('format filter').slice(1);
+    expect(filters).toHaveLength(2);
+    for (const block of filters) expect(block.split(/\n\t*\}\n/)[0]!.match(/request>uri regexp/g)).toHaveLength(2);
+    const [major, minor] = read('deploy/web.Dockerfile').match(/^FROM caddy:(\d+)\.(\d+)\./m)!.slice(1).map(Number);
+    expect(major! > 2 || (major === 2 && minor! >= 11)).toBe(true);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// CSP header generated from the production build (deploy/csp-header.mjs)
+// ------------------------------------------------------------------------------------------------
+
+describe('CSP header (deploy/csp-header.mjs)', () => {
+  const generator = path.join(SISTEMA, 'deploy/csp-header.mjs');
+  const runGenerator = (policy: string): { r: SpawnSyncReturns<string>; out: string } => {
+    const dir = sandbox();
+    const html = path.join(dir, 'index.html');
+    const out = path.join(dir, 'csp.caddy');
+    writeFileSync(html, `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${policy}"></head></html>`);
+    const r = spawnSync(process.execPath, [generator, html, out], { encoding: 'utf8' });
+    return { r, out: existsSync(out) ? readFileSync(out, 'utf8') : '' };
+  };
+
+  it('keeps scripts strict (hashes only), frames nothing and cannot be framed', async () => {
+    // The same function vite.config.ts uses to inject the <meta> into dist/index.html.
+    const csp = (await import(path.join(SISTEMA, 'apps/web/src/lib/csp.ts'))) as {
+      contentSecurityPolicy: (o: { scriptHashes: string[] }) => string;
+      THEME_SCRIPT_HASH: string;
+    };
+    const { r, out } = runGenerator(csp.contentSecurityPolicy({ scriptHashes: [csp.THEME_SCRIPT_HASH] }));
+    expect(r.status, r.stderr).toBe(0);
+    const policy = out.match(/^header Content-Security-Policy "([^"]+)"\n$/)![1]!;
+    const directive = (name: string) => policy.split('; ').find((d) => d.startsWith(`${name} `)) ?? '';
+    expect(directive('script-src')).toMatch(/^script-src 'self'( 'sha256-[A-Za-z0-9+/=]+')+$/);
+    expect(policy).not.toMatch(/'unsafe-eval'|'wasm-unsafe-eval'/);
+    expect(directive('default-src')).toBe("default-src 'self'");
+    expect(directive('object-src')).toBe("object-src 'none'");
+    expect(directive('base-uri')).toBe("base-uri 'self'");
+    expect(directive('form-action')).toBe("form-action 'self'");
+    expect(directive('frame-src')).toBe("frame-src 'none'");
+    expect(directive('frame-ancestors')).toBe("frame-ancestors 'none'");
+    expect(policy.split('; ')).toContain('upgrade-insecure-requests');
+  });
+
+  it('refuses a policy that could break out of the Caddyfile, or one without frame-src', () => {
+    // frame-src itself is rewritten to 'none', so the payload goes into another directive.
+    expect(runGenerator("default-src 'self'} respond 200 {; frame-src 'none'").r.status).not.toBe(0);
+    expect(runGenerator("default-src 'self'; script-src 'self'").r.status).not.toBe(0);
+  });
+
+  it('the web image fails the build on source maps and installs the generated header', () => {
+    const dockerfile = read('deploy/web.Dockerfile');
+    expect(dockerfile).toMatch(/find apps\/web\/dist -name '\*\.map'[^\n]*exit 1/);
+    expect(dockerfile).toContain('node deploy/csp-header.mjs apps/web/dist/index.html /repo/csp.caddy');
+    expect(dockerfile).toContain('COPY --from=build --chmod=0644 /repo/csp.caddy /etc/caddy/csp.caddy');
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Images
+// ------------------------------------------------------------------------------------------------
+
+describe('Dockerfiles', () => {
+  const files = ['apps/api/Dockerfile', 'deploy/web.Dockerfile'];
+
+  it.each(files)('%s: frontend and base images pinned by digest, numeric non-root user, health check, frozen lockfile, no secrets', (file) => {
+    const df = read(file);
+    expect(df).toMatch(/^# syntax=docker\/dockerfile:[\d.]+@sha256:[0-9a-f]{64}$/m);
+    const froms = [...df.matchAll(/^FROM (\S+)/gm)].map((m) => m[1]!);
+    const stages = new Set([...df.matchAll(/^FROM \S+ AS (\S+)/gm)].map((m) => m[1]!));
+    for (const image of froms) if (!stages.has(image)) expect(image).toMatch(/^[a-z0-9./-]+:[\w.-]+@sha256:[0-9a-f]{64}$/);
+    const users = [...df.matchAll(/^USER (\S+)$/gm)].map((m) => m[1]!);
+    expect(users.at(-1)).toMatch(/^[1-9]\d{3,}:[1-9]\d{3,}$/);
+    expect(df).toMatch(/^HEALTHCHECK /m);
+    expect(df).toContain('--frozen-lockfile');
+    expect(df).not.toMatch(/^(ARG|ENV)\s+[^\n]*(SECRET|PASSWORD|TOKEN|MASTER_KEY|API_KEY)/im);
+    expect(df).not.toMatch(/(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba)?sh\b/);
+  });
+
+  it('build contexts leave out secrets, git, CI and tests', () => {
+    const root = read('.dockerignore');
+    for (const entry of ['**/.env', '**/.env.*', '**/*.pem', '**/*.key', '.git', '.github', '.claude', '**/test', 'deploy']) {
+      expect(root.split('\n')).toContain(entry);
+    }
+    const web = read('deploy/web.Dockerfile.dockerignore').split('\n');
+    expect(web[web.findIndex((l) => !l.startsWith('#') && l.trim() !== '')]).toBe('**');
+    for (const entry of ['**/.env', '**/.env.*', '**/*.pem', '**/*.key', '**/.npmrc', '**/*.test.ts']) expect(web).toContain(entry);
+  });
+
+  it('PostgreSQL: one pinned image in production, CI and development', () => {
+    const digest = /postgres:16[\w.-]*@sha256:[0-9a-f]{64}/;
+    const prod = read('deploy/docker-compose.prod.yml').match(new RegExp(digest, 'g'))!;
+    expect(new Set(prod).size).toBe(1);
+    expect(readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8').match(digest)?.[0]).toBe(prod[0]);
+    expect(read('docker-compose.yml').match(digest)?.[0]).toBe(prod[0]);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Shell scripts
+// ------------------------------------------------------------------------------------------------
+
+describe('deploy scripts', () => {
+  it.each(SHELL_FILES)('%s: bash strict mode, no eval, no curl|sh, .env read without executing it', (file) => {
+    const sh = read(file);
+    expect(sh.startsWith('#!/usr/bin/env bash\n')).toBe(true);
+    expect(sh.split('\n').slice(0, 20)).toContain('set -euo pipefail');
+    expect(sh).not.toMatch(/^\s*eval\b|\beval\s+["$]/m);
+    expect(sh).not.toMatch(/(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba)?sh\b/);
+    expect(sh).not.toMatch(/^\s*(source|\.)\s+[^\n]*\.env\b/m);
+  });
+
+  it('every script is executable', () => {
+    for (const file of SHELL_FILES) expect(mode(path.join(SISTEMA, file)) & 0o100, file).toBeTruthy();
+  });
+
+  it.skipIf(!HAS_SHELLCHECK)('shellcheck -S style finds nothing', () => {
+    const r = spawnSync(SHELLCHECK, ['-S', 'style', ...SHELL_FILES], { cwd: SISTEMA, encoding: 'utf8' });
+    expect(r.stdout + r.stderr).toBe('');
+    expect(r.status).toBe(0);
+  });
+
+  it('FIXED B3: no password on a command line (the host reads /proc/<pid>/cmdline of every container)', () => {
+    // db-init/10-efficio.sh runs `psql -v owner_pw="$EFFICIO_OWNER_DB_PASSWORD" -v api_pw=...` on the first start.
+    for (const file of SHELL_FILES) expect(read(file), file).not.toMatch(/-v\s+\w+="\$\w*PASSWORD/);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// gerar-segredos.sh, run in a sandbox
+// ------------------------------------------------------------------------------------------------
+
+function parseEnv(text: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const m = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
+    if (m) env[m[1]!] = m[2]!.replace(/^'(.*)'$/, '$1');
+  }
+  return env;
+}
+
+function secretsSandbox(extraEnv: Record<string, string> = {}) {
+  const root = sandbox();
+  const deploy = path.join(root, 'deploy');
+  mkdirSync(path.join(deploy, 'scripts'), { recursive: true });
+  copyFileSync(path.join(SISTEMA, 'deploy/scripts/gerar-segredos.sh'), path.join(deploy, 'scripts/gerar-segredos.sh'));
+  const passFile = path.join(root, 'segredos', 'backup.senha');
+  const run = () =>
+    spawnSync('bash', [path.join(deploy, 'scripts/gerar-segredos.sh')], {
+      encoding: 'utf8',
+      // No terminal: every question takes its default.
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { PATH: process.env.PATH ?? '', HOME: root, BACKUP_PASSPHRASE_FILE: passFile, ...extraEnv },
+    });
+  return { root, envFile: path.join(deploy, '.env'), passFile, run };
+}
+
+describe.skipIf(!HAS_OPENSSL)('gerar-segredos.sh (sandbox)', () => {
+  it('creates .env and the backup passphrase readable only by the owner, with random secrets of 256 bits or more', () => {
+    const s = secretsSandbox();
+    const r = s.run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(mode(s.envFile)).toBe(0o600);
+    expect(mode(s.passFile)).toBe(0o600);
+    expect(mode(path.dirname(s.passFile))).toBe(0o700);
+    const env = parseEnv(readFileSync(s.envFile, 'utf8'));
+    const db = [env.POSTGRES_PASSWORD, env.EFFICIO_OWNER_DB_PASSWORD, env.EFFICIO_DB_PASSWORD];
+    for (const pw of db) expect(pw).toMatch(/^[0-9a-f]{64}$/);
+    expect(new Set(db).size).toBe(3);
+    expect(env.JWT_SECRET).toMatch(/^[A-Za-z0-9_-]{64}$/);
+    expect(Buffer.from(env.ENCRYPTION_MASTER_KEY!, 'base64')).toHaveLength(32);
+    expect(Buffer.from(readFileSync(s.passFile, 'utf8'), 'base64')).toHaveLength(32);
+    expect(env.DOMAIN).toBe('efficio.com.br');
+    expect(env.SMTP_PASSWORD).toBe('');
+  });
+
+  it('never overwrites an existing .env (a new master key would make the encrypted data unreadable)', () => {
+    const s = secretsSandbox();
+    expect(s.run().status).toBe(0);
+    const before = readFileSync(s.envFile, 'utf8');
+    const again = s.run();
+    expect(again.status).toBe(1);
+    expect(readFileSync(s.envFile, 'utf8')).toBe(before);
+  });
+
+  it('rejects shell or .env injection in the answers and an unknown e-mail provider', () => {
+    const answers: Record<string, string>[] = [{ DOMAIN: 'efficio.com.br;touch pwned' }, { EMAIL: "a@b.com'\nJWT_SECRET=x" }, { PROVEDOR: 'outro' }];
+    for (const extra of answers) {
+      const s = secretsSandbox(extra);
+      expect(s.run().status, JSON.stringify(extra)).toBe(1);
+      expect(existsSync(s.envFile)).toBe(false);
+      expect(existsSync(path.join(s.root, 'pwned'))).toBe(false);
+    }
+  });
+
+  it('the .env it writes satisfies every ${VAR:?} of the compose file (SMTP_PASSWORD is filled in by hand)', () => {
+    const s = secretsSandbox();
+    expect(s.run().status).toBe(0);
+    const env = parseEnv(readFileSync(s.envFile, 'utf8'));
+    const yaml = read('deploy/docker-compose.prod.yml').replace(/^\s*#.*$/gm, '');
+    const required = new Set([...yaml.matchAll(/\$\{(\w+):\?/g)].map((m) => m[1]!));
+    required.delete('SMTP_PASSWORD');
+    for (const name of required) expect(env[name], name).toBeTruthy();
+    const example = parseEnv(read('deploy/.env.example'));
+    for (const name of Object.keys(env)) expect(example, name).toHaveProperty(name);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// backup.sh and restaurar.sh, run in a sandbox with a fake docker CLI (real gpg)
+// ------------------------------------------------------------------------------------------------
+
+/** Marker of personal data inside the fake dump: must never reach the disk unencrypted. */
+const MARKER = 'DADO-PESSOAL-EM-CLARO-9f8e7d';
+
+const FAKE_DOCKER = [
+  '#!/usr/bin/env bash',
+  '# Fake docker CLI: records every call and emulates pg_dump/pg_restore/psql of the db container.',
+  'printf "%s\\n" "$*" >>"$FAKE_DOCKER_LOG"',
+  'args=" $* "',
+  'case "$args" in',
+  '  *" pg_dump "*) printf "PGDMP %s\\n" "$FAKE_DUMP_MARKER" ;;',
+  '  *" pg_restore "*"--list"*)',
+  '    data="$(cat)"; [[ "$data" == PGDMP* ]] || exit 1',
+  '    [[ "${FAKE_DUMP_NO_USERS:-}" == 1 ]] || echo "215; 0 16400 TABLE DATA public users postgres" ;;',
+  '  *" pg_restore "*) data="$(cat)"; [[ "$data" == PGDMP* ]] || exit 1 ;;',
+  '  *" psql "*) cat >/dev/null; echo " usuários | 1" ;;',
+  'esac',
+  'exit 0',
+  '',
+].join('\n');
+
+function backupSandbox() {
+  const root = sandbox();
+  const deploy = path.join(root, 'deploy');
+  mkdirSync(path.join(deploy, 'scripts'), { recursive: true });
+  mkdirSync(path.join(deploy, 'sql'), { recursive: true });
+  for (const f of ['backup.sh', 'restaurar.sh']) copyFileSync(path.join(SISTEMA, 'deploy/scripts', f), path.join(deploy, 'scripts', f));
+  copyFileSync(path.join(SISTEMA, 'deploy/sql/grants-api.sql'), path.join(deploy, 'sql/grants-api.sql'));
+  mkdirSync(path.join(root, 'bin'));
+  writeFileSync(path.join(root, 'bin/docker'), FAKE_DOCKER);
+  chmodSync(path.join(root, 'bin/docker'), 0o755);
+  const backups = path.join(root, 'backups');
+  const passFile = path.join(root, 'segredos/backup.senha');
+  mkdirSync(path.dirname(passFile), { mode: 0o700 });
+  writeFileSync(passFile, spawnSync('openssl', ['rand', '-base64', '32'], { encoding: 'utf8' }).stdout.trim(), { mode: 0o600 });
+  writeFileSync(
+    path.join(deploy, '.env'),
+    [`BACKUP_DIR=${backups}`, `BACKUP_PASSPHRASE_FILE=${passFile}`, 'RCLONE_REMOTE=', 'BACKUP_PING_URL=', ''].join('\n'),
+    { mode: 0o600 },
+  );
+  const log = path.join(root, 'docker.log');
+  const env = {
+    PATH: `${path.join(root, 'bin')}:${process.env.PATH ?? ''}`,
+    HOME: root,
+    TMPDIR: root,
+    FAKE_DOCKER_LOG: log,
+    FAKE_DUMP_MARKER: MARKER,
+  };
+  const run = (script: string, args: string[] = [], input = '', extra: Record<string, string> = {}) =>
+    spawnSync('bash', [path.join(deploy, 'scripts', script), ...args], { encoding: 'utf8', input, env: { ...env, ...extra } });
+  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
+  const gpg = (args: string[]) => {
+    const home = mkdtempSync(path.join(root, 'g'));
+    try {
+      return spawnSync('gpg', ['--batch', '--quiet', '--pinentry-mode', 'loopback', '--passphrase-file', passFile, ...args], {
+        env: { ...env, GNUPGHOME: home },
+      });
+    } finally {
+      spawnSync('gpgconf', ['--kill', 'gpg-agent'], { env: { ...env, GNUPGHOME: home }, stdio: 'ignore' });
+    }
+  };
+  return { root, backups, daily: path.join(backups, 'diarios'), run, calls, gpg };
+}
+
+describe.skipIf(!HAS_GPG || !HAS_OPENSSL)('backup and restore (sandbox, fake docker, real gpg)', () => {
+  it('backup: AES-256 with salted iterated S2K and integrity check, 0600 inside 0700, nothing in clear on disk, keeps 14 dailies', () => {
+    const b = backupSandbox();
+    mkdirSync(b.daily, { recursive: true });
+    for (let d = 1; d <= 20; d++) writeFileSync(path.join(b.daily, `efficio-2025-01-${String(d).padStart(2, '0')}_0230.dump.gpg`), 'antigo');
+    const r = b.run('backup.sh');
+    expect(r.status, r.stderr).toBe(0);
+
+    const files = readdirSync(b.daily).sort();
+    expect(files).toHaveLength(14);
+    expect(files).not.toContain('efficio-2025-01-07_0230.dump.gpg');
+    const fresh = path.join(b.daily, files.at(-1)!);
+    expect(fresh).toMatch(/efficio-\d{4}-\d{2}-\d{2}_\d{4}\.dump\.gpg$/);
+    expect(mode(fresh)).toBe(0o600);
+    for (const dir of [b.backups, b.daily, path.join(b.backups, 'semanais')]) expect(mode(dir)).toBe(0o700);
+    expect(files.some((f) => f.endsWith('.parcial'))).toBe(false);
+    for (const f of files) expect(readFileSync(path.join(b.daily, f)).includes(MARKER), f).toBe(false);
+
+    // OpenPGP packets: SKESK with cipher 9 (AES-256), S2K mode 3 (salted + iterated) over SHA-256/512,
+    // then an integrity-protected data packet (MDC or AEAD).
+    const packets = b.gpg(['--list-packets', fresh]).stdout.toString();
+    expect(packets).toMatch(/:symkey enc packet: version \d+, cipher 9, aead \d+, s2k 3, hash (8|10)/);
+    expect(packets).toMatch(/mdc_method: 2|:aead encrypted packet:/);
+    expect(b.gpg(['--decrypt', fresh]).stdout.toString()).toBe(`PGDMP ${MARKER}\n`);
+    expect(b.calls()).toContain(`compose -f ${path.join(b.root, 'deploy/docker-compose.prod.yml')} --project-directory ${path.join(b.root, 'deploy')} exec -T db pg_dump -U postgres -d efficio --format=custom --compress=6`);
+  });
+
+  it('backup: a dump without the users table is discarded and leaves nothing behind', () => {
+    const b = backupSandbox();
+    const r = b.run('backup.sh', [], '', { FAKE_DUMP_NO_USERS: '1' });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain('descartado');
+    expect(readdirSync(b.daily)).toEqual([]);
+  });
+
+  it('backup: refuses to run without the passphrase file (never writes an unencrypted dump)', () => {
+    const b = backupSandbox();
+    rmSync(path.join(b.root, 'segredos/backup.senha'));
+    expect(b.run('backup.sh').status).toBe(1);
+    expect(b.calls().some((c) => c.includes('pg_dump'))).toBe(false);
+  });
+
+  it('restore --teste: restores into a NEW database, reapplies the API grants and drops it; the database in use is never touched', () => {
+    const b = backupSandbox();
+    expect(b.run('backup.sh').status).toBe(0);
+    const before = b.calls().length;
+    const r = b.run('restaurar.sh', ['--teste'], 'SIM\n');
+    expect(r.status, r.stderr).toBe(0);
+    const calls = b.calls().slice(before);
+    const restore = calls.find((c) => c.includes('pg_restore'))!;
+    expect(restore).toMatch(/pg_restore -U postgres -d efficio_restaurado_\d{8}_\d{6} --exit-on-error$/);
+    expect(calls.some((c) => c.includes('SET ROLE efficio_owner') && c.includes('-d efficio_restaurado_'))).toBe(true);
+    expect(calls.join('\n')).not.toMatch(/RENAME|pg_terminate_backend|\bstop api\b/);
+    expect(calls.at(-1)).toMatch(/DROP DATABASE "efficio_restaurado_\d{8}_\d{6}"/);
+  });
+
+  it('restore: a tampered backup is refused and the half-restored database is dropped', () => {
+    const b = backupSandbox();
+    expect(b.run('backup.sh').status).toBe(0);
+    const original = path.join(b.daily, readdirSync(b.daily)[0]!);
+    const tampered = path.join(b.root, 'adulterado.dump.gpg');
+    const bytes = readFileSync(original);
+    bytes[bytes.length - 5] = bytes[bytes.length - 5]! ^ 0xff;
+    writeFileSync(tampered, bytes);
+    const before = b.calls().length;
+    const r = b.run('restaurar.sh', ['--teste', tampered], 'SIM\n');
+    expect(r.status).not.toBe(0);
+    const calls = b.calls().slice(before);
+    expect(calls.at(-1)).toMatch(/DROP DATABASE IF EXISTS "efficio_restaurado_/);
+    expect(calls.join('\n')).not.toMatch(/RENAME|REASSIGN/);
+  });
+
+  it('restore: nothing happens without the typed confirmation', () => {
+    const b = backupSandbox();
+    expect(b.run('backup.sh').status).toBe(0);
+    const before = b.calls().length;
+    expect(b.run('restaurar.sh', [], 'sim\n').status).toBe(1);
+    expect(b.calls().slice(before)).toEqual([]);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// install.sh (server preparation) and the systemd units, read statically
+// ------------------------------------------------------------------------------------------------
+
+describe('install.sh and systemd', () => {
+  const install = read('deploy/scripts/install.sh');
+  const sshd = install.match(/sshd_config\.d\/00-efficio\.conf <<EOF\n([\s\S]*?)\nEOF/)?.[1] ?? '';
+  const sshdOption = (name: string) => sshd.match(new RegExp(`^${name} (.+)$`, 'm'))?.[1];
+
+  it('SSH: key only, no root, no password, few tries, only the efficio user; checked with sshd -t and applied only when a key exists', () => {
+    expect(sshdOption('PermitRootLogin')).toBe('no');
+    expect(sshdOption('PasswordAuthentication')).toBe('no');
+    expect(sshdOption('KbdInteractiveAuthentication')).toBe('no');
+    expect(sshdOption('AuthenticationMethods')).toBe('publickey');
+    expect(Number(sshdOption('MaxAuthTries'))).toBeLessThanOrEqual(3);
+    expect(sshdOption('AllowUsers')).toBe('$USUARIO');
+    expect(sshdOption('X11Forwarding')).toBe('no');
+    // "00-": read before 50-cloud-init.conf; in sshd the first value wins.
+    expect(install).toMatch(/if \[\[ -s "\/home\/\$USUARIO\/\.ssh\/authorized_keys" \]\]; then\n\s+# 00-/);
+    expect(install.indexOf('sshd -t')).toBeGreaterThan(install.indexOf('00-efficio.conf'));
+    expect(install.indexOf('sshd -t')).toBeLessThan(install.indexOf('systemctl reload ssh'));
+  });
+
+  it('firewall: deny incoming, only 22 (rate limited), 80 and 443; fail2ban on sshd through journald', () => {
+    expect(install).toContain('ufw default deny incoming');
+    const rules = [...install.matchAll(/^ufw (allow|limit) (\S+)/gm)].map((m) => `${m[1]} ${m[2]}`);
+    expect(rules).toEqual(['limit 22/tcp', 'allow 80/tcp', 'allow 443/tcp']);
+    expect(install).toContain('ufw --force enable');
+    const jail = install.match(/efficio-sshd\.local <<'EOF'\n([\s\S]*?)\nEOF/)![1]!;
+    expect(jail).toMatch(/^\[sshd\]\nenabled\s+= true\nbackend\s+= systemd/);
+    expect(install).toContain('python3-systemd');
+  });
+
+  it('automatic security updates with nightly reboot; Docker repository key checked by fingerprint; daemon with no-new-privileges and capped logs', () => {
+    expect(install).toContain('APT::Periodic::Unattended-Upgrade "1";');
+    expect(install).toContain('Unattended-Upgrade::Automatic-Reboot "true";');
+    expect(install).toMatch(/systemctl enable --now unattended-upgrades/);
+    expect(install).toMatch(/DOCKER_GPG_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88/);
+    expect(install).toMatch(/if \[\[ "\$fpr" != "\$DOCKER_GPG_FPR" \]\]; then\n\s+rm -f \/etc\/apt\/keyrings\/docker\.asc/);
+    expect(install).toContain('signed-by=/etc/apt/keyrings/docker.asc');
+    const daemon = JSON.parse(install.match(/daemon\.json <<'EOF'\n([\s\S]*?)\nEOF/)![1]!) as Record<string, unknown>;
+    expect(daemon['no-new-privileges']).toBe(true);
+    expect(daemon['log-opts']).toEqual({ 'max-size': '10m', 'max-file': '5' });
+  });
+
+  it('FIXED M1: Docker Engine, containerd and runc (download.docker.com) are in the automatic updates', () => {
+    // Ubuntu's 50unattended-upgrades only allows the distro's -security/ESM origins.
+    expect(install).toMatch(/Allowed-Origins[\s\S]*Docker|Origins-Pattern[\s\S]*Docker/);
+  });
+
+  it('FIXED M1: the guide does not claim that Dependabot updates the Docker Engine of the server', () => {
+    expect(read('docs/deploy-hostinger.md')).not.toMatch(/O Docker e as imagens base[^.]*Dependabot/);
+  });
+
+  it('FIXED B1: SSH limited to modern algorithms, and the effective configuration checked with sshd -T', () => {
+    expect(sshdOption('KexAlgorithms')).toBeTruthy();
+    expect(sshdOption('MACs')).toBeTruthy();
+    expect(install).toMatch(/sshd -T/);
+  });
+
+  it('backup unit: runs as efficio (not root) with no-new-privileges, private /tmp and read-only system; timer catches up after downtime', () => {
+    const unit = read('deploy/systemd/efficio-backup.service');
+    for (const line of ['User=efficio', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=full']) expect(unit.split('\n')).toContain(line);
+    const timer = read('deploy/systemd/efficio-backup.timer');
+    expect(timer).toContain('Persistent=true');
+    expect(timer).toMatch(/OnCalendar=\*-\*-\* 02:30:00 America\/Sao_Paulo/);
+  });
+
+  it('database roles: owner and API login are not superusers; the API login does not inherit and has timeouts; PUBLIC loses CONNECT', () => {
+    const init = read('deploy/db-init/10-efficio.sh');
+    expect(init).toMatch(/CREATE ROLE efficio_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS/);
+    expect(init).toMatch(/CREATE ROLE efficio LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS/);
+    expect(init).toContain("ALTER ROLE efficio SET statement_timeout = '30s';");
+    expect(init).toContain("ALTER ROLE efficio SET idle_in_transaction_session_timeout = '60s';");
+    expect(init).toContain('REVOKE ALL ON DATABASE efficio FROM PUBLIC;');
+    const grants = read('deploy/sql/grants-api.sql');
+    expect(grants).toContain('GRANT SELECT, INSERT ON audit_logs TO efficio;');
+    expect(grants).not.toMatch(/\b(transactions|contacts|accounts|tasks)\b[^;]*TO efficio/);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Publishing guides (the owner is not technical: the steps themselves must lead to a safe server)
+// ------------------------------------------------------------------------------------------------
+
+describe('publishing guides', () => {
+  const longGuide = read('docs/deploy-hostinger.md');
+  const shortGuide = read('docs/publicar-passo-a-passo.md');
+
+  it('2FA on the accounts that control the server and the domain, secrets kept offline, second session before closing root, restore test', () => {
+    for (const guide of [longGuide, shortGuide]) {
+      expect(guide).toMatch(/verificação em duas etapas[^\n]*Hostinger[^\n]*registro\.br|Hostinger[^\n]*registro\.br[^\n]*duas etapas/);
+      expect(guide).toMatch(/chave mestra/);
+      expect(guide).toContain('restaurar.sh --teste');
+      expect(guide).toMatch(/(abra outro PowerShell|abra OUTRA)[^\n]*|antes de fechar a janela do root/i);
+    }
+    expect(longGuide).toMatch(/Test-NetConnection IP-DO-VPS -Port 5432/);
+    expect(longGuide).toMatch(/Não crie AAAA/);
+  });
+
+  it('FIXED M2: the SSH key (equivalent to root on the server) is created with a passphrase', () => {
+    // deploy-hostinger.md says "Enter em tudo" for ssh-keygen; publicar-passo-a-passo.md says nothing.
+    expect(longGuide).not.toMatch(/Enter em tudo/);
+    expect(shortGuide).toMatch(/frase-senha/);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Supply chain: CI, Dependabot and pnpm
+// ------------------------------------------------------------------------------------------------
+
+describe('supply chain', () => {
+  const ci = readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8');
+
+  it('GitHub Actions: no default token permissions, actions pinned by SHA, no pull_request_target, checkout without credentials, verified downloads', () => {
+    expect(ci).toMatch(/^permissions: \{\}$/m);
+    expect(ci).not.toMatch(/^\s*pull_request_target\s*:/m);
+    expect(ci).not.toMatch(/permissions:\s*\n\s+\w+: write/);
+    const uses = [...ci.matchAll(/^\s+- uses: (\S+)(.*)$/gm)];
+    expect(uses.length).toBeGreaterThan(0);
+    for (const [, ref, comment] of uses) {
+      expect(ref).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+      expect(comment).toMatch(/# v\d/);
+    }
+    const checkouts = uses.filter(([, ref]) => ref!.startsWith('actions/checkout@')).length;
+    expect(ci.match(/persist-credentials: false/g)).toHaveLength(checkouts);
+    expect(ci.match(/curl -sSfL/g)?.length).toBe(ci.match(/sha256sum -c -/g)?.length);
+  });
+
+  it('Dependabot watches the action SHAs, the image digests (Dockerfiles and compose) and npm', () => {
+    const dependabot = readFileSync(path.join(REPO, '.github/dependabot.yml'), 'utf8');
+    for (const eco of ['github-actions', 'docker', 'docker-compose', 'npm']) expect(dependabot).toContain(`package-ecosystem: ${eco}`);
+    expect(dependabot).toContain('/sistema/deploy');
+  });
+
+  it('pnpm: pinned with hash, only esbuild may run install scripts, 24 h minimum release age, no git or tarball dependencies', () => {
+    const pkg = JSON.parse(read('package.json')) as { packageManager: string };
+    expect(pkg.packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+\+sha512\.[0-9a-f]{128}$/);
+    const ws = read('pnpm-workspace.yaml');
+    expect(ws).toMatch(/onlyBuiltDependencies:\n {2}- esbuild\n(?! {2}-)/);
+    expect(ws).toMatch(/^strictDepBuilds: true$/m);
+    expect(Number(ws.match(/^minimumReleaseAge: (\d+)$/m)?.[1])).toBeGreaterThanOrEqual(1440);
+    expect(ws).toMatch(/^blockExoticSubdeps: true$/m);
+    expect(ws).toMatch(/^trustPolicy: no-downgrade$/m);
+    const lock = read('pnpm-lock.yaml');
+    expect(lock).toMatch(/^lockfileVersion: '9\.0'$/m);
+    expect(lock).not.toMatch(/tarball:|git\+|codeload\.github\.com/);
+  });
+});

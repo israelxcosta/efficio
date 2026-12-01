@@ -26,7 +26,7 @@ import {
 } from '../onboarding-template';
 import { matchSuggestedDepartment, normalizeRecurringName, REGIME_GROUP_ITEMS, type SuggestedDepartment } from '../regime-groups';
 import { addMonthKey, formatDateBR, monthKey, type ISODate } from './dates';
-import { formatCNPJ, formatPhone, onlyDigits } from './documents';
+import { displayCompanyName, formatCNPJ, formatPhone, onlyDigits } from './documents';
 import { dateInTimeZone } from './tasks';
 
 export interface OnboardingClientInput {
@@ -336,7 +336,8 @@ export function buildOnboardingDocument(input: OnboardingBuildInput): Onboarding
   });
 
   return {
-    title: `${officeName} · Onboarding do cliente · ${client.name}`,
+    // Without a MEI's CPF: the title goes to the tab, the history and the PDF name (audit 30/11/2026, W1).
+    title: `${officeName} · Onboarding do cliente · ${displayCompanyName(client.name)}`,
     updatedAt: input.updatedAt,
     client: {
       name: client.name,

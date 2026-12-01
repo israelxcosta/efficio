@@ -76,7 +76,7 @@ export async function updateCategory(
   input: CategoryUpdate,
 ): Promise<Category> {
   await getCategoryOrThrow(db, workspaceId, id);
-  const [row] = await db.update(categories).set(input).where(eq(categories.id, id)).returning();
+  const [row] = await db.update(categories).set(input).where(and(eq(categories.workspaceId, workspaceId), eq(categories.id, id))).returning();
   return toCategory(row!);
 }
 
@@ -95,7 +95,7 @@ export async function deleteCategory(db: DbExecutor, workspaceId: string, id: st
   if (used) {
     throw new ConflictError('Esta categoria possui lançamentos. Arquive-a em vez de excluir.');
   }
-  await db.delete(categories).where(eq(categories.id, id));
+  await db.delete(categories).where(and(eq(categories.workspaceId, workspaceId), eq(categories.id, id)));
 }
 
 /** Creates the default category tree for a new workspace: business categories for companies. */

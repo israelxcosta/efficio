@@ -700,9 +700,11 @@ describe('tasks: request channel ("Pedido por", ready for the client portal)', (
     const internal = await myTask(ana, { title: 'Organizar o arquivo' });
     expect(internal.body.requestChannel).toBeNull();
 
-    const patched = await ana.patch(`/tasks/${created.body.id}`, { requestChannel: 'portal' });
+    const patched = await ana.patch(`/tasks/${created.body.id}`, { requestChannel: 'phone' });
     expect(patched.status).toBe(200);
-    expect(patched.body.requestChannel).toBe('portal');
+    expect(patched.body.requestChannel).toBe('phone');
+    // `portal` is written only by the client portal: a member cannot forge it (audit 30/11/2026).
+    expect((await ana.patch(`/tasks/${created.body.id}`, { requestChannel: 'portal' })).status).toBe(400);
     expect((await ana.patch(`/tasks/${created.body.id}`, { requestChannel: null })).body.requestChannel).toBeNull();
     expect((await ana.patch(`/tasks/${created.body.id}`, { requestChannel: 'fax' })).status).toBe(400);
 

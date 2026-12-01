@@ -68,7 +68,7 @@ export async function updateAccount(
   input: AccountInput,
 ): Promise<Account> {
   await getAccountOrThrow(db, workspaceId, id);
-  await db.update(accounts).set(input).where(eq(accounts.id, id));
+  await db.update(accounts).set(input).where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.id, id)));
   return getAccountWithBalance(db, workspaceId, id);
 }
 
@@ -82,5 +82,5 @@ export async function deleteAccount(db: DbExecutor, workspaceId: string, id: str
   if (used) {
     throw new ConflictError('Esta conta possui lançamentos. Arquive-a em vez de excluir.');
   }
-  await db.delete(accounts).where(eq(accounts.id, id));
+  await db.delete(accounts).where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.id, id)));
 }

@@ -3,6 +3,7 @@ export * from './schemas';
 export * from './types';
 export * from './saas';
 export * from './utils/dates';
+export * from './utils/common-passwords';
 export * from './utils/money';
 export * from './utils/documents';
 export * from './utils/invoice';

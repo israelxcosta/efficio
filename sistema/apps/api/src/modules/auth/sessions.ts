@@ -9,9 +9,10 @@ import { sessions } from '../../db/schema';
 import { randomToken, sha256Hex } from '../../lib/crypto/encoding';
 import { maskIp, shortUserAgent } from '../../lib/ip';
 
-export const REFRESH_TTL_MS = 30 * 86_400_000;
-/** Absolute lifetime of a session (login), however often it is refreshed: then sign in again. */
-export const SESSION_MAX_AGE_MS = 90 * 86_400_000;
+/** Idle limit: a session unused for a day signs in again (audit 30/11/2026, A5; NIST 800-63B AAL2). */
+export const REFRESH_TTL_MS = 86_400_000;
+/** Absolute lifetime of a session (login), however often it is refreshed: then sign in again (with 2FA). */
+export const SESSION_MAX_AGE_MS = 7 * 86_400_000;
 /** A token rotated this recently may still arrive from a concurrent request of the same browser. */
 const ROTATION_GRACE_MS = 10_000;
 

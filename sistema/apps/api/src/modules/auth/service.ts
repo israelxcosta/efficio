@@ -1,6 +1,7 @@
 // Accounts: registration, password login, profile, password change/reset and account deletion.
 // Browser-safe (the demo runs these same functions on PGlite).
 
+import { withAttemptLock } from '../../lib/attempt-lock';
 import { and, count, eq, gt, isNull, sql } from 'drizzle-orm';
 import type {
   ChangePasswordInput,
@@ -139,6 +140,14 @@ export const LOGIN_FAILED_MESSAGE = 'E-mail ou senha incorretos';
  * Unknown and known e-mails run the same queries and one password hash (no timing difference).
  */
 export async function checkPassword(db: DbExecutor, input: LoginInput, ctx: AuditContext = {}): Promise<UserRow> {
+  // One attempt at a time per e-mail: parallel guesses cannot all read the same failure count.
+  const user = await withAttemptLock(db, `login:${input.email}`, (tx) => checkPasswordOnce(tx, input, ctx));
+  if (!user) throw new UnauthorizedError(LOGIN_FAILED_MESSAGE);
+  return user;
+}
+
+/** The check itself, under the account's attempt lock; the failure is recorded (committed) and null returned. */
+async function checkPasswordOnce(db: DbExecutor, input: LoginInput, ctx: AuditContext): Promise<UserRow | null> {
   const [row] = await db.select().from(users).where(eq(users.email, input.email));
   const [failures] = await db
     .select({ n: count() })
@@ -155,7 +164,7 @@ export async function checkPassword(db: DbExecutor, input: LoginInput, ctx: Audi
   const ok = await verifyPassword(input.password, row && !locked ? row.passwordHash : await timingGuardHash());
   if (!row || locked || !ok) {
     await audit(db, { ...ctx, action: LOGIN_FAILED_ACTION, userId: row?.id ?? null, metadata: locked ? { locked: true } : null });
-    throw new UnauthorizedError(LOGIN_FAILED_MESSAGE);
+    return null;
   }
   return row;
 }

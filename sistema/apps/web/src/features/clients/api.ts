@@ -21,6 +21,7 @@ import type {
   TaxRegime,
 } from '@effinance/shared';
 import { api } from '@/lib/api';
+import { isUuid } from '@/lib/safe-url';
 import { qk } from '@/lib/query-keys';
 
 export type ClientListParams = {
@@ -44,7 +45,7 @@ export function useClient(id: string | null | undefined) {
   return useQuery({
     queryKey: qk.client(id ?? ''),
     queryFn: () => api<Client>(`/clients/${id}`),
-    enabled: Boolean(id),
+    enabled: isUuid(id), // the id may come from the URL (audit 30/11/2026, W2b)
   });
 }
 
@@ -122,7 +123,7 @@ export function useClientFees(id: string | null | undefined) {
   return useQuery({
     queryKey: qk.clientFees(id ?? ''),
     queryFn: () => api<ClientFeesResponse>(`/clients/${id}/fees`),
-    enabled: Boolean(id),
+    enabled: isUuid(id), // the id may come from the URL (audit 30/11/2026, W2b)
   });
 }
 

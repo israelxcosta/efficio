@@ -6,6 +6,7 @@
 // spend a per-account budget (any IP); wrong codes spend the 2FA budget (mfa.ts). The stamp lives in the
 // audit trail (`auth.reauthenticated`, entity = the session family): no schema change. Browser-safe.
 
+import { withAttemptLock } from '../../lib/attempt-lock';
 import { REAUTH_REQUIRED_ERROR, REAUTH_REQUIRED_MESSAGE, REAUTH_WINDOW_MINUTES } from '@effinance/shared';
 import { and, count, eq, gt, sql } from 'drizzle-orm';
 import type { DbExecutor } from '../../db/client';
@@ -96,11 +97,15 @@ export async function assertStepUp(
 ): Promise<void> {
   const needsCode = user.mfaEnabled === true && options.skipMfa !== true;
   if (input.password) {
-    await assertPasswordAttemptsLeft(db, user.id);
-    if (!(await verifyPassword(input.password, user.passwordHash))) {
-      await audit(db, { ...ctx, action: REAUTH_FAILED_ACTION, userId: user.id });
-      throw new ValidationError(options.wrongPasswordMessage ?? 'Senha incorreta');
-    }
+    const password = input.password;
+    // One password at a time per account (the failure is recorded before the error is thrown).
+    const ok = await withAttemptLock(db, `reauth:${user.id}`, async (tx) => {
+      await assertPasswordAttemptsLeft(tx, user.id);
+      if (await verifyPassword(password, user.passwordHash)) return true;
+      await audit(tx, { ...ctx, action: REAUTH_FAILED_ACTION, userId: user.id });
+      return false;
+    });
+    if (!ok) throw new ValidationError(options.wrongPasswordMessage ?? 'Senha incorreta');
   }
   const recent = await recentlyReauthenticated(db, user.id, sessionId);
   if (recent) return;
@@ -109,5 +114,9 @@ export async function assertStepUp(
     if (!input.code) throw new ReauthRequiredError(true, 'Informe também o código da verificação em duas etapas.');
     if (!(await verifyMfaCode(db, user, input.code, ctx))) throw new ValidationError('Código inválido');
   }
-  if (sessionId) await audit(db, { ...ctx, action: REAUTH_ACTION, userId: user.id, entity: 'session', entityId: sessionId });
+  // Only a full check stamps the session: with `skipMfa` (the action verifies the code itself) a 2FA
+  // account proved just the password, which must not unlock the next sensitive action.
+  if (sessionId && !(user.mfaEnabled === true && options.skipMfa === true)) {
+    await audit(db, { ...ctx, action: REAUTH_ACTION, userId: user.id, entity: 'session', entityId: sessionId });
+  }
 }

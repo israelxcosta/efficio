@@ -174,7 +174,7 @@ export async function updateCreditCard(db: DbExecutor, workspaceId: string, id: 
   const current = await getCardOrThrow(db, workspaceId, id);
   await assertDefaultAccount(db, workspaceId, input.defaultAccountId);
   await db.transaction(async (tx) => {
-    await tx.update(creditCards).set(input).where(eq(creditCards.id, id));
+    await tx.update(creditCards).set(input).where(and(eq(creditCards.workspaceId, workspaceId), eq(creditCards.id, id)));
     if (current.closingDay !== input.closingDay || current.dueDay !== input.dueDay) {
       // New billing cycle: re-assign the invoice of every unpaid purchase.
       const open = await tx
@@ -183,7 +183,7 @@ export async function updateCreditCard(db: DbExecutor, workspaceId: string, id: 
         .where(and(eq(transactions.creditCardId, id), eq(transactions.paid, false)));
       for (const t of open) {
         const month = getInvoiceForPurchase(t.date, input.closingDay, input.dueDay).month;
-        await tx.update(transactions).set({ invoiceMonth: month }).where(eq(transactions.id, t.id));
+        await tx.update(transactions).set({ invoiceMonth: month }).where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, t.id)));
       }
     }
   });
@@ -198,7 +198,7 @@ export async function deleteCreditCard(db: DbExecutor, workspaceId: string, id: 
     .where(eq(transactions.creditCardId, id))
     .limit(1);
   if (used) throw new ConflictError('Este cartão possui lançamentos. Arquive-o em vez de excluir.');
-  await db.delete(creditCards).where(eq(creditCards.id, id));
+  await db.delete(creditCards).where(and(eq(creditCards.workspaceId, workspaceId), eq(creditCards.id, id)));
 }
 
 export async function listInvoices(

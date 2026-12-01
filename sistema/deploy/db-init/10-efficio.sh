@@ -22,8 +22,10 @@ if [[ "$EFFICIO_OWNER_DB_PASSWORD" == "$EFFICIO_DB_PASSWORD" ]]; then
   exit 1
 fi
 
-psql -v ON_ERROR_STOP=1 -v owner_pw="$EFFICIO_OWNER_DB_PASSWORD" -v api_pw="$EFFICIO_DB_PASSWORD" \
-  --username "$POSTGRES_USER" --dbname postgres <<'SQL'
+# As senhas são lidas do ambiente dentro do psql (\getenv), nunca na linha de comando (/proc/<pid>/cmdline).
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<'SQL'
+\getenv owner_pw EFFICIO_OWNER_DB_PASSWORD
+\getenv api_pw EFFICIO_DB_PASSWORD
 CREATE ROLE efficio_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'owner_pw';
 CREATE ROLE efficio LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'api_pw';
 CREATE ROLE effinance_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;

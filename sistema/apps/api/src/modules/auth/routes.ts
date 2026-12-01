@@ -46,6 +46,7 @@ import {
   checkPassword,
   deleteAccount,
   isUniqueViolation,
+  LOGIN_FAILED_MESSAGE,
   passwordResetLink,
   register,
   requestPasswordReset,
@@ -67,6 +68,18 @@ const MFA_CHALLENGE_EXPIRED = 'A verificação expirou. Entre novamente.';
 /** Minimum duration of `POST /auth/password/forgot`, whether or not the e-mail has an account. */
 export const FORGOT_PASSWORD_MIN_MS = 250;
 
+/** E-mails that tell the account holder a credential changed (audit 30/11/2026, A4; ASVS 5.0 6.3.7). */
+const SECURITY_NOTICES = {
+  password_changed: { subject: 'Sua senha foi alterada — Efficio', what: 'a senha da sua conta foi alterada' },
+  password_reset: { subject: 'Sua senha foi redefinida — Efficio', what: 'a senha da sua conta foi redefinida pelo link de recuperação' },
+  mfa_disabled: {
+    subject: 'Verificação em duas etapas desligada — Efficio',
+    what: 'a verificação em duas etapas da sua conta foi desligada',
+  },
+} as const;
+
+const NOTICE_TIME = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
+
 const relaxed = env.NODE_ENV === 'test';
 const limit = (max: number, timeWindow = '1 minute') => ({ rateLimit: { max: relaxed ? 1000 : max, timeWindow } });
 
@@ -76,6 +89,21 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     requireMfa(app.platform) && !user.mfaEnabled ? { mfaEnrollmentRequired: true } : {};
   /** Routes a session owing the enrollment may still reach. */
   const enrollmentRoute = { mfaEnrollment: true } as const;
+
+  /** Not awaited: a slow or failing mailbox must not fail the change itself. Failures are logged. */
+  function notifySecurityChange(req: FastifyRequest, user: Pick<UserRow, 'email' | 'name'>, kind: keyof typeof SECURITY_NOTICES) {
+    const notice = SECURITY_NOTICES[kind];
+    app.platform.mailer
+      .send({
+        to: user.email,
+        subject: notice.subject,
+        text:
+          `Olá, ${user.name}.\n\nAvisamos que ${notice.what} em ${NOTICE_TIME.format(new Date())} (horário de Brasília).\n\n` +
+          `Se foi você, não precisa fazer nada. Se não foi, redefina a senha agora em ${app.platform.appUrl}/esqueci-senha ` +
+          `e avise o administrador do escritório.`,
+      })
+      .catch((err: unknown) => req.log.error({ err }, 'security notice e-mail failed'));
+  }
 
   /** Opens a session on the user's preferred workspace and sets the cookies. */
   async function startSession(
@@ -87,7 +115,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     challengeId?: string,
   ): Promise<AuthResponse> {
     const workspaceId = await resolveWorkspaceFor(app.db, user.id);
-    if (!workspaceId) throw new UnauthorizedError('Sua conta não participa de nenhum espaço');
+    // Same answer as a wrong password: the login must not confirm the password of a removed member (A6).
+    if (!workspaceId) throw new UnauthorizedError(LOGIN_FAILED_MESSAGE);
     let session;
     try {
       session = await createSession(app.db, { userId: user.id, workspaceId, id: challengeId, ...requestContext(req) });
@@ -118,6 +147,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/login', { schema: { body: loginSchema }, config: limit(10) }, async (req, reply) => {
     // Records the failure itself (with the account, for the per-account budget).
     const user = await checkPassword(app.db, req.body, requestContext(req));
+    // No workspace left (removed member): refused like a wrong password, before the MFA challenge (A6).
+    if (!(await resolveWorkspaceFor(app.db, user.id))) throw new UnauthorizedError(LOGIN_FAILED_MESSAGE);
     if (user.mfaEnabled) {
       return { mfaRequired: true, mfaToken: await signMfaToken(reply, user.id) } satisfies MfaChallengeResponse;
     }
@@ -223,6 +254,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/password/reset', { schema: { body: resetPasswordSchema }, config: limit(10, '15 minutes') }, async (req, reply) => {
     const userId = await resetPassword(app.db, req.body.token, req.body.password);
     await audit(app.db, { ...requestContext(req), action: 'auth.password_reset', userId });
+    notifySecurityChange(req, await getUserRow(app.db, userId), 'password_reset');
     return reply.code(204).send();
   });
 
@@ -256,9 +288,10 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     });
 
     authed.post('/password', { schema: { body: changePasswordSchema }, config: limit(5) }, async (req, reply) => {
+      const user = await getUserRow(app.db, req.userId);
       await assertStepUp(
         app.db,
-        await getUserRow(app.db, req.userId),
+        user,
         req.sessionId,
         { password: req.body.currentPassword, code: req.body.code },
         requestContext(req),
@@ -266,6 +299,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       await changePassword(app.db, req.userId, req.sessionId, req.body);
       await audit(app.db, { ...requestContext(req), action: 'auth.password_changed', userId: req.userId });
+      notifySecurityChange(req, user, 'password_changed');
       return reply.code(204).send();
     });
 
@@ -298,11 +332,11 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
 
     authed.post('/mfa/disable', { schema: { body: mfaCodeSchema }, config: limit(10) }, async (req, reply) => {
       // The code is checked by disableMfa; the step-up asks the password (unless recent).
-      await assertStepUp(app.db, await getUserRow(app.db, req.userId), req.sessionId, { password: req.body.password }, requestContext(req), {
-        skipMfa: true,
-      });
+      const user = await getUserRow(app.db, req.userId);
+      await assertStepUp(app.db, user, req.sessionId, { password: req.body.password }, requestContext(req), { skipMfa: true });
       await disableMfa(app.db, req.userId, req.body.code, requestContext(req));
       await audit(app.db, { ...requestContext(req), action: 'auth.mfa_disabled', userId: req.userId });
+      notifySecurityChange(req, user, 'mfa_disabled');
       return reply.code(204).send();
     });
 

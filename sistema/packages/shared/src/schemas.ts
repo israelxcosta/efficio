@@ -47,6 +47,7 @@ import {
   TASK_DUE_BUCKETS,
   TASK_KINDS,
   TASK_PRIORITIES,
+  MEMBER_REQUEST_CHANNELS,
   TASK_REQUEST_CHANNELS,
   TASK_RECURRENCE_APPLY_TO,
   TASK_SCOPES,
@@ -59,6 +60,7 @@ import {
   UNION_SITUATIONS,
 } from './constants';
 import { REGIME_GROUP_FROM_MONTHS, REGIME_GROUP_ITEMS, REGIME_GROUP_REGIMES } from './regime-groups';
+import { COMMON_PASSWORD_MESSAGE, isCommonPassword } from './utils/common-passwords';
 import { isISODate } from './utils/dates';
 import { OCCURRENCE_PERIOD_RE, sanitizeFileName, TASK_TIME_RE } from './utils/tasks';
 import { isValidCNPJ, isValidCPF, isValidDocument, isValidPhone, onlyDigits } from './utils/documents';
@@ -141,7 +143,8 @@ export const registerSchema = z.object({
     .string()
     .min(10, { message: 'A senha deve ter ao menos 10 caracteres' })
     .max(128, { message: 'Senha muito longa' })
-    .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), { message: 'Use letras e números' }),
+    .refine((v) => /[A-Za-z]/.test(v) && /\d/.test(v), { message: 'Use letras e números' })
+    .refine((v) => !isCommonPassword(v), { message: COMMON_PASSWORD_MESSAGE }),
   /** Name of the company (business workspace) created with the account; "Minha empresa" when blank. */
   companyName: optionalText(60),
   /** LGPD: explicit acceptance of the terms of use and privacy policy. */
@@ -1147,7 +1150,7 @@ export const taskInputSchema = z
     priority: z.enum(TASK_PRIORITIES).default('medium'),
     status: z.enum(TASK_STATUSES).default('todo'),
     /** Channel the client asked through (null = internal / not informed). */
-    requestChannel: z.enum(TASK_REQUEST_CHANNELS).nullish().transform((v) => v ?? null),
+    requestChannel: z.enum(MEMBER_REQUEST_CHANNELS, { message: 'Canal inválido' }).nullish().transform((v) => v ?? null),
     startDate: optionalDate(),
     dueDate: optionalDate(),
     /** Appointment ("compromisso") on the due date: wall-clock "HH:MM", no time zone. */
@@ -1178,7 +1181,7 @@ export const taskUpdateSchema = z
     assigneeId: requiredId(TASK_ASSIGNEE_REQUIRED_MESSAGE),
     departmentId: requiredId(TASK_DEPARTMENT_REQUIRED_MESSAGE),
     priority: z.enum(TASK_PRIORITIES),
-    requestChannel: z.enum(TASK_REQUEST_CHANNELS).nullable(),
+    requestChannel: z.enum(MEMBER_REQUEST_CHANNELS, { message: 'Canal inválido' }).nullable(),
     startDate: isoDateSchema.nullable(),
     dueDate: isoDateSchema.nullable(),
     startTime: taskTimeSchema.nullable(),

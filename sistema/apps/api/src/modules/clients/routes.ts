@@ -12,6 +12,7 @@ import {
   TASK_TIME_ZONE,
   type Client,
 } from '@effinance/shared';
+import { audit } from '../../lib/audit';
 import { todayIn } from '../../lib/clock';
 import { getCipher } from '../../lib/crypto/keyring';
 import { requireAnyPermission } from '../../lib/permissions';
@@ -19,6 +20,7 @@ import { clientContract } from '../office/service';
 import { AppError, NotFoundError } from '../../lib/errors';
 import { canAccessFinance, financeOnly } from '../../lib/finance-access';
 import { rateLimited } from '../../lib/platform';
+import { requestContext } from '../../lib/request-context';
 import { tenantGuards } from '../../lib/tenant-scope';
 import { idParams } from '../common/params';
 import type { Actor } from './fiscal';
@@ -93,6 +95,16 @@ export const clientRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.delete('/:id', { schema: { params: idParams } }, async (req, reply) => {
     await deleteClient(req.db, req.workspaceId, req.params.id);
+    // Only the id (no personal data): `restaurar.sh` reapplies the deletions made after a restored
+    // backup, so an erased client never returns to the live database (LGPD art. 16; audit 30/11/2026, D2).
+    await audit(app.db, {
+      ...requestContext(req),
+      action: 'client.deleted',
+      userId: req.userId,
+      workspaceId: req.workspaceId,
+      entity: 'client',
+      entityId: req.params.id,
+    });
     return reply.code(204).send();
   });
 

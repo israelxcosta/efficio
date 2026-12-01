@@ -130,7 +130,15 @@ export const users = pgTable(
     updatedAt: updatedAt(),
   },
   // Deleting a workspace clears this reference: without the index that is a scan of every user.
-  (t) => [index('users_last_workspace_idx').on(t.lastWorkspaceId)],
+  (t) => [
+    index('users_last_workspace_idx').on(t.lastWorkspaceId),
+    // Migration 0030 (NOT VALID, validated by `db:migrate`): the TOTP seed is sealed by the key provider
+    // (local `iv.ct` or `kms.<blob>`), never a base32 seed in clear (audit 30/11/2026, D5).
+    check(
+      'users_mfa_secret_enc_chk',
+      sql`${t.mfaSecretEnc} ~ '^([A-Za-z0-9_-]{16}[.][A-Za-z0-9_-]{22,}|kms[.][A-Za-z0-9_-]{40,})$' and length(${t.mfaSecretEnc}) <= 4000`,
+    ),
+  ],
 );
 
 export const workspaces = pgTable(

@@ -42,6 +42,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'office.logo_removed': 'Logotipo do escritório removido',
   'office.contract_updated': 'Modelo de contrato alterado',
   'office.contract_reset': 'Modelo de contrato restaurado',
+  'client.deleted': 'Cliente excluído',
   'client.registration_updated': 'Cadastro do cliente alterado',
   'client.credential_revealed': 'Senha de acesso do cliente exibida',
   'client.contract_issued': 'Contrato do cliente gerado',

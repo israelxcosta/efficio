@@ -54,11 +54,18 @@ do escritório não é afetado em nenhum passo.
 
 ## 2. Chave SSH (entrar no servidor sem senha)
 
-1. No seu computador (Windows 10/11), abra o PowerShell e crie a chave (Enter em tudo; se pedir
-   uma frase-senha, crie uma e guarde):
+1. No seu computador (Windows 10/11), abra o PowerShell e crie a chave. Aceite o local sugerido
+   com Enter e, quando pedir a **frase-senha** (passphrase), crie uma e guarde-a no gerenciador de
+   senhas: a chave dá acesso total ao servidor, e sem a frase-senha quem copiar o arquivo entra.
    ```
    PS> ssh-keygen -t ed25519 -C "efficio-meu-computador"
    PS> Get-Content $HOME\.ssh\id_ed25519.pub
+   ```
+   Para digitar a frase-senha só uma vez por sessão do Windows, ligue o agente (PowerShell **como
+   administrador**) e adicione a chave:
+   ```
+   PS> Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent
+   PS> ssh-add
    ```
 2. Copie a linha mostrada (começa com `ssh-ed25519`). No painel da Hostinger, abra o VPS, procure
    **Chaves SSH** e adicione essa chave (ou informe-a ao reinstalar o Ubuntu 24.04).
@@ -334,6 +341,24 @@ ninguém os lê.
 - **Aviso se o backup falhar** (grátis): crie um "check" diário em healthchecks.io e coloque a URL de
   ping em `BACKUP_PING_URL` no `.env`. Se um dia o backup não rodar, você recebe um e-mail.
 
+### 9.5 Trocar senhas e chaves
+
+Troque quando alguém com acesso ao servidor sair, se houver suspeita de vazamento e, por rotina, uma
+vez por ano. Depois de editar o `.env` (`nano .env`), rode `./scripts/atualizar.sh`.
+
+| O quê | Como |
+|---|---|
+| Senha de app do Google (`SMTP_PASSWORD`) | myaccount.google.com → Senhas de app: crie uma nova, cole no `.env` e apague a antiga. |
+| Sessões (`JWT_SECRET`) | `openssl rand -base64 48 \| tr -d '\n'` e cole no `.env`. Todos precisam entrar de novo. |
+| Senha do login da API (`EFFICIO_DB_PASSWORD`) | Gere com `openssl rand -hex 32`, rode `docker compose -f docker-compose.prod.yml exec -T db psql -U postgres -c "ALTER ROLE efficio PASSWORD 'NOVA'"`, depois troque no `.env`. O mesmo vale para `EFFICIO_OWNER_DB_PASSWORD` (papel `efficio_owner`) e `POSTGRES_PASSWORD` (papel `postgres`). Rode `clear` em seguida. |
+| Senha dos backups | Gere uma nova (`openssl rand -base64 32 \| tr -d '\n'`) no arquivo de `BACKUP_PASSPHRASE_FILE`. Os backups antigos continuam abrindo **só com a senha antiga**: guarde-a no gerenciador de senhas até o último deles vencer (365 dias). |
+| Chave mestra (`ENCRYPTION_MASTER_KEY`) | **Não troque**: ela abre os dados cifrados e os backups. A troca exige recifrar as chaves de cada escritório e ainda não tem ferramenta. Se ela vazar, fale com o suporte técnico antes de qualquer passo. |
+
+O rclone do servidor pode apagar as cópias do Drive. Se o servidor for invadido, o invasor também
+pode. Por isso, use uma conta Google só para os backups e lembre que a lixeira do Drive guarda o que
+foi apagado por 30 dias. Os backups semanais do painel Hostinger (9.4) ficam fora do alcance do
+servidor.
+
 ## 10. Monitoramento (grátis)
 
 No **UptimeRobot** (uptimerobot.com), crie um monitor HTTP(s) para
@@ -376,9 +401,11 @@ docker compose -f docker-compose.prod.yml exec -T db psql -U postgres -d efficio
   -c "VACUUM FULL contacts, transactions, goals, goal_contributions, recurrences"
 ```
 
-As atualizações de segurança do Ubuntu são automáticas (reinício automático às 04:30 quando o
-kernel exigir). O Docker e as imagens base (PostgreSQL, Node, Caddy) são atualizados pelo
-repositório (Dependabot) e chegam no próximo `atualizar.sh`.
+As atualizações de segurança do Ubuntu e do Docker (Engine, containerd e runc) são automáticas, com
+reinício automático às 04:30 quando o kernel exigir; os contêineres continuam no ar durante a troca
+do Docker (`live-restore`). As imagens base (PostgreSQL, Node, Caddy) são atualizadas no repositório
+e só chegam ao servidor com um pacote novo: instale um pacote atualizado **ao menos uma vez por
+mês**, mesmo sem novidades no sistema.
 
 ### Atualizar por pacote ZIP (instalação sem GitHub)
 

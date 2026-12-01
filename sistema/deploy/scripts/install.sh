@@ -49,6 +49,9 @@ Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
 Unattended-Upgrade::Remove-Unused-Dependencies "true";
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+// Docker Engine, containerd e runc (repositório da Docker) também se atualizam; o live-restore mantém
+// os contêineres no ar durante a troca (auditoria 30/11/2026, M1).
+Unattended-Upgrade::Allowed-Origins:: "Docker:${distro_codename}";
 EOF
 systemctl enable --now unattended-upgrades >/dev/null
 
@@ -163,8 +166,19 @@ LoginGraceTime 30
 X11Forwarding no
 AllowAgentForwarding no
 AllowUsers $USUARIO
+KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
+MACs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com
 EOF
   sshd -t
+  # Confere a configuração que de fato vale (um arquivo lido antes poderia desfazer a trava).
+  efetivo="$(sshd -T)"
+  for opcao in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' 'authenticationmethods publickey'; do
+    if ! grep -qx "$opcao" <<<"$efetivo"; then
+      echo "ERRO: o SSH não ficou com '$opcao'. Confira /etc/ssh/sshd_config e sshd_config.d/." >&2
+      exit 1
+    fi
+  done
   systemctl reload ssh || systemctl restart ssh
   echo "    IMPORTANTE: NÃO feche esta janela. Abra OUTRA e teste: ssh $USUARIO@<IP do VPS>"
 else

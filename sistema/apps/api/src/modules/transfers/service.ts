@@ -88,7 +88,7 @@ export async function updateTransfer(
     throw new ValidationError('Pagamentos de fatura são gerenciados pela fatura do cartão');
   }
   const values = await buildTransferRow(db, workspaceId, input);
-  const [row] = await db.update(transactions).set(values).where(eq(transactions.id, id)).returning();
+  const [row] = await db.update(transactions).set(values).where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, id))).returning();
   const [dto] = await toTransactions(db, [row!]);
   return dto!;
 }
@@ -112,7 +112,7 @@ export async function deleteTransfer(db: DbExecutor, workspaceId: string, id: st
           ),
         );
     }
-    await tx.delete(transactions).where(eq(transactions.id, row.id));
+    await tx.delete(transactions).where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, row.id)));
   });
 }
 

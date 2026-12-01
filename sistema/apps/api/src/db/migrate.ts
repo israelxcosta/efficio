@@ -10,7 +10,7 @@ import { purgeExpiredSecurityRows } from './retention';
 import { sql } from 'drizzle-orm';
 
 /**
- * CHECKs added as NOT VALID (migrations 0026/0027: encrypted-or-empty text and blind-index format).
+ * CHECKs added as NOT VALID (migrations 0013/0026/0027/0030: encrypted-or-empty text, blind-index and seed format).
  * New writes are checked from the start; once the backfill has encrypted the legacy rows, the old
  * rows are validated here so no manual step is needed after an update. A failure (plain text left)
  * is only reported: the constraint stays NOT VALID and the next run tries again.
@@ -22,6 +22,10 @@ export const DEFERRED_CHECKS: readonly (readonly [table: string, constraint: str
   ['goals', 'goals_notes_chk'],
   ['goal_contributions', 'goal_contributions_note_chk'],
   ['recurrences', 'recurrences_template_notes_chk'],
+  // Audit 30/11/2026 (D4, D5): the 0013 task texts and the 0030 TOTP seed format.
+  ['tasks', 'tasks_description_chk'],
+  ['task_comments', 'task_comments_text_chk'],
+  ['users', 'users_mfa_secret_enc_chk'],
 ];
 
 export async function validateDeferredChecks(db: ReturnType<typeof createDb>['db']) {

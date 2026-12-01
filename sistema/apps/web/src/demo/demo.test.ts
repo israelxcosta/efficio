@@ -93,7 +93,8 @@ describe('demo api (PGlite)', () => {
     expect(fee).toMatchObject({
       contactId: bakery.id,
       amount: 78000,
-      date: `${month}-05`,
+      // Day 5, moved to the next business day when it falls on a weekend or holiday (fee-charges).
+      date: adjustToBusinessDay(`${month}-05`, 'postpone'),
       feeCompetence: monthKey(addMonths(from, -1)),
       feeDiscountBps: 200,
       category: { name: 'Serviços Prestados' },
@@ -394,7 +395,7 @@ describe('demo api (PGlite)', () => {
     const reg = await call('POST', '/auth/register', {
       name: 'Teste',
       email: 'teste@demo.app',
-      password: 'senha12345',
+      password: 'Cafe-Azul-Ponte-47',
       companyName: 'Teste Contábil Ltda',
       acceptTerms: true,
     });
@@ -409,7 +410,7 @@ describe('demo api (PGlite)', () => {
     expect((await call('POST', '/auth/logout')).status).toBe(204);
     // The invite link creates the account straight into the inviting office.
     const inviteToken = invite.body.inviteUrl.split('/convite/')[1];
-    const reg = await call('POST', '/auth/register', { name: 'Colaboradora', email: 'colaboradora@demo.app', password: 'senha12345', acceptTerms: true, inviteToken });
+    const reg = await call('POST', '/auth/register', { name: 'Colaboradora', email: 'colaboradora@demo.app', password: 'Cafe-Azul-Ponte-47', acceptTerms: true, inviteToken });
     expect(reg.status).toBe(201);
     expect((await call('GET', '/auth/me')).body.workspace).toMatchObject({ name: OFFICE, role: 'viewer' });
     const sessions = await call('GET', '/auth/sessions');

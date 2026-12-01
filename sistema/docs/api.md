@@ -439,9 +439,9 @@ Contrato em `packages/shared/src/saas.ts`.
 ## Autenticação e sessões
 
 - Access token JWT curto (15 min) em cookie httpOnly `effinance_token` (path `/api`); refresh token
-  opaco (30 dias) em cookie httpOnly `effinance_refresh` (path `/api/auth`), guardado como hash em
-  `sessions`, **rotacionado a cada uso** e com detecção de reuso (revoga a família). A sessão dura no
-  máximo 90 dias, mesmo renovada. Logout, troca de senha e "encerrar sessão" revogam no servidor;
+  opaco em cookie httpOnly `effinance_refresh` (path `/api/auth`), guardado como hash em
+  `sessions`, **rotacionado a cada uso** e com detecção de reuso (revoga a família). Sem uso por 24 h,
+  a sessão expira; renovada, dura no máximo 7 dias (auditoria 30/11/2026). Logout, troca de senha e "encerrar sessão" revogam no servidor;
   trocar a senha também invalida links de redefinição pendentes.
 - 2FA por TOTP (aplicativo autenticador) com códigos de recuperação de uso único (PBKDF2). Cada
   código é consumido de forma atômica (sem reuso em requisições simultâneas). Ativar exige `password`
@@ -1142,7 +1142,8 @@ membro do espaço → 422.
 
 - Campo opcional da tarefa: o canal em que o cliente pediu — `portal`, `whatsapp`, `email`, `phone`,
   `in_person`, `other` (`TASK_REQUEST_CHANNELS`); `null` = interna ou não informado. Aceito no
-  `POST /tasks` e no `PATCH /tasks/:id` (`null` limpa); CHECK `tasks_request_channel_chk` no banco.
+  `POST /tasks` e no `PATCH /tasks/:id` (`null` limpa), menos `portal` (400: só o portal grava, ver
+  `MEMBER_REQUEST_CHANNELS`); CHECK `tasks_request_channel_chk` no banco.
 - Pronto para o portal do cliente: os pedidos que vierem dele nascem com `portal`.
 - **Fora da interface desde 25/11/2026** (decisão do dono: a origem do pedido não faz diferença no
   escritório): o formulário da tarefa não mostra mais o campo e o card "Pedidos dos clientes" saiu do

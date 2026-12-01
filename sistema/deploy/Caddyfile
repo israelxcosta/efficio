@@ -10,6 +10,30 @@
 		# HTTP/1.1 e HTTP/2 (sem HTTP/3/UDP: só as portas TCP 80 e 443 ficam abertas no firewall).
 		protocols h1 h2
 	}
+	# Erros do proxy (ex.: 502 enquanto a API reinicia) saem pelo log padrão: o mesmo filtro do log de
+	# acesso (auditoria 30/11/2026, B4). O log de acesso do site tem logger próprio e fica fora deste.
+	log default {
+		output stdout
+		exclude http.log.access
+		format filter {
+			wrap json
+			request>uri regexp "^/(o|convite|api/public/onboarding|api/invites|api/open-finance/webhooks/[^/?]+)/[^/?]+" "/${1}/***"
+			request>uri regexp "[?].*$" "?***"
+			request>remote_ip ip_mask {
+				ipv4 24
+				ipv6 48
+			}
+			request>client_ip ip_mask {
+				ipv4 24
+				ipv6 48
+			}
+			request>headers>User-Agent delete
+			request>headers>Referer delete
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+			request>headers>X-Forwarded-For delete
+		}
+	}
 }
 
 # Cabeçalhos de segurança do site (equivalentes aos do CloudFront em docs/deploy-aws.md).

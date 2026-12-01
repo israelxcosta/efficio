@@ -1,0 +1,382 @@
+// Auditoria de dados em repouso, banco e LGPD (agentes security-postgres-sql + security-privacy-lgpd,
+// 30/11/2026). Só testes: nenhum código de produção ou migração foi alterado.
+// - Os testes "CORRIGIDO: …" provaram uma lacuna (auditoria 30/11/2026) e agora são regressão; o
+//   "RISCO ACEITO" é `it.fails` (ver docs/security/auditoria-2026-11-30.md).
+// - Os demais fixam o que está correto: RLS forçado em todas as tabelas de espaço (inclusive as colunas
+//   das migrações 0028/0029), papéis separados, funções sem SECURITY DEFINER, cifra AES-256-GCM com IV
+//   aleatório e AAD, índice cego por espaço, logs sem dado pessoal e os scripts de backup/restauração.
+// Hoje fixo em 2026-10-20 (vitest.config.ts).
+
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { App } from '../src/app';
+import { DEFERRED_CHECKS, validateDeferredChecks } from '../src/db/migrate';
+import { runDailyJobs } from '../src/jobs/daily';
+import { DecryptionError } from '../src/lib/crypto/field-cipher';
+import { getCipher } from '../src/lib/crypto/keyring';
+import { serializeError, sanitizeUrl } from '../src/lib/log';
+import { executeRows } from '../src/lib/sql';
+import { documentIndex, responsibleNameIndex } from '../src/modules/contacts/service';
+import { admin, createAccount, createTestApp, registerUser, resetDb, type Client } from './helpers';
+import { createClient, ownDepartment, workspaceOf } from './task-helpers';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(here, '../../..');
+const migrationsFolder = path.resolve(here, '../drizzle');
+
+let app: App;
+beforeAll(async () => {
+  app = await createTestApp();
+});
+afterAll(async () => {
+  await app.close();
+});
+beforeEach(async () => {
+  await resetDb(app);
+});
+
+const rows = <T>(query: ReturnType<typeof sql>) => executeRows<T>(admin(), query);
+
+async function pgFailure(promise: Promise<unknown>): Promise<{ code?: string; message?: string } | null> {
+  try {
+    await promise;
+    return null;
+  } catch (error) {
+    return ((error as { cause?: unknown }).cause ?? error) as { code?: string; message?: string };
+  }
+}
+
+const silentLog = () => ({ info: () => {}, warn: () => {}, error: () => {} });
+
+const PASS_A = 'Senha#Portal-Cliente-A';
+const PASS_B = 'Senha#Portal-Cliente-B';
+
+async function clientWithAccess(owner: Client, name: string, password: string, doc: string, start = '2026-01-10'): Promise<string> {
+  const res = await owner.post('/clients', {
+    name,
+    document: doc,
+    taxRegime: 'simples_nacional',
+    simplesAnnex: 'I',
+    contractStartDate: start,
+    responsibleName: 'Joaquim Pereira',
+    responsibleDocument: '529.982.247-25',
+    simplesAccessCode: { action: 'set', value: `SIMPLES-${password}` },
+    accountantPassword: { action: 'set', value: password },
+  });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return res.body.id as string;
+}
+
+/** An office with a client, a paid + reconciled receivable (0028) and a task asked by WhatsApp (0029). */
+async function seedOffice(name: string, doc: string) {
+  const owner = await registerUser(app, name);
+  const ws = await workspaceOf(owner);
+  const client = await clientWithAccess(owner, `${name} Cliente Ltda`, PASS_A, doc);
+  const bank = await createAccount(owner, { name: 'Banco' });
+  const tx = await owner.post('/transactions', {
+    type: 'income', description: 'Honorários', amount: 100_000, date: '2026-10-05', accountId: bank, contactId: client,
+  });
+  expect(tx.status, JSON.stringify(tx.body)).toBe(201);
+  const txId = tx.body[0].id as string;
+  expect((await owner.patch(`/transactions/${txId}/paid`, { paid: true, paidAt: '2026-10-05' })).status).toBe(200);
+  expect((await owner.patch('/transactions/reconcile', { ids: [txId], reconciled: true })).body.updated).toBe(1);
+  await ownDepartment(owner);
+  const task = await owner.post('/tasks', { title: 'Enviar DAS', assigneeId: owner.userId, clientId: client, requestChannel: 'whatsapp' });
+  expect(task.status, JSON.stringify(task.body)).toBe(201);
+  return { owner, ws, client, txId, taskId: task.body.id as string };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// RLS, papéis e funções
+// ---------------------------------------------------------------------------------------------------
+
+describe('RLS e papéis (inclui as colunas de 0028 conciliação e 0029 request_channel)', () => {
+  it('toda tabela com workspace_id fora das de identidade tem ENABLE + FORCE e só a política do espaço (fail closed)', async () => {
+    const tables = await rows<{ name: string; rls: boolean; force: boolean; policies: string[] }>(sql`
+      select c.relname as name, c.relrowsecurity as rls, c.relforcerowsecurity as force,
+             coalesce(array(select pg_get_expr(p.polqual, p.polrelid) from pg_policy p where p.polrelid = c.oid
+                             and p.polname not in ('onboarding_links_public_token')), '{}') as policies
+        from pg_class c
+       where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+         and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'workspace_id' and not a.attisdropped)`);
+    const identity = ['audit_logs', 'open_finance_items', 'sessions', 'subscriptions', 'workspace_invites', 'workspace_members'];
+    const tenant = tables.filter((t) => !identity.includes(t.name));
+    expect(tenant.length).toBeGreaterThanOrEqual(42);
+    expect(tenant.filter((t) => !t.rls || !t.force).map((t) => t.name)).toEqual([]);
+    for (const t of tenant) {
+      expect(t.policies, t.name).toEqual(["(workspace_id = (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid)"]);
+    }
+  });
+
+  it('como effinance_app: sem espaço nada aparece; com A nada de B; mover/alterar linha para B é recusado', async () => {
+    const a = await seedOffice('Escritório A', '11.222.333/0001-81');
+    const b = await seedOffice('Escritório B', '45.723.174/0001-10');
+    const tables = await rows<{ name: string }>(sql`
+      select relname as name from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relrowsecurity order by 1`);
+    // As the API login (least privileged), exactly like withTenant (SET LOCAL ROLE + setting).
+    const tenantTx = <T>(ws: string | null, fn: (tx: Parameters<Parameters<App['db']['transaction']>[0]>[0]) => Promise<T>) =>
+      app.db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('role', 'effinance_app', true)`);
+        if (ws) await tx.execute(sql`select set_config('app.workspace_id', ${ws}, true)`);
+        return fn(tx);
+      });
+
+    const visibleWithout: Record<string, number> = {};
+    const foreignWithA: Record<string, number> = {};
+    await tenantTx(null, async (tx) => {
+      for (const { name } of tables) {
+        const [r] = await executeRows<{ n: number }>(tx, sql`select count(*)::int as n from ${sql.identifier(name)}`);
+        if (r!.n > 0) visibleWithout[name] = r!.n;
+      }
+    });
+    await tenantTx(a.ws, async (tx) => {
+      for (const { name } of tables) {
+        const [r] = await executeRows<{ n: number }>(tx, sql`select count(*)::int as n from ${sql.identifier(name)} where workspace_id <> ${a.ws}`);
+        if (r!.n > 0) foreignWithA[name] = r!.n;
+      }
+    });
+    expect(visibleWithout).toEqual({});
+    expect(foreignWithA).toEqual({});
+    // The rows exist (for the superuser): the zero above is RLS, not an empty database.
+    const [both] = await rows<{ n: number }>(sql`select count(distinct workspace_id)::int as n from transactions where reconciled_at is not null`);
+    expect(both!.n).toBe(2);
+
+    // 0028/0029 under A: B's reconciliation and B's task are out of reach; nothing can be moved to B.
+    const touched = await tenantTx(a.ws, (tx) =>
+      executeRows<{ id: string }>(tx, sql`update transactions set reconciled_at = null where id = ${b.txId} returning id`),
+    );
+    expect(touched).toEqual([]);
+    expect(await pgFailure(tenantTx(a.ws, (tx) => tx.execute(sql`update tasks set workspace_id = ${b.ws} where id = ${a.taskId}`)))).toMatchObject({
+      code: '42501',
+    });
+    expect(
+      await pgFailure(tenantTx(a.ws, (tx) => tx.execute(sql`update tasks set request_channel = 'fax' where id = ${a.taskId}`))),
+    ).toMatchObject({ code: '23514' });
+  });
+
+  it('login da API: sem tabela financeira fora do withTenant, sem DDL; funções sem SECURITY DEFINER e com search_path fixo', async () => {
+    for (const table of ['contacts', 'transactions', 'tasks', 'offices', 'onboarding_links']) {
+      expect(await pgFailure(app.db.execute(sql`select 1 from ${sql.identifier(table)} limit 1`)), table).toMatchObject({ code: '42501' });
+    }
+    expect(await pgFailure(app.db.execute(sql`create table x_audit (id int)`))).toMatchObject({ code: '42501' });
+    expect(await pgFailure(app.db.execute(sql`alter table transactions disable row level security`))).toMatchObject({ code: '42501' });
+    const [role] = await rows<Record<string, boolean>>(sql`
+      select rolsuper, rolbypassrls, rolinherit, (select count(*) from pg_class where relowner = r.oid) > 0 as owns
+        from pg_roles r where rolname = 'effinance_api_test'`);
+    expect(role).toEqual({ rolsuper: false, rolbypassrls: false, rolinherit: false, owns: false });
+    const fns = await rows<{ name: string; definer: boolean; pinned: boolean; public_exec: boolean }>(sql`
+      select p.proname as name, p.prosecdef as definer,
+             coalesce(array_to_string(p.proconfig, ',') like '%search_path=pg_catalog, pg_temp%', false) as pinned,
+             has_function_privilege('public', p.oid, 'execute') as public_exec
+        from pg_proc p where p.pronamespace = 'public'::regnamespace`);
+    expect(fns.some((f) => f.name === 'transactions_reconciled_reset')).toBe(true);
+    expect(fns.filter((f) => f.definer || !f.pinned || f.public_exec)).toEqual([]);
+  });
+
+  it('sql.raw só com constantes do próprio código (sem entrada do cliente)', async () => {
+    const offenders: string[] = [];
+    async function scan(dir: string) {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) await scan(full);
+        else if (entry.name.endsWith('.ts')) {
+          const text = await readFile(full, 'utf8');
+          if (/sql\.raw\(|\.unsafe\(/.test(text)) offenders.push(path.relative(path.resolve(here, '..'), full));
+        }
+      }
+    }
+    await scan(path.resolve(here, '../src'));
+    // schema.ts: CHECK patterns (constants); migrate.ts: VALIDATE of names from the fixed DEFERRED_CHECKS.
+    expect(offenders.sort()).toEqual(['src/db/migrate.ts', 'src/db/schema.ts']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Cifra por campo
+// ---------------------------------------------------------------------------------------------------
+
+describe('cifra por campo (AES-256-GCM, chave por escritório, índice cego)', () => {
+  it('IV aleatório de 96 bits, tag de 128 bits, AAD espaço:tabela:coluna e índice cego separado por espaço e por domínio', async () => {
+    const a = await registerUser(app, 'Ana');
+    const b = await registerUser(app, 'Bia');
+    const [wsA, wsB] = [await workspaceOf(a), await workspaceOf(b)];
+    const [ca, cb] = [await getCipher(wsA), await getCipher(wsB)];
+    const cpf = '52998224725';
+    const one = (await ca.encrypt('contacts', 'document', cpf))!;
+    const two = (await ca.encrypt('contacts', 'document', cpf))!;
+    expect(one).toMatch(/^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]+$/);
+    expect(one).not.toBe(two);
+    expect(one.split('.')[1]).not.toBe(two.split('.')[1]);
+    expect(Buffer.from(one.split('.')[2]!, 'base64url').length).toBe(cpf.length + 16);
+    expect(await ca.decrypt('contacts', 'document', one)).toBe(cpf);
+    await expect(cb.decrypt('contacts', 'document', one)).rejects.toBeInstanceOf(DecryptionError);
+    await expect(ca.decrypt('contacts', 'email', one)).rejects.toBeInstanceOf(DecryptionError);
+    await expect(ca.decrypt('offices', 'document', one)).rejects.toBeInstanceOf(DecryptionError);
+    // Blind index: per workspace key (HKDF of the data key) and per domain (CPF vs responsible name).
+    expect(await documentIndex(ca, cpf)).not.toBe(await documentIndex(cb, cpf));
+    expect(await documentIndex(ca, cpf)).toMatch(/^[0-9a-f]{64}$/);
+    expect(await documentIndex(ca, 'joao')).not.toBe(await responsibleNameIndex(ca, 'joao'));
+    // Envelope: only the wrapped key (by the master key) is stored, one per workspace.
+    const keys = await rows<{ wrapped_key: string; key_id: string }>(sql`select wrapped_key, key_id from workspaces where id in (${wsA}, ${wsB})`);
+    expect(new Set(keys.map((k) => k.wrapped_key)).size).toBe(2);
+    for (const k of keys) {
+      expect(k.key_id).toMatch(/^local:[0-9a-f]{12}$/);
+      expect(Buffer.from(k.wrapped_key.split('.')[1]!, 'base64url').length).toBe(32 + 16);
+    }
+  });
+
+  it('dados pessoais e credenciais do cliente gravados só como texto cifrado; o banco recusa texto claro', async () => {
+    const owner = await registerUser(app, 'Ana');
+    const id = await clientWithAccess(owner, 'Padaria Ltda', PASS_A, '11.222.333/0001-81');
+    const [row] = await rows<Record<string, string | null>>(sql`
+      select document, responsible_name, responsible_document, simples_access_code, accountant_password, document_hash
+        from contacts where id = ${id}`);
+    const { document_hash: hash, ...encrypted } = row!;
+    for (const [k, v] of Object.entries(encrypted)) expect(v, k).toMatch(/^v1\./);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(row)).not.toMatch(/52998224725|11222333000181|Senha#|Joaquim/);
+    const refused = await pgFailure(admin().execute(sql`update contacts set accountant_password = 'senha-em-claro' where id = ${id}`));
+    expect(refused).toMatchObject({ code: '23514' });
+  });
+
+  // Risco aceito (auditoria 30/11/2026, D3): exige escrita direta no banco; amarrar o id da linha no
+  // AAD pede uma versão v2 da cifra com recifragem de tudo. `it.fails` acusa quando for corrigido.
+  it.fails('RISCO ACEITO (Baixa): AAD não amarra a linha — a senha de portal copiada para outro cliente do mesmo escritório é revelada sem erro', async () => {
+    const owner = await registerUser(app, 'Ana');
+    const a = await clientWithAccess(owner, 'Cliente A Ltda', PASS_A, '11.222.333/0001-81');
+    const b = await clientWithAccess(owner, 'Cliente B Ltda', PASS_B, '45.723.174/0001-10');
+    // Someone with write access to the database swaps the ciphertext (no key needed).
+    await admin().execute(sql`update contacts set accountant_password = (select accountant_password from contacts where id = ${a}) where id = ${b}`);
+    const shown = await owner.post(`/clients/${b}/credentials/reveal`, { field: 'accountantPassword' });
+    // Expected: a ciphertext bound to the row (AAD with the contact id) fails to decrypt on another row.
+    expect(shown.body?.value).not.toBe(PASS_A);
+  });
+
+  it('CORRIGIDO (Baixa): CHECKs NOT VALID da 0013 (tasks.description, task_comments.text) ficam fora de DEFERRED_CHECKS e nunca são validados', async () => {
+    const notValid = new Set<string>();
+    for (const file of (await readdir(migrationsFolder)).filter((f) => f.endsWith('.sql'))) {
+      const text = await readFile(path.join(migrationsFolder, file), 'utf8');
+      for (const statement of text.split('--> statement-breakpoint')) {
+        const m = /ADD CONSTRAINT "([^"]+)"[\s\S]*NOT VALID/i.exec(statement);
+        if (m) notValid.add(m[1]!);
+      }
+    }
+    const deferred = new Set(DEFERRED_CHECKS.map(([, c]) => c));
+    expect.soft([...notValid].filter((c) => !deferred.has(c)).sort()).toEqual([]);
+    // The same in the catalog: after the automatic validation of `migrate`, these stay NOT VALID forever.
+    await validateDeferredChecks(admin());
+    const pending = await rows<{ name: string }>(sql`select conname as name from pg_constraint where contype = 'c' and not convalidated order by 1`);
+    expect(pending.map((p) => p.name)).toEqual([]);
+  });
+
+  it('CORRIGIDO (Baixa): users.mfa_secret_enc aceita a semente TOTP em texto claro (sem CHECK de formato, ao contrário dos outros campos cifrados)', async () => {
+    const ana = await registerUser(app, 'Ana');
+    // The API login itself (UPDATE on users) writes a base32 seed in clear: nothing in the database refuses it.
+    const failure = await pgFailure(app.db.execute(sql`update users set mfa_secret_enc = 'JBSWY3DPEHPK3PXP' where id = ${ana.userId}`));
+    await admin().execute(sql`update users set mfa_secret_enc = null where id = ${ana.userId}`);
+    expect(failure).toMatchObject({ code: '23514' });
+  });
+
+  it('logs e erros: parâmetros de consulta, valores citados pelo Postgres, e-mail, CPF/CNPJ e tokens saem mascarados', () => {
+    const err = new Error('Failed query: update contacts set email = $1 where id = $2\nparams: joao@cliente.com,52998224725');
+    (err as { cause?: unknown }).cause = Object.assign(new Error('invalid input syntax for type uuid: "529.982.247-25"'), { code: '22P02' });
+    const out = JSON.stringify(serializeError(err));
+    expect(out).not.toMatch(/joao@cliente\.com|52998224725|529\.982\.247-25/);
+    expect(out).toContain('22P02');
+    expect(sanitizeUrl('/api/public/onboarding/abcDEF123?x=1')).toBe('/api/public/onboarding/[token]?x=[redacted]');
+    expect(sanitizeUrl('/api/search?q=52998224725&page=2')).toBe('/api/search?q=[redacted]&page=2');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// LGPD: retenção, exportação e exclusão
+// ---------------------------------------------------------------------------------------------------
+
+describe('LGPD: minimização, exportação e exclusão', () => {
+  it('CORRIGIDO (Média): cliente inativado por transferência de contabilidade mantém senhas de portais e CPF reveláveis, mesmo 6 anos depois e após as rotinas diárias', async () => {
+    const owner = await registerUser(app, 'Ana');
+    const id = await clientWithAccess(owner, 'Saiu Para Outra Contabilidade Ltda', PASS_A, '11.222.333/0001-81');
+    const off = await owner.post(`/clients/${id}/inactivate`, { date: '2026-10-01', reason: 'accounting_transfer' });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    // Expected: the accesses to government portals go when the service ends (LGPD art. 6º III, 15 e 16).
+    const shown = await owner.post(`/clients/${id}/credentials/reveal`, { field: 'accountantPassword' });
+    expect.soft(shown.body?.value ?? null, 'senha revelável depois da inativação').toBeNull();
+    // Six years later (beyond the 5-year fiscal retention), with the daily clean-up run as the owner.
+    const jobs = await runDailyJobs({ db: app.db, maintenanceDb: admin(), billingEnabled: false, log: silentLog(), now: () => new Date('2032-10-20T06:00:00Z') });
+    expect(jobs.retention).not.toBe('failed');
+    const [row] = await rows<{ simples_access_code: string | null; accountant_password: string | null; responsible_document: string | null }>(sql`
+      select simples_access_code, accountant_password, responsible_document from contacts where id = ${id}`);
+    expect(row).toEqual({ simples_access_code: null, accountant_password: null, responsible_document: null });
+  });
+
+  it('CORRIGIDO (Baixa): a exportação do titular/escritório não traz os reajustes de honorários (fee_adjustments e itens)', async () => {
+    const owner = await registerUser(app, 'Ana Titular');
+    const client = await createClient(owner, { tradeName: 'Padaria Pão Dourado', contractStartDate: '2024-12-10' });
+    for (const fee of [{ amount: 80_000 }, { amount: 85_000 }]) expect((await owner.post(`/clients/${client}/fees`, fee)).status).toBe(201);
+    const batch = await owner.post('/fee-adjustments', { month: '2026-12', igpmBps: -103, ipcaBps: 468, inpcBps: 450, cctBps: 550, clientIds: [client] });
+    expect(batch.status, JSON.stringify(batch.body)).toBe(201);
+    const exported = await owner.get('/workspaces/current/export');
+    expect(exported.status).toBe(200);
+    expect.soft(Object.keys(exported.body)).toEqual(expect.arrayContaining(['feeAdjustments']));
+    expect(JSON.stringify(exported.body).includes(batch.body.adjustment.id), 'o lote de reajuste aparece na exportação').toBe(true);
+  });
+
+  it('CORRIGIDO (Média): exclusão de cliente não deixa registro e restaurar.sh não reaplica exclusões — um backup restaurado devolve o dado eliminado à base ativa', async () => {
+    const owner = await registerUser(app, 'Ana');
+    const id = await clientWithAccess(owner, 'Pediu Eliminação Ltda', PASS_A, '11.222.333/0001-81');
+    expect((await owner.del(`/clients/${id}`)).status).toBe(204);
+    expect(await rows(sql`select 1 from contacts where id = ${id}`)).toEqual([]);
+    const restore = await readFile(path.join(ROOT, 'deploy/scripts/restaurar.sh'), 'utf8');
+    // Expected: the restore lists/reapplies the deletions made after the backup (docs/deploy-hostinger.md 9.3.1).
+    expect.soft(/deleted|exclus[õo]es/i.test(restore), 'restaurar.sh reaplica as exclusões posteriores ao backup').toBe(true);
+    const trail = await rows<{ action: string }>(sql`select action from audit_logs where entity_id = ${id}`);
+    expect(trail.map((t) => t.action)).toEqual(expect.arrayContaining([expect.stringMatching(/deleted$/)]));
+  });
+
+  it('exclusão de conta: nomes gravados nas linhas do escritório viram "Usuário excluído" (todas as colunas *_name com FK para users)', async () => {
+    const withName = await rows<{ table_name: string; column_name: string }>(sql`
+      select table_name, column_name from information_schema.columns
+       where table_schema = 'public' and column_name ~ '(_by_name|author_name|actor_name)$'`);
+    const triggers = await rows<{ table: string }>(sql`
+      select distinct tgrelid::regclass::text as table from pg_trigger where not tgisinternal and tgname ~ 'forget'`);
+    const covered = new Set(triggers.map((t) => t.table));
+    expect(withName.length).toBeGreaterThanOrEqual(17);
+    expect(withName.filter((c) => !covered.has(c.table_name)).map((c) => `${c.table_name}.${c.column_name}`)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Backups
+// ---------------------------------------------------------------------------------------------------
+
+describe('backups (deploy/scripts)', () => {
+  it('backup.sh: pg_dump direto para gpg AES-256 (nada em claro no disco), senha aleatória de 256 bits, conferência e retenção', async () => {
+    const backup = await readFile(path.join(ROOT, 'deploy/scripts/backup.sh'), 'utf8');
+    const secrets = await readFile(path.join(ROOT, 'deploy/scripts/gerar-segredos.sh'), 'utf8');
+    expect(backup).toMatch(/set -euo pipefail/);
+    expect(backup).toMatch(/umask 077/);
+    expect(backup).toMatch(/pg_dump[^\n]*\\\n\s*\| gpg "\$\{gpg_opts\[@\]\}" --symmetric --cipher-algo AES256/);
+    expect(backup).toMatch(/--passphrase-file "\$PASS_FILE"/);
+    expect(backup).toMatch(/GNUPGHOME="\$\(mktemp -d\)"/);
+    expect(backup).toMatch(/pg_restore --list/);
+    expect(backup).toMatch(/MANTER_DIARIOS=14/);
+    expect(backup).toMatch(/MANTER_SEMANAIS=8/);
+    expect(backup).toMatch(/rclone delete --min-age 365d/);
+    expect(backup).not.toMatch(/ENCRYPTION_MASTER_KEY/);
+    expect(secrets).toMatch(/openssl rand -base64 32 \| tr -d '\\n' >"\$PASS_FILE"/);
+    expect(secrets).toMatch(/chmod 600 "\$PASS_FILE"/);
+  });
+
+  it('restaurar.sh: decifra direto no pg_restore, banco novo, confirmação antes de trocar, REASSIGN para o dono e grants mínimos', async () => {
+    const restore = await readFile(path.join(ROOT, 'deploy/scripts/restaurar.sh'), 'utf8');
+    expect(restore).toMatch(/--decrypt "\$arquivo" \\\n\s*\| dc exec -T db pg_restore -U postgres -d "\$novo" --exit-on-error/);
+    expect(restore).toMatch(/CREATE DATABASE \\"\$novo\\" OWNER efficio_owner/);
+    expect(restore).toMatch(/REVOKE ALL ON DATABASE \\"\$novo\\" FROM PUBLIC/);
+    expect(restore).toMatch(/REASSIGN OWNED BY efficio TO efficio_owner/);
+    expect(restore).toMatch(/grants_api "\$novo"/);
+    expect(restore).toMatch(/confirmar RESTAURAR/);
+  });
+});

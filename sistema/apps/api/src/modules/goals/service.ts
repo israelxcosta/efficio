@@ -107,7 +107,7 @@ export async function updateGoal(db: DbExecutor, workspaceId: string, id: string
   await db
     .update(goals)
     .set({ ...input, notes: await sealNote(workspaceId, 'goals', 'notes', input.notes) })
-    .where(eq(goals.id, id));
+    .where(and(eq(goals.workspaceId, workspaceId), eq(goals.id, id)));
   return getGoal(db, workspaceId, id);
 }
 
