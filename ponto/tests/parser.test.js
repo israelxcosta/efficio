@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseTimesheetText, parseAFD, normalizeOcr } from '../js/parser.js';
+
+test('normalizeOcr corrige confusões comuns do OCR', () => {
+  assert.equal(normalizeOcr('O8:0O l2.00 13h00 17 : 48 02.03.2026 R$ 2.200,00'), '08:00 12:00 13:00 17:48 02.03.2026 R$ 2.200,00');
+});
+
+test('espelho com período, nome e datas completas', () => {
+  const txt = `EMPRESA EXEMPLO LTDA
+Funcionário: MARIA DA SILVA   CPF: 123.456.789-09
+Período: 01/03/2026 a 31/03/2026
+Data  Dia  Ent1  Sai1  Ent2  Sai2  Total
+02/03/2026 Seg 07:58 12:01 13:00 17:50 08:53
+03/03/2026 Ter O8:02 12:00 13:05 18:30 09:23
+04/03/2026 Qua FOLGA
+05/03/2026 Qui ATESTADO MÉDICO`;
+  const r = parseTimesheetText(txt);
+  assert.equal(r.funcionario.nome, 'MARIA DA SILVA');
+  assert.equal(r.funcionario.cpf, '123.456.789-09');
+  assert.deepEqual(r.periodo, { inicio: '2026-03-01', fim: '2026-03-31' });
+  assert.equal(r.registros.length, 4);
+  assert.deepEqual(r.registros[0].marcacoes, ['07:58', '12:01', '13:00', '17:50']); // total 08:53 descartado
+  assert.deepEqual(r.registros[1].marcacoes, ['08:02', '12:00', '13:05', '18:30']);
+  assert.equal(r.registros[2].ocorrencia, 'FOLGA');
+  assert.equal(r.registros[3].ocorrencia, 'ATESTADO');
+});
+
+test('linhas só com o dia usam o período (inclusive período que vira o mês)', () => {
+  const txt = `Período de 21/02/2026 a 20/03/2026
+21 SAB 08:00 12:00
+28 sab 08:00 12:00
+02 seg 08:00 12:00 13:00 17:00`;
+  const r = parseTimesheetText(txt);
+  assert.equal(r.registros[0].date, '2026-02-21');
+  assert.equal(r.registros[2].date, '2026-03-02');
+});
+
+test('mês/ano informados quando não há período; jornada noturna atravessa meia-noite', () => {
+  const r = parseTimesheetText('10 22:00 02:00 03:00 06:00 07:00', { year: 2026, month: 5 });
+  assert.equal(r.registros[0].date, '2026-05-10');
+  assert.deepEqual(r.registros[0].marcacoes, ['22:00', '02:00', '03:00', '06:00']);
+});
+
+test('CSV separado por ponto e vírgula', () => {
+  const r = parseTimesheetText('data;entrada;saida;entrada;saida\n02/03/2026;08:00;12:00;13:00;17:48');
+  assert.deepEqual(r.registros[0].marcacoes, ['08:00', '12:00', '13:00', '17:48']);
+});
+
+test('limite de colunas de marcação', () => {
+  const r = parseTimesheetText('02/03/2026 08:00 12:00 13:00 17:48 18:00 19:00', { maxMarcacoes: 4 });
+  assert.equal(r.registros[0].marcacoes.length, 4);
+});
+
+test('AFD Portaria 1510 (PIS) e Portaria 671 (CPF)', () => {
+  const afd1510 = [
+    '0000000011' + '1'.repeat(10), // cabeçalho (ignorado)
+    '000000002' + '3' + '02032026' + '0800' + '123456789012',
+    '0000000033020320261200123456789012',
+    '000000004' + '3' + '02032026' + '0800' + '987654321000',
+  ].join('\n');
+  const a = parseAFD(afd1510);
+  assert.deepEqual(a['123456789012']['2026-03-02'], ['08:00', '12:00']);
+  const afd671 = '0000000053' + '2026-03-02T07:55:00-0300' + '012345678901' + 'ABCD';
+  const b = parseAFD(afd671);
+  assert.deepEqual(b['012345678901']['2026-03-02'], ['07:55']);
+});
