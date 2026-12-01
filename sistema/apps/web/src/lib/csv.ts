@@ -3,11 +3,12 @@
 
 /**
  * One cell: quoted, with formulas neutralised (a value starting with = + - @ tab or CR, even after
- * spaces, gets a leading apostrophe).
+ * spaces, gets a leading apostrophe; a plain negative amount such as "-212,03" is left alone).
  */
 export function csvCell(value: string | number | null | undefined): string {
   let s = value === null || value === undefined ? '' : String(value);
-  if (/^\s*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // A plain negative amount ("-212,03") is a number, not a formula: it stays as is.
+  if (/^\s*[=+\-@\t\r]/.test(s) && !/^-\d+(,\d+)?$/.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }
 

@@ -1,18 +1,19 @@
 import { useMemo, useState } from 'react';
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ChevronRight, Layers } from 'lucide-react';
-import { formatBRL, formatPercent, type CategoryType, type Granularity } from '@effinance/shared';
+import { Layers } from 'lucide-react';
+import { formatBRL, type CategoryType, type Granularity } from '@effinance/shared';
 import { Card, CardHeader } from '@/components/ui/card';
-import { CategoryIcon } from '@/components/ui/category-icon';
 import { EmptyState } from '@/components/ui/empty-state';
-import { ErrorState, MiniStat, MiniStatGroup } from '@/components/ui/misc';
-import { ProgressBar } from '@/components/ui/progress-bar';
+import { ErrorState } from '@/components/ui/misc';
+import { MetricStrip } from '@/components/ui/metric-strip';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Badge } from '@/components/ui/badge';
 import { axisProps, moneyAxisFormatter, MoneyTooltip, OTHERS_COLOR, SERIES_PALETTE } from '@/components/charts/chart-utils';
 import { chartMotion } from '@/components/charts/chart-motion';
 import { useCategoryReport } from '../api';
+import { CategoryMatrixCard } from '../category-matrix/category-matrix-card';
+import { buildCategoryMatrix, matrixKpis } from '../category-matrix/matrix-logic';
+import { todayISO } from '@effinance/shared';
 
 export const GRANULARITY_OPTIONS: { value: Granularity; label: string }[] = [
   { value: 'day', label: 'Dia' },
@@ -23,13 +24,24 @@ export const GRANULARITY_OPTIONS: { value: Granularity; label: string }[] = [
 
 const MAX_SERIES = 8;
 
-/** Evolution and projection by category (stacked bars + total line, projected periods shaded). */
+/**
+ * Indicators of the period, the table "Evolução por categoria" (income and expense by category, period
+ * by period) and the chart of one type (stacked bars + total line, projected periods shaded).
+ */
 export function CategoriesTab({ from, to }: { from: string; to: string }) {
+  const incomeMonthly = useCategoryReport({ from, to, type: 'income', granularity: 'month', status: 'all' });
+  const expenseMonthly = useCategoryReport({ from, to, type: 'expense', granularity: 'month', status: 'all' });
+  const kpis = useMemo(
+    () =>
+      incomeMonthly.data && expenseMonthly.data
+        ? matrixKpis(buildCategoryMatrix(incomeMonthly.data, expenseMonthly.data, 'month', todayISO()))
+        : null,
+    [incomeMonthly.data, expenseMonthly.data],
+  );
   const [type, setType] = useState<CategoryType>('expense');
   const [granularity, setGranularity] = useState<Granularity>('month');
   const [status, setStatus] = useState<'all' | 'paid'>('all');
-  const [drill, setDrill] = useState<{ id: string; name: string } | null>(null);
-  const report = useCategoryReport({ from, to, type, granularity, status, categoryId: drill?.id });
+  const report = useCategoryReport({ from, to, type, granularity, status });
   const r = report.data;
 
   const { chartData, series } = useMemo(() => {
@@ -50,19 +62,63 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
 
   const projected = r?.periods.filter((p) => p.projected) ?? [];
   const names = Object.fromEntries([...series.map((s) => [s.key, s.name]), ['total', 'Total']]);
-  const periodsWithData = r ? r.totals.filter((t) => t > 0).length : 0;
+
+  const money = (v: number, tone?: 'income' | 'expense' | 'result') => (
+    <span className={tone === 'income' || (tone === 'result' && v > 0) ? 'text-success' : tone === 'expense' || (tone === 'result' && v < 0) ? 'text-danger' : undefined}>
+      {tone === 'result' && v > 0 ? '+' : ''}
+      {formatBRL(v)}
+    </span>
+  );
+  const monthly = incomeMonthly.isError ? incomeMonthly : expenseMonthly;
 
   return (
     <div className="flex flex-col gap-4">
+      <MetricStrip
+        cells={[
+          {
+            key: 'income',
+            label: 'Receitas no período',
+            value: kpis ? money(kpis.income, 'income') : '—',
+            footer: kpis ? `média ${formatBRL(kpis.incomeAverage)} por mês` : undefined,
+          },
+          {
+            key: 'expense',
+            label: 'Despesas no período',
+            value: kpis ? money(kpis.expense, 'expense') : '—',
+            footer: kpis ? `média ${formatBRL(kpis.expenseAverage)} por mês` : undefined,
+          },
+          {
+            key: 'result',
+            label: 'Resultado',
+            value: kpis ? money(kpis.result, 'result') : '—',
+            footer: kpis && kpis.activeMonths > 0 ? `${kpis.positiveMonths} de ${kpis.activeMonths} ${kpis.activeMonths === 1 ? 'mês positivo' : 'meses positivos'}` : undefined,
+          },
+          {
+            key: 'margin',
+            label: 'Margem',
+            value: kpis?.margin !== null && kpis?.margin !== undefined ? `${(kpis.margin * 100).toFixed(1).replace('.', ',')}%` : '—',
+          },
+        ]}
+      />
+
+      {monthly.isError ? (
+        <ErrorState error={monthly.error} onRetry={() => monthly.refetch()} />
+      ) : (
+        <CategoryMatrixCard
+          income={incomeMonthly.data}
+          expense={expenseMonthly.data}
+          pending={incomeMonthly.isPending || expenseMonthly.isPending}
+          from={from}
+          to={to}
+        />
+      )}
+
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl
             ariaLabel="Tipo"
             value={type}
-            onChange={(t) => {
-              setType(t);
-              setDrill(null);
-            }}
+            onChange={setType}
             options={[
               { value: 'expense', label: 'Despesas' },
               { value: 'income', label: 'Receitas' },
@@ -81,30 +137,14 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
         />
       </Card>
 
-      {drill ? (
-        <nav aria-label="Navegação" className="flex items-center gap-1.5 text-body-sm">
-          <button type="button" className="font-semibold text-brand-text hover:underline" onClick={() => setDrill(null)}>
-            Todas as categorias
-          </button>
-          <ChevronRight className="size-4 text-subtle" />
-          <span className="font-semibold">{drill.name}</span>
-          <Badge tone="brand" className="ml-1">Subcategorias</Badge>
-        </nav>
-      ) : null}
 
-      <MiniStatGroup className="lg:grid-cols-4">
-        <MiniStat label={`Total ${type === 'expense' ? 'de despesas' : 'de receitas'}`} value={r ? formatBRL(r.total) : '—'} amount={r?.total} />
-        <MiniStat label="Média por período" value={r && periodsWithData ? formatBRL(Math.round(r.total / periodsWithData)) : '—'} />
-        <MiniStat label="Maior categoria" value={r && r.series[0] ? [...r.series].sort((a, b) => b.total - a.total)[0]!.name : '—'} />
-        <MiniStat label="Períodos projetados" value={String(projected.length)} info="Gerados por fixas, recorrentes e parcelas" />
-      </MiniStatGroup>
 
       {report.isError ? (
         <ErrorState error={report.error} onRetry={() => report.refetch()} />
       ) : (
         <Card className="p-5">
           <CardHeader
-            title={drill ? `Evolução — ${drill.name}` : 'Evolução por categoria'}
+            title={type === 'expense' ? 'Despesas por categoria' : 'Receitas por categoria'}
             info="Barras empilhadas por período · linha = total · área sombreada = projeção."
             icon={<Layers />}
           />
@@ -161,53 +201,6 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
         </Card>
       )}
 
-      {r && r.series.length ? (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-body-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-mini font-medium text-muted">
-                  <th className="px-4 py-2.5">{drill ? 'Subcategoria' : 'Categoria'}</th>
-                  <th className="px-4 py-2.5 text-right">Total</th>
-                  <th className="px-4 py-2.5 text-right">Média</th>
-                  <th className="w-48 px-4 py-2.5">Participação</th>
-                  <th className="w-10 px-4 py-2.5" />
-                </tr>
-              </thead>
-              <tbody>
-                {[...r.series]
-                  .sort((a, b) => b.total - a.total)
-                  .map((s) => {
-                    const canDrill = !drill && s.categoryId;
-                    return (
-                      <tr
-                        key={s.categoryId ?? s.name}
-                        className={canDrill ? 'cursor-pointer border-b border-border last:border-0 hover:bg-surface-muted' : 'border-b border-border last:border-0'}
-                        onClick={() => canDrill && setDrill({ id: s.categoryId!, name: s.name })}
-                      >
-                        <td className="px-4 py-3">
-                          <span className="flex items-center gap-3">
-                            <CategoryIcon icon={s.icon} color={s.color} size="sm" />
-                            <span className="font-semibold">{s.name}</span>
-                          </span>
-                        </td>
-                        <td className="tabular px-4 py-3 text-right font-semibold">{formatBRL(s.total)}</td>
-                        <td className="tabular px-4 py-3 text-right text-muted">{formatBRL(s.average)}</td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2">
-                            <ProgressBar value={s.share} color="var(--app-data)" size="sm" />
-                            <span className="w-10 text-right text-mini text-muted">{formatPercent(s.share, 0)}</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-subtle">{canDrill ? <ChevronRight className="size-4" /> : null}</td>
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      ) : null}
     </div>
   );
 }
