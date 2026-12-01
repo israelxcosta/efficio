@@ -50,9 +50,9 @@ Na pasta onde está o ZIP, confira primeiro se o código SHA-256 é igual ao que
 
 ```
 PS> cd $HOME\Downloads
-PS> Get-FileHash .\efficio-producao-2026-11-30.zip
+PS> Get-FileHash .\efficio-producao-2026-12-01.zip
 PS> ssh root@IP-DO-VPS "mkdir -p /opt/efficio"
-PS> scp .\efficio-producao-2026-11-30.zip root@IP-DO-VPS:/opt/efficio/
+PS> scp .\efficio-producao-2026-12-01.zip root@IP-DO-VPS:/opt/efficio/
 PS> ssh root@IP-DO-VPS
 ```
 
@@ -61,7 +61,7 @@ PS> ssh root@IP-DO-VPS
 ```bash
 apt-get update && apt-get install -y unzip
 adduser --disabled-password --gecos "Efficio" efficio
-cd /opt/efficio && unzip -q efficio-producao-2026-11-30.zip
+cd /opt/efficio && unzip -q efficio-producao-2026-12-01.zip
 chown -R efficio:efficio /opt/efficio
 bash /opt/efficio/app/sistema/deploy/scripts/install.sh
 ```
