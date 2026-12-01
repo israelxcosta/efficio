@@ -22,13 +22,16 @@ export function defaultRules() {
       sabado: [{ ate: null, pct: 50 }],
       domingo: [{ ate: null, pct: 100 }],
       feriado: [{ ate: null, pct: 100 }],
-      folga: [{ ate: null, pct: 100 }],
+      folga: [{ ate: null, pct: 50 }], // folga que não é DSR: HE comum (o dobro da Súm. 146 vale para DSR e feriado)
     },
-    noturno: { inicio: '22:00', fim: '05:00', pct: 20, horaReduzida: true, prorrogacao: true },
-    intrajornada: { minimoAcima6h: 60, minimoAte6h: 15, pct: 50, modo: 'suprimido', maximo: 120, preAssinalado: false, tolerancia: 5 },
-    interjornada: { minimo: 660, pct: 50, sumula110: true },
+    noturno: { inicio: '22:00', fim: '05:00', pct: 20, horaReduzida: true, prorrogacao: true, prorrogacaoMista: false },
+    // modo 'auto': hora integral (Súm. 437 I) só para fatos até 10/11/2017; depois, só o suprimido (art. 71 §4º) — Tema 23 TST
+    intrajornada: { minimoAcima6h: 60, minimoAte6h: 15, pct: 50, modo: 'auto', maximo: 120, preAssinalado: false, tolerancia: 5, eventualMaxDias: 4, pausaMinima: 0, usarHoraFicta: false },
+    interjornada: { minimo: 660, pct: 50, sumula110: true, reflexoDSR: true },
     bancoHoras: { ativo: false, prazoMeses: 6 },
     dsrReflexo: true,
+    perdaDSR: true, // Lei 605/49 art. 6º
+    dobraSetimoDia: true, // OJ 410 SDI-1
     limiteHEDiario: 120, // art. 59 caput
     limiteJornadaDiaria: 600,
   };
@@ -91,6 +94,19 @@ export function weigh(pairs, rules) {
       const ws = ini + 1440 * k;
       if (first <= ws && last >= ws + len) prorrogFrom = Math.min(prorrogFrom, ws + len);
     }
+    if (prorrogFrom === Infinity && n.prorrogacaoMista) {
+      // jornada majoritariamente noturna que alcança o fim do horário noturno (corrente jurisprudencial; IRR Tema 92 TST)
+      let total = 0;
+      let noturnos = 0;
+      for (const [s, e] of pairs) for (let m = s; m < e; m++) {
+        total++;
+        if (inWindow(m)) noturnos++;
+      }
+      for (const k of [-1, 0, 1]) {
+        const we = ini + 1440 * k + len;
+        if (first < we && last > we && noturnos / total >= 0.5) prorrogFrom = Math.min(prorrogFrom, we);
+      }
+    }
   }
   const minutes = [];
   let real = 0;
@@ -143,7 +159,7 @@ export function allocateBands(minutes, bands, used = 0) {
 }
 
 /** Apura um dia. */
-export function computeDay({ punches = [], expected, rules, bandUsed = 0 }) {
+export function computeDay({ date = null, punches = [], expected, rules, bandUsed = 0 }) {
   const R = mergeRules(rules);
   const exp = expected || { periodos: [], tipo: 'folga', dayType: 'folga' };
   const dayType = exp.dayType || 'util';
@@ -155,7 +171,18 @@ export function computeDay({ punches = [], expected, rules, bandUsed = 0 }) {
 
   const abs = toAbs(punches);
   if (abs.length % 2 === 1) alertas.push({ codigo: 'MARCACAO_IMPAR', msg: 'Número ímpar de marcações — última marcação desconsiderada' });
-  const pairs = toPairs(abs);
+  let pairs = toPairs(abs);
+  const pausaMin = Number(R.intrajornada.pausaMinima) || 0;
+  if (pausaMin > 0 && pairs.length > 1) {
+    // pausas curtas não previstas em lei são tempo à disposição (Súm. 118 TST): contam como trabalho
+    const merged = [pairs[0].slice()];
+    for (let i = 1; i < pairs.length; i++) {
+      const last = merged[merged.length - 1];
+      if (pairs[i][0] - last[1] <= pausaMin) last[1] = pairs[i][1];
+      else merged.push(pairs[i].slice());
+    }
+    pairs = merged;
+  }
   const w = weigh(pairs, R);
 
   const net = w.weighted - previstoF;
@@ -196,14 +223,18 @@ export function computeDay({ punches = [], expected, rules, bandUsed = 0 }) {
 
   // intervalo intrajornada (art. 71)
   const I = R.intrajornada;
-  const exigido = w.real > 360 ? Number(I.minimoAcima6h) : w.real > 240 ? Number(I.minimoAte6h) : 0;
+  const base = I.usarHoraFicta ? w.weighted : w.real;
+  const exigido = base > 360 ? Number(I.minimoAcima6h) : base > 240 ? Number(I.minimoAte6h) : 0;
   const gaps = [];
   for (let i = 1; i < pairs.length; i++) gaps.push(pairs[i][0] - pairs[i - 1][1]);
   let fruido = gaps.reduce((a, b) => a + b, 0);
   if (I.preAssinalado && pairs.length === 1 && exigido) fruido = exigido;
   const falta = exigido ? Math.max(0, exigido - fruido) : 0;
-  const suprimido = falta > (Number(I.tolerancia) || 0) ? falta : 0; // redução ínfima tolerada (SBDI-1 TST)
-  const pago = suprimido > 0 && I.modo === 'integral' ? exigido : suprimido;
+  // redução eventual de até 5 min no total não gera pagamento (TST Pleno, IRR Tema 14); habitualidade é verificada no mês
+  const tolerada = falta > 0 && falta <= Math.min(5, Number(I.tolerancia) || 0);
+  const suprimido = tolerada ? 0 : falta;
+  const integral = I.modo === 'integral' || (I.modo === 'auto' && date && date < '2017-11-11');
+  const pago = suprimido > 0 && integral ? exigido : suprimido;
   if (suprimido > 0) alertas.push({ codigo: 'INTRA_SUPRIMIDO', msg: `Intervalo intrajornada suprimido em ${suprimido} min (art. 71 CLT)` });
   if (gaps.some((g) => g > Number(I.maximo))) alertas.push({ codigo: 'INTERVALO_EXCESSIVO', msg: `Intervalo superior a ${I.maximo / 60}h (art. 71 caput)` });
 
@@ -224,7 +255,7 @@ export function computeDay({ punches = [], expected, rules, bandUsed = 0 }) {
     noturnoReal: w.nightReal,
     extrasNoturnas,
     faixas,
-    intra: { exigido, fruido, suprimido, pago },
+    intra: { exigido, fruido, falta, suprimido, pago, tolerada, integral: !!integral },
     alertas,
     first: pairs.length ? pairs[0][0] : null,
     last: pairs.length ? pairs[pairs.length - 1][1] : null,
@@ -271,7 +302,7 @@ export function expectedFor(date, employee, db, rules) {
     dayType = !esc && wd === 6 ? 'sabado' : 'util';
   } else {
     tipo = d?.dsr || (!esc && wd === 0) ? 'dsr' : 'folga';
-    dayType = esc ? 'folga' : wd === 6 ? 'sabado' : wd === 0 ? 'domingo' : 'folga';
+    dayType = esc ? (d?.dsr ? 'domingo' : 'folga') : wd === 6 ? 'sabado' : wd === 0 ? 'domingo' : 'folga';
   }
   const hol = findHoliday(date, db.feriados);
   let periodosPrevistos = periodos;
@@ -325,6 +356,18 @@ export function computeMonth({ employee, year, month, db, ate }) {
     lastWorkedIdx = -1;
   }
 
+  // histórico antes do mês: dias seguidos trabalhados e domingos seguidos trabalhados (OJ 410; Lei 10.101 art. 6º)
+  const historico = { diasSeguidos: 0, domingosSeguidos: 0 };
+  for (let k = 1; k <= 7 && punchesOf(addDays(dates[0], -k)).length; k++) historico.diasSeguidos = k;
+  for (let d = addDays(dates[0], -((weekday(dates[0]) + 6) % 7) - 1); historico.domingosSeguidos < 3 && punchesOf(d).length; d = addDays(d, -7)) {
+    historico.domingosSeguidos++;
+  }
+  if (weekday(dates[0]) === 0) {
+    historico.domingosSeguidos = 0;
+    for (let d = addDays(dates[0], -7); historico.domingosSeguidos < 3 && punchesOf(d).length; d = addDays(d, -7)) historico.domingosSeguidos++;
+  }
+  let streak = historico.diasSeguidos;
+
   dates.forEach((date, idx) => {
     const punches = punchesOf(date);
     const exp = expectedFor(date, employee, db, R);
@@ -336,7 +379,10 @@ export function computeMonth({ employee, year, month, db, ate }) {
     const wd = weekday(date);
     if (R.baseFaixas === 'semanal' && wd === 1) Object.keys(used).forEach((k) => (used[k] = 0));
     const dt = exp.dayType;
-    const r = computeDay({ punches, expected: exp, rules: R, bandUsed: R.baseFaixas === 'diaria' ? 0 : used[dt] || 0 });
+    const r = computeDay({ date, punches, expected: exp, rules: R, bandUsed: R.baseFaixas === 'diaria' ? 0 : used[dt] || 0 });
+    streak = r.trabalhadoReal > 0 ? streak + 1 : 0;
+    r.setimoDia = streak >= 7;
+    if (r.setimoDia) r.alertas.push({ codigo: 'DSR_SETIMO_DIA', msg: `${streak}º dia consecutivo de trabalho sem descanso semanal (art. 67 CLT; OJ 410 — pagamento em dobro)` });
     if (R.baseFaixas !== 'diaria') used[dt] = (used[dt] || 0) + r.extras;
 
     const inter = { descanso: null, exigido: Number(R.interjornada.minimo), suprimido: 0 };
@@ -360,6 +406,16 @@ export function computeMonth({ employee, year, month, db, ate }) {
   });
 
   const active = days.filter((d) => !d.futuro);
+  const toleradas = active.filter((d) => d.intra?.tolerada);
+  const intraHabitual = toleradas.length > Number(R.intrajornada.eventualMaxDias ?? 4);
+  if (intraHabitual) {
+    for (const d of toleradas) {
+      d.intra.suprimido = d.intra.falta;
+      d.intra.pago = d.intra.integral ? d.intra.exigido : d.intra.falta;
+      d.intra.tolerada = false;
+      d.alertas.push({ codigo: 'INTRA_SUPRIMIDO', msg: `Intervalo reduzido em ${d.intra.falta} min — reduções habituais não são toleradas (IRR Tema 14 TST)` });
+    }
+  }
   const sum = (k) => active.reduce((s, d) => s + (d[k] || 0), 0);
   const faixaMap = new Map();
   active.forEach((d) => d.faixas.forEach((f) => {
@@ -402,13 +458,31 @@ export function computeMonth({ employee, year, month, db, ate }) {
   const inter = round2((totais.interSuprimido / 60) * hora * (1 + Number(R.interjornada.pct) / 100));
   const diasDSR = dates.filter((d) => weekday(d) === 0 || findHoliday(d, db.feriados)).length;
   const diasUteis = dates.length - diasDSR;
-  const dsr = R.dsrReflexo && diasUteis ? round2(((heTotal + noturno + oj97) / diasUteis) * diasDSR) : 0;
+  // dobra do 7º dia consecutivo (OJ 410): horas normais desse dia recebem mais 100% (DSR/feriado já são extras a 100%)
+  const oj410 = banco || !R.dobraSetimoDia ? 0 : round2(active.reduce((s, d) => (d.setimoDia && !['dsr', 'feriado'].includes(d.exp.tipo) ? s + (Math.max(0, d.trabalhado - d.extras) / 60) * hora : s), 0));
+  const baseDSR = heTotal + noturno + oj97 + (R.interjornada.reflexoDSR ? inter : 0);
+  const dsr = R.dsrReflexo && diasUteis ? round2((baseDSR / diasUteis) * diasDSR) : 0;
   const descontoDebito = banco ? 0 : round2((totais.debito / 60) * hora);
+  // perda do repouso (e do feriado) da semana com falta injustificada — Lei 605/49 art. 6º
+  let dsrPerdidos = 0;
+  if (R.perdaDSR && !banco) {
+    const semanas = new Map();
+    for (const d of days) {
+      const seg = addDays(d.date, -((weekday(d.date) + 6) % 7));
+      if (!semanas.has(seg)) semanas.set(seg, []);
+      semanas.get(seg).push(d);
+    }
+    for (const sem of semanas.values()) {
+      const falta = sem.some((d) => !d.futuro && ((d.exp.tipo === 'trabalho' && d.previsto > 0 && !d.punches.length && !d.exp.abonoMin) || (d.exp.ausencia && d.exp.ausencia.abona === false)));
+      if (falta) dsrPerdidos += sem.filter((d) => ['dsr', 'feriado'].includes(d.exp.tipo) && d.date <= limit).length;
+    }
+  }
+  const descontoDSR = round2(dsrPerdidos * (base / 30));
   const valores = {
-    divisor, base, horaNormal: hora, he, heTotal, noturno, oj97, intra, inter, dsr, diasDSR, diasUteis,
-    total: round2(heTotal + noturno + oj97 + intra + inter + dsr),
-    descontoDebito,
+    divisor, base, horaNormal: hora, he, heTotal, noturno, oj97, oj410, intra, inter, dsr, diasDSR, diasUteis,
+    total: round2(heTotal + noturno + oj97 + oj410 + intra + inter + dsr),
+    descontoDebito, dsrPerdidos, descontoDSR,
   };
   const bancoInfo = banco ? { credito: totais.extras, debito: totais.debito, saldo: totais.extras - totais.debito } : null;
-  return { employee, year, month, rules: R, days, totais, valores, banco: bancoInfo, periodo };
+  return { employee, year, month, rules: R, days, totais, valores, banco: bancoInfo, periodo, historico, intraHabitual };
 }

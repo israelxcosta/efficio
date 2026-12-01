@@ -389,7 +389,7 @@ export function regras(el, { render }) {
       ${Object.keys(DAY_TYPES).map((t) => `<tr><td style="width:150px">HE — ${DAY_TYPES[t]}</td><td>${fx(t)}</td></tr>`).join('')}
       <tr><td>Acumulação das faixas</td><td>${{ diaria: 'Diária', semanal: 'Semanal', mensal: 'Mensal' }[r.baseFaixas]}</td></tr>
       <tr><td>Adicional noturno</td><td>${r.noturno.pct}% · ${r.noturno.inicio}–${r.noturno.fim}${r.noturno.horaReduzida ? ' · hora reduzida' : ''}${r.noturno.prorrogacao ? ' · prorrogação' : ''}</td></tr>
-      <tr><td>Intrajornada</td><td>${r.intrajornada.minimoAcima6h} min (&gt;6h) / ${r.intrajornada.minimoAte6h} min (&gt;4h) · ${r.intrajornada.modo === 'integral' ? 'hora integral' : 'só o suprimido'} +${r.intrajornada.pct}%</td></tr>
+      <tr><td>Intrajornada</td><td>${r.intrajornada.minimoAcima6h} min (&gt;6h) / ${r.intrajornada.minimoAte6h} min (&gt;4h) · ${{ auto: 'por data do fato (Tema 23)', integral: 'hora integral', suprimido: 'só o suprimido' }[r.intrajornada.modo] || r.intrajornada.modo} +${r.intrajornada.pct}%</td></tr>
       <tr><td>Interjornada</td><td>${r.interjornada.minimo / 60}h · +${r.interjornada.pct}%</td></tr>
       <tr><td>Tolerância</td><td>${r.toleranciaMarcacao} min/marcação · ${r.toleranciaDiaria} min/dia</td></tr>
       <tr><td>Banco de horas</td><td>${r.bancoHoras.ativo ? `Ativo (${r.bancoHoras.prazoMeses} meses)` : 'Não'}</td></tr>
@@ -434,25 +434,34 @@ function editRegra(r0, done) {
     <div class="grid g2">
     <fieldset><legend>Adicional noturno <span class="law">CLT 73 · Súm. 60 TST</span></legend><div class="grid g3">
       <div class="field"><label>Início</label><input name="n_inicio" value="${r.noturno.inicio}"></div><div class="field"><label>Fim</label><input name="n_fim" value="${r.noturno.fim}"></div><div class="field"><label>Adicional %</label><input type="number" name="n_pct" value="${r.noturno.pct}"></div></div>
-      ${chk('n_red', r.noturno.horaReduzida, 'Hora noturna reduzida (52min30s)')} ${chk('n_pro', r.noturno.prorrogacao, 'Prorrogação após o fim do horário noturno (Súm. 60 II / OJ 388)')}
+      ${chk('n_red', r.noturno.horaReduzida, 'Hora noturna reduzida (52min30s)')} ${chk('n_pro', r.noturno.prorrogacao, 'Prorrogação quando a jornada cobre todo o horário noturno (Súm. 60 II / OJ 388)')}
+      ${chk('n_mista', r.noturno.prorrogacaoMista, 'Prorrogação também em jornada majoritariamente noturna (ex.: 23h–7h) — tese controvertida, IRR Tema 92 TST')}
       <p class="hint">Urbano: 22h–5h, 20%. Rural: lavoura 21h–5h e pecuária 20h–4h, 25%, sem hora reduzida (Lei 5.889/73 art. 7º).</p></fieldset>
     <fieldset><legend>Intervalo intrajornada <span class="law">CLT 71 · Súm. 437</span></legend><div class="grid g3">
       <div class="field"><label>Mínimo &gt; 6h (min)</label><input type="number" name="i_6" value="${r.intrajornada.minimoAcima6h}"></div>
       <div class="field"><label>Mínimo &gt; 4h (min)</label><input type="number" name="i_4" value="${r.intrajornada.minimoAte6h}"></div>
       <div class="field"><label>Adicional %</label><input type="number" name="i_pct" value="${r.intrajornada.pct}"></div>
-      <div class="field" style="grid-column:span 2"><label>Pagamento da supressão</label><select name="i_modo"><option value="suprimido" ${r.intrajornada.modo === 'suprimido' ? 'selected' : ''}>Só o tempo suprimido (art. 71 §4º — Lei 13.467/17)</option><option value="integral" ${r.intrajornada.modo === 'integral' ? 'selected' : ''}>Hora integral (Súm. 437 I — contratos até 10/11/2017)</option></select></div>
+      <div class="field" style="grid-column:span 2"><label>Pagamento da supressão</label><select name="i_modo"><option value="auto" ${r.intrajornada.modo === 'auto' ? 'selected' : ''}>Pela data do fato: hora integral até 10/11/2017 (Súm. 437 I) e só o suprimido depois (art. 71 §4º) — Tema 23 TST</option><option value="suprimido" ${r.intrajornada.modo === 'suprimido' ? 'selected' : ''}>Sempre só o tempo suprimido</option><option value="integral" ${r.intrajornada.modo === 'integral' ? 'selected' : ''}>Sempre a hora integral (norma coletiva mais benéfica)</option></select></div>
       <div class="field"><label>Máximo (min)</label><input type="number" name="i_max" value="${r.intrajornada.maximo}"></div>
-      <div class="field" style="grid-column:span 3"><label>Desconsiderar reduções de até (min)</label><input type="number" name="i_tol" value="${r.intrajornada.tolerancia}" style="width:120px"><div class="hint">Redução ínfima do intervalo (até 5 min) tolerada pela SBDI-1 do TST, por analogia ao art. 58 §1º. Use 0 para pagar qualquer redução.</div></div></div>
+      <div class="field"><label>Tolerar reduções eventuais de até (min)</label><input type="number" name="i_tol" min="0" max="5" value="${r.intrajornada.tolerancia}"></div>
+      <div class="field"><label>Máx. de dias tolerados no mês</label><input type="number" name="i_ev" min="0" value="${r.intrajornada.eventualMaxDias}"></div>
+      <div class="field"><label>Pausas de até (min) contam como trabalho</label><input type="number" name="i_pausa" min="0" value="${r.intrajornada.pausaMinima}"></div>
+      <div class="hint" style="grid-column:span 3">TST Pleno, IRR Tema 14 (2019): redução <b>eventual</b> e ínfima, de até 5 min no total, não gera pagamento; acima disso, ou se habitual, paga-se todo o período. Acima do número de dias informado, a redução é tratada como habitual. Pausas curtas não previstas em lei são tempo à disposição (Súm. 118 TST) — 0 desativa.</div></div>
+      ${chk('i_ficta', r.intrajornada.usarHoraFicta, 'Considerar a hora noturna reduzida para saber se a jornada passa de 6h (corrente jurisprudencial)')}
       ${chk('i_pre', r.intrajornada.preAssinalado, 'Intervalo pré-assinalado quando houver só entrada e saída (CLT art. 74 §2º)')}
       <p class="hint">CCT pode reduzir para até 30 min em jornadas acima de 6h (art. 611-A III).</p></fieldset>
     <fieldset><legend>Interjornada e DSR <span class="law">CLT 66/67 · OJ 355 · Súm. 110/172</span></legend><div class="grid g2">
       <div class="field"><label>Descanso mínimo entre jornadas (h)</label><input type="number" step="0.5" name="e_min" value="${r.interjornada.minimo / 60}"></div>
       <div class="field"><label>Adicional sobre o suprimido %</label><input type="number" name="e_pct" value="${r.interjornada.pct}"></div></div>
       ${chk('e_110', r.interjornada.sumula110, 'Exigir 35h quando houver DSR entre as jornadas (Súm. 110 TST)')}
-      ${chk('dsr', r.dsrReflexo, 'Calcular reflexo das HE e do adicional noturno no DSR (Súm. 172 TST)')}</fieldset>
+      ${chk('dsr', r.dsrReflexo, 'Calcular reflexo das HE e do adicional noturno no DSR (Súm. 172 TST)')}
+      ${chk('e_dsr', r.interjornada.reflexoDSR, 'Incluir a interjornada no reflexo do DSR (natureza salarial — OJ 355)')}
+      ${chk('perda', r.perdaDSR, 'Descontar o DSR e o feriado da semana com falta injustificada (Lei 605/49 art. 6º)')}
+      ${chk('oj410', r.dobraSetimoDia, 'Pagar em dobro o 7º dia consecutivo trabalhado (OJ 410 SDI-1)')}</fieldset>
     <fieldset><legend>Tolerância, limites e banco de horas <span class="law">CLT 58 §1º · 59</span></legend><div class="grid g2">
       <div class="field"><label>Tolerância por marcação (min)</label><input type="number" name="t_m" value="${r.toleranciaMarcacao}"></div>
       <div class="field"><label>Tolerância diária (min)</label><input type="number" name="t_d" value="${r.toleranciaDiaria}"></div>
+      <div class="hint" style="grid-column:span 2">Legal: 5 min por marcação e 10 min por dia (art. 58 §1º). Ampliar por norma coletiva é controvertido (Súm. 449 TST × art. 611-A / Tema 1.046 STF).</div>
       <div class="field"><label>Alerta de HE diária acima de (h)</label><input type="number" step="0.5" name="l_he" value="${r.limiteHEDiario / 60}"></div>
       <div class="field"><label>Alerta de jornada acima de (h)</label><input type="number" step="0.5" name="l_j" value="${r.limiteJornadaDiaria / 60}"></div></div>
       ${chk('b_on', r.bancoHoras.ativo, 'Banco de horas: créditos e débitos vão para saldo em vez de pagamento')}
@@ -497,9 +506,11 @@ function editRegra(r0, done) {
         limiteHEDiario: Number(d.l_he) * 60,
         limiteJornadaDiaria: Number(d.l_j) * 60,
         dsrReflexo: !!form.dsr.checked,
-        noturno: { inicio: d.n_inicio, fim: d.n_fim, pct: Number(d.n_pct), horaReduzida: !!form.n_red.checked, prorrogacao: !!form.n_pro.checked },
-        intrajornada: { minimoAcima6h: Number(d.i_6), minimoAte6h: Number(d.i_4), pct: Number(d.i_pct), modo: d.i_modo, maximo: Number(d.i_max), preAssinalado: !!form.i_pre.checked, tolerancia: Number(d.i_tol) || 0 },
-        interjornada: { minimo: Number(d.e_min) * 60, pct: Number(d.e_pct), sumula110: !!form.e_110.checked },
+        noturno: { inicio: d.n_inicio, fim: d.n_fim, pct: Number(d.n_pct), horaReduzida: !!form.n_red.checked, prorrogacao: !!form.n_pro.checked, prorrogacaoMista: !!form.n_mista.checked },
+        intrajornada: { minimoAcima6h: Number(d.i_6), minimoAte6h: Number(d.i_4), pct: Number(d.i_pct), modo: d.i_modo, maximo: Number(d.i_max), preAssinalado: !!form.i_pre.checked, tolerancia: Math.min(5, Number(d.i_tol) || 0), eventualMaxDias: Number(d.i_ev) || 0, pausaMinima: Number(d.i_pausa) || 0, usarHoraFicta: !!form.i_ficta.checked },
+        interjornada: { minimo: Number(d.e_min) * 60, pct: Number(d.e_pct), sumula110: !!form.e_110.checked, reflexoDSR: !!form.e_dsr.checked },
+        perdaDSR: !!form.perda.checked,
+        dobraSetimoDia: !!form.oj410.checked,
         bancoHoras: { ativo: !!form.b_on.checked, prazoMeses: Number(d.b_m) || 6 },
       });
       if (r0) {
@@ -530,7 +541,7 @@ const parseDurInput = (v) => {
 // ---------------------------------------------------------------- Ausências / atestados
 export const TIPOS_AUSENCIA = [
   ['Atestado médico', true, 'Lei 605/49 art. 6º §2º'],
-  ['Declaração de comparecimento', true, 'Abono parcial (horas) — consulta, exame'],
+  ['Declaração de comparecimento', false, 'Horas — abono depende de CCT ou liberalidade da empresa'],
   ['Atestado de acompanhamento (filho até 6 anos)', true, 'CLT art. 473 XI — 1 dia/ano'],
   ['Consultas pré-natal (cônjuge)', true, 'CLT art. 473 X — até 6 consultas'],
   ['Exames preventivos de câncer', true, 'CLT art. 473 XII — até 3 dias/12 meses'],
@@ -541,7 +552,14 @@ export const TIPOS_AUSENCIA = [
   ['Doação de sangue', true, 'CLT art. 473 IV — 1 dia a cada 12 meses'],
   ['Alistamento eleitoral', true, 'CLT art. 473 V — até 2 dias'],
   ['Comparecimento em juízo / testemunha', true, 'CLT art. 473 VIII e art. 822'],
-  ['Vestibular / ENEM', true, 'CLT art. 473 VII'],
+  ['Vestibular', true, 'CLT art. 473 VII (ENEM: interpretação extensiva)'],
+  ['Serviço militar', true, 'CLT art. 473 VI'],
+  ['Mesário / convocação eleitoral', true, 'Lei 9.504/97 art. 98 — 2 dias por dia de convocação'],
+  ['Jurado (Tribunal do Júri)', true, 'CPP art. 441'],
+  ['Consultas e exames da gestante', true, 'CLT art. 392 §4º II — mínimo de 6 consultas'],
+  ['Aborto não criminoso', true, 'CLT art. 395 — 2 semanas'],
+  ['Licença-maternidade por adoção', true, 'CLT art. 392-A'],
+  ['Afastamento por doença (primeiros 15 dias)', true, 'Lei 8.213/91 art. 60 §3º — pagos pela empresa'],
   ['Férias', true, 'CLT art. 129'],
   ['Folga compensatória / banco de horas', true, 'Compensação'],
   ['Afastamento INSS', true, 'Lei 8.213/91 art. 60 — a partir do 16º dia'],
@@ -596,7 +614,7 @@ export function editAusencia(a, done, empId, data) {
     <div class="field"><label>Horas abonadas por dia</label><input name="horas" value="${v.minutos ? fmtDur(v.minutos) : ''}" placeholder="ex.: 2:30"></div></div>
     <label class="check" style="margin-bottom:.8rem"><input type="checkbox" name="abona" ${v.abona !== false ? 'checked' : ''}> Abona (não gera falta nem desconto)</label>
     <div class="grid g2"><div class="field"><label>CID (opcional)</label><input name="cid" value="${esc(v.cid)}"></div><div class="field"><label>Observação</label><input name="obs" value="${esc(v.obs)}"></div></div>
-    <p class="hint">Atestado médico: a CID só pode constar com autorização do paciente (Resolução CFM 1.658/2002). Atenção à LGPD — dado pessoal sensível.</p>`,
+    <p class="hint">Atestado médico: a CID só pode constar com autorização do paciente (normas do CFM). Atenção à LGPD — dado pessoal sensível.</p>`,
     onOpen(form) {
       form.tipo.addEventListener('change', () => {
         form.abona.checked = form.tipo.selectedOptions[0].dataset.abona === 'true';

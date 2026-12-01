@@ -35,7 +35,7 @@ test('Páscoa e feriados nacionais', () => {
   assert.equal(easter(2025), '2025-04-20');
   const h = nationalHolidays(2026);
   const by = Object.fromEntries(h.map((x) => [x.data, x]));
-  assert.equal(by['2026-04-03'].nome, 'Sexta-feira Santa');
+  assert.equal(by['2026-04-03'].abrangencia, 'municipal');
   assert.equal(by['2026-11-20'].nome, 'Dia Nacional de Zumbi e da Consciência Negra');
   assert.equal(by['2026-02-17'].abrangencia, 'facultativo'); // Carnaval
   assert.equal(by['2026-06-04'].abrangencia, 'facultativo'); // Corpus Christi

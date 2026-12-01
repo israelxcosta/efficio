@@ -37,7 +37,7 @@ export function nationalHolidays(year) {
     { data: addDays(p, -48), nome: 'Carnaval (segunda-feira)', abrangencia: 'facultativo' },
     { data: addDays(p, -47), nome: 'Carnaval (terça-feira)', abrangencia: 'facultativo' },
     { data: addDays(p, -46), nome: 'Quarta-feira de Cinzas (até 14h)', abrangencia: 'facultativo' },
-    { data: addDays(p, -2), nome: 'Sexta-feira Santa', abrangencia: 'nacional' },
+    { data: addDays(p, -2), nome: 'Sexta-feira Santa (feriado religioso municipal — Lei 9.093/95)', abrangencia: 'municipal' },
     { data: addDays(p, 60), nome: 'Corpus Christi', abrangencia: 'facultativo' },
   ];
   return [...fixed, ...moveis].sort((a, b) => a.data.localeCompare(b.data));

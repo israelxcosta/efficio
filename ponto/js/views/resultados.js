@@ -90,7 +90,7 @@ export function apuracao(el, { go }) {
   const cls = (d) => [d.futuro ? 'future' : '', d.exp.tipo === 'feriado' ? 'holiday' : '', d.exp.tipo === 'abono' ? 'abono' : '', ['dsr', 'folga'].includes(d.exp.tipo) ? 'weekend' : ''].join(' ');
   el.innerHTML = `<div class="row no-print" style="margin-bottom:1rem"><button class="btn" id="edit">← Editar cartão</button><span class="spacer"></span>
       <button class="btn" id="csvd">Exportar CSV diário</button><button class="btn primary" id="print">🖨 Imprimir / salvar PDF</button></div>
-    <div class="card"><div class="card-head"><div><h2 style="margin:0">Espelho de ponto — ${MONTHS[ctx.month - 1]}/${ctx.year}</h2><small>${esc(st.empresa.nome)}${st.empresa.cnpj ? ` · CNPJ ${esc(st.empresa.cnpj)}` : ''}</small></div><img src="../assets/logo.png" alt="Efficio" style="height:30px"></div>
+    <div class="card"><div class="card-head"><div><h2 style="margin:0">Espelho de ponto — ${MONTHS[ctx.month - 1]}/${ctx.year}</h2><small>${esc(st.empresa.nome)}${st.empresa.cnpj ? ` · CNPJ ${esc(st.empresa.cnpj)}` : ''}</small></div></div>
       <div class="espelho-head">
         <div><b>Funcionário</b>${esc(emp.nome)}</div><div><b>CPF / PIS</b>${esc(emp.cpf || '—')} ${emp.pis ? `/ ${esc(emp.pis)}` : ''}</div><div><b>Cargo</b>${esc(emp.cargo || '—')}</div><div><b>Admissão</b>${fmtDate(emp.admissao) || '—'}</div>
         <div><b>Jornada / escala</b>${esc(vinculo(emp))}</div><div><b>Regra de cálculo</b>${esc(R.nome)}</div><div><b>Divisor / hora normal</b>${v.divisor} / ${brl(v.horaNormal)}</div><div><b>Salário + adicionais fixos</b>${brl(v.base)}${!v.base ? ' <span class="badge warn no-print">cadastre o salário</span>' : ''}</div>
@@ -126,11 +126,13 @@ export function apuracao(el, { go }) {
         ${v.he.map((h) => `<tr><td>HE ${esc(faixaLbl(h))} — ${num(h.min / 60)}h × ${brl(v.horaNormal)} × ${num(1 + h.pct / 100)}</td><td class="n">${brl(h.valor)}</td></tr>`).join('')}
         <tr><td>Adicional noturno ${R.noturno.pct}% <span class="law">CLT 73</span></td><td class="n">${brl(v.noturno)}</td></tr>
         <tr><td>Adicional noturno sobre HE noturnas <span class="law">OJ 97</span></td><td class="n">${brl(v.oj97)}</td></tr>
-        <tr><td>Intervalo intrajornada (indenizatório) <span class="law">CLT 71 §4º</span></td><td class="n">${brl(v.intra)}</td></tr>
+        <tr><td>Dobra do 7º dia consecutivo trabalhado <span class="law">OJ 410</span></td><td class="n">${brl(v.oj410)}</td></tr>
+        <tr><td>Intervalo intrajornada (indenizatório após 11/11/2017) <span class="law">CLT 71 §4º</span></td><td class="n">${brl(v.intra)}</td></tr>
         <tr><td>Interjornada <span class="law">OJ 355</span></td><td class="n">${brl(v.inter)}</td></tr>
-        <tr><td>Reflexo no DSR (${v.diasDSR} DSR/feriados ÷ ${v.diasUteis} dias úteis) <span class="law">Súm. 172</span></td><td class="n">${brl(v.dsr)}</td></tr>
+        <tr><td>Reflexo no DSR (${v.diasDSR} DSR/feriados ÷ ${v.diasUteis} dias úteis)${m.rules.interjornada.reflexoDSR ? ', inclui interjornada' : ''} <span class="law">Súm. 172</span></td><td class="n">${brl(v.dsr)}</td></tr>
         <tr><td><b>Total de adicionais</b></td><td class="n"><b>${brl(v.total)}</b></td></tr>
         <tr><td>Desconto de atrasos/faltas (referência)</td><td class="n neg">${brl(v.descontoDebito)}</td></tr>
+        ${v.dsrPerdidos ? `<tr><td>Perda de ${v.dsrPerdidos} DSR/feriado por falta injustificada <span class="law">Lei 605 art. 6º</span></td><td class="n neg">${brl(v.descontoDSR)}</td></tr>` : ''}
       </tbody></table>
       <p class="hint">Reflexos em 13º, férias + 1/3 e FGTS (8%) incidem sobre as parcelas salariais habituais (HE, adicional noturno e DSR). O intervalo intrajornada pós-reforma tem natureza indenizatória.</p></div>
     </div>
@@ -289,10 +291,10 @@ export function ajuda(el) {
     ${item('Horas extras e faixas', 'Adicional mínimo de 50% e faixas maiores definidas em CCT/ACT, por tipo de dia e acumulação diária, semanal ou mensal. Limite de 2h extras por dia.', 'CF art. 7º XVI; CLT art. 59; STF Tema 1.046 (negociado sobre legislado)')}
     ${item('Tolerância de marcação', 'Variações de até 5 min por marcação, limitadas a 10 min diários, não são descontadas nem computadas. Ultrapassado o limite, conta-se todo o tempo.', 'CLT art. 58 §1º; Súm. 366 e 449 TST')}
     ${item('Adicional noturno', 'Das 22h às 5h, adicional mínimo de 20% e hora de 52min30s. Cumprida integralmente a jornada noturna e prorrogada, o adicional incide também nas horas prorrogadas. O adicional integra a base das HE noturnas.', 'CLT art. 73; Súm. 60 TST; OJ 97 e 388 SDI-1')}
-    ${item('Intervalo intrajornada', 'Mínimo de 1h para jornadas acima de 6h e 15 min acima de 4h. A supressão é paga apenas pelo tempo suprimido, com 50%, e tem natureza indenizatória (contratos posteriores à Lei 13.467/2017). CCT pode reduzir a 30 min.', 'CLT arts. 71 e 611-A III; Súm. 437 TST')}
+    ${item('Intervalo intrajornada', 'Mínimo de 1h para jornadas acima de 6h e 15 min acima de 4h. Para fatos a partir de 11/11/2017, paga-se só o tempo suprimido, com 50%, com natureza indenizatória; até 10/11/2017, a hora integral com natureza salarial (Súm. 437 I e III) — o critério é a data do fato, também para contratos em curso. Redução eventual de até 5 min no total não gera pagamento. CCT pode reduzir o intervalo a 30 min.', 'CLT arts. 71 e 611-A III; Súm. 437 TST; TST Pleno — IRR Tema 14 (2019) e Tema 23 (2024)')}
     ${item('Intervalo interjornada', 'Mínimo de 11h entre jornadas; somado ao DSR, 35h. O tempo suprimido é pago como hora extra.', 'CLT art. 66; Súm. 110 TST; OJ 355 SDI-1')}
-    ${item('DSR e feriados', 'Repouso semanal de 24h, preferencialmente aos domingos, antes do 7º dia. Trabalho em feriado ou DSR sem folga compensatória é pago em dobro. HE habituais refletem no DSR.', 'CF art. 7º XV; Lei 605/49; CLT art. 67; Súm. 146 e 172 TST; OJ 410 SDI-1')}
-    ${item('Escalas 12x36 e banco de horas', '12x36 por acordo individual escrito, ACT ou CCT, com feriados e prorrogação noturna considerados compensados (art. 59-A, parágrafo único). Banco de horas: 6 meses por acordo individual, 12 meses por negociação coletiva.', 'CLT arts. 59 §§2º, 5º e 6º, 59-A e 59-B; Súm. 85 e 444 TST')}
+    ${item('DSR e feriados', 'Repouso semanal de 24h, preferencialmente aos domingos, antes do 7º dia. Trabalho em DSR ou feriado sem folga compensatória é pago em dobro (folgas que não são o DSR geram HE comum). HE habituais refletem no DSR. Falta injustificada na semana faz perder a remuneração do repouso e do feriado.', 'CF art. 7º XV; Lei 605/49 arts. 6º e 9º; CLT art. 67; Súm. 146 e 172 TST; OJ 410 SDI-1')}
+    ${item('Escalas 12x36 e banco de horas', '12x36 por acordo individual escrito, ACT ou CCT, com feriados e prorrogação noturna considerados compensados (art. 59-A, parágrafo único; ADI 5994). A Súm. 444 (feriado em dobro) aplica-se só a fatos anteriores a 11/11/2017. Banco de horas: 6 meses por acordo individual, 12 meses por negociação coletiva; saldo na rescisão pago pela remuneração da data (art. 59 §3º).', 'CLT arts. 59 §§2º, 3º, 5º e 6º, 59-A e 59-B; Súm. 85 TST')}
     ${item('Abonos', 'Faltas justificadas por atestado médico e as hipóteses do art. 473 da CLT não geram desconto nem perda do DSR.', 'Lei 605/49 art. 6º; CLT art. 473')}
     ${item('Controle de ponto', 'Obrigatório para estabelecimentos com mais de 20 empregados; permitida a pré-assinalação do intervalo. Registros invariáveis são inválidos como prova.', 'CLT art. 74 §2º; Portaria MTP 671/2021; Súm. 338 TST')}
     <p class="hint">Este sistema é uma ferramenta de apoio. Os resultados devem ser validados por profissional habilitado, considerando a convenção coletiva aplicável e a jurisprudência atualizada.</p></div></div>`;

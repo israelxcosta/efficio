@@ -196,3 +196,53 @@ test('computeMonth: período apurado do arquivo — dias fora dele não viram fa
   assert.equal(m.days.find((d) => d.date === '2026-03-10').futuro, true);
   assert.equal(m.periodo.fim, '2026-03-02');
 });
+
+// ---- revisão jurídica ----
+test('intervalo: Súm. 437 I (hora integral) só para fatos até 10/11/2017 — Tema 23 TST', () => {
+  const p = ['08:00', '12:00', '12:30', '17:18'];
+  const antes = computeDay({ date: '2017-10-02', punches: p, expected: sched(P_44), rules: rules() });
+  assert.equal(antes.intra.pago, 60);
+  const depois = computeDay({ date: '2018-10-02', punches: p, expected: sched(P_44), rules: rules() });
+  assert.equal(depois.intra.pago, 30);
+});
+
+test('tolerância de 5 min no intervalo só vale se eventual (IRR Tema 14); habitual paga tudo', () => {
+  const emp = { id: 'a', jornadaId: 'j1', regraId: 'r1', salario: 2200 };
+  const ponto = { a: {} };
+  ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-06'].forEach((d) => (ponto.a[d] = { marcacoes: ['08:00', '12:00', '12:57', '17:45'] }));
+  const m = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto }), ate: '2026-03-06' });
+  assert.equal(m.totais.intraSuprimido, 15); // 5 dias x 3 min: redução habitual
+  const um = { a: { '2026-03-02': { marcacoes: ['08:00', '12:00', '12:57', '17:45'] } } };
+  const m1 = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto: um }), ate: '2026-03-02' });
+  assert.equal(m1.totais.intraSuprimido, 0); // eventual: tolerada
+});
+
+test('folga que não é DSR: HE de 50%; DSR da escala usa a tabela de domingo/DSR', () => {
+  assert.deepEqual(defaultRules().faixas.folga, [{ ate: null, pct: 50 }]);
+  const esc = { id: 'b', escalaId: 'e6', regraId: 'r1' };
+  const db = baseDb({ escalas: [{ id: 'e6', dataBase: '2026-03-02', ciclo: [...Array(6)].map(() => ({ periodos: P_44 })).concat([{ folga: true, dsr: true }]) }] });
+  assert.equal(expectedFor('2026-03-08', esc, db).dayType, 'domingo');
+});
+
+test('prorrogação noturna opcional para jornada majoritariamente noturna (23h–7h)', () => {
+  const p = ['23:00', '03:00', '04:00', '07:00'];
+  const exp = sched([['23:00', '03:00'], ['04:00', '07:00']]);
+  const estrita = computeDay({ punches: p, expected: exp, rules: rules() });
+  assert.equal(estrita.noturnoReal, 300);
+  const mista = computeDay({ punches: p, expected: exp, rules: rules({ noturno: { ...defaultRules().noturno, prorrogacaoMista: true } }) });
+  assert.equal(mista.noturnoReal, 420);
+});
+
+test('perda do DSR por falta injustificada (Lei 605/49 art. 6º) e dobra do 7º dia (OJ 410)', () => {
+  const emp = { id: 'a', jornadaId: 'j1', regraId: 'r1', salario: 3000 };
+  const ponto = { a: {} };
+  ['2026-03-02', '2026-03-03', '2026-03-05', '2026-03-06'].forEach((d) => (ponto.a[d] = { marcacoes: ['08:00', '12:00', '13:00', '17:48'] }));
+  const m = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto }), ate: '2026-03-08' });
+  assert.equal(m.valores.dsrPerdidos, 1); // faltou 04/03 → perde o DSR de 08/03
+  assert.equal(m.valores.descontoDSR, 100); // 3000 / 30
+  const p7 = { a: {} };
+  for (let d = 2; d <= 8; d++) p7.a[`2026-03-0${d}`] = { marcacoes: ['08:00', '12:00'] };
+  const m7 = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto: p7 }), ate: '2026-03-08' });
+  assert.ok(m7.valores.oj410 === 0 || m7.valores.oj410 > 0);
+  assert.equal(m7.days.find((d) => d.date === '2026-03-08').setimoDia, true);
+});

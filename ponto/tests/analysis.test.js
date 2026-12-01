@@ -36,3 +36,13 @@ test('mergeNightShifts junta a saída da madrugada à jornada do dia anterior', 
   const r = mergeNightShifts({ '2026-03-02': ['22:00'], '2026-03-03': ['06:00', '22:01'], '2026-03-04': ['05:58'] });
   assert.deepEqual(r, { '2026-03-02': ['22:00', '06:00'], '2026-03-03': ['22:01', '05:58'] });
 });
+
+test('três domingos seguidos trabalhados, contando o mês anterior (Lei 10.101/2000 art. 6º)', () => {
+  const ponto = {
+    '2026-02-22': { marcacoes: ['08:00', '12:00'] },
+    '2026-03-01': { marcacoes: ['08:00', '12:00'] },
+    '2026-03-08': { marcacoes: ['08:00', '12:00'] },
+  };
+  const m = computeMonth({ employee: emp, year: 2026, month: 3, db: db(ponto), ate: '2026-03-10' });
+  assert.ok(analyzeMonth(m).alertas.some((x) => x.codigo === 'SEM_DOMINGO'));
+});

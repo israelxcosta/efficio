@@ -20,7 +20,8 @@ Acesse `http://localhost:8080/ponto/`. Em produção, publique o repositório em
 
 | Módulo | O que faz |
 |---|---|
-| Importar | PDF com texto (pdf.js), PDF escaneado e imagens (OCR Tesseract em português, com remoção de grades de tabela), AFD (Portaria 671/2021 e 1510/2009), CSV/TXT. Identifica funcionário por CPF/PIS/matrícula, período/competência, ocorrências (ATESTADO, FOLGA, FÉRIAS…), infere dias ilegíveis pelo dia da semana e permite corrigir antes de gravar |
+| Importar | PDF gerado por sistema (pdf.js, leitura exata), PDF escaneado e imagens impressas (OCR Tesseract em português), AFD (Portaria 671/2021 e 1510/2009), CSV/TXT. Identifica funcionário por CPF/PIS/matrícula, período/competência (também pelo nome do arquivo, ex.: `MARIA_11-2026.pdf`), ocorrências (ATESTADO, FOLGA, FÉRIAS, FALTA, RECESSO…), a jornada descrita no espelho (cria a jornada com um clique) e permite corrigir com a imagem ao lado antes de gravar. Só o período coberto pelo arquivo é apurado |
+| Leitura com IA (opcional) | Cartões **manuscritos**, de **relógio mecânico** e fotos, que o OCR gratuito não lê, são transcritos pelo Claude (visão) com a chave de API da própria empresa, configurada em "Empresa e backup". A chave fica só no navegador; a imagem é enviada à API da Anthropic (avalie a LGPD) |
 | Cartão de ponto | Lançamento/edição manual com recálculo instantâneo, preenchimento com a jornada prevista, trilha de alterações |
 | Jornadas semanais | Horários por dia da semana (até 3 períodos), folga/DSR, divisor |
 | Escalas | Ciclos com data base: 12x36 diurna/noturna, 6x1, 5x2, 5x1, 4x2, 24x72 ou livre; feriados compensados (art. 59-A) |
@@ -29,6 +30,12 @@ Acesse `http://localhost:8080/ponto/`. Em produção, publique o repositório em
 | Regras de cálculo | Faixas de HE por tipo de dia (útil, sábado, domingo, feriado, folga) com acumulação diária/semanal/mensal; adicional noturno (horário, %, hora reduzida, prorrogação); intrajornada (mínimos, modo suprimido/integral, tolerância); interjornada (Súm. 110); tolerância (art. 58 §1º); banco de horas |
 | Apuração | Espelho de ponto imprimível (PDF), resumo de horas, valores em R$ (HE por faixa, noturno, OJ 97, intervalos, DSR), CSV |
 | Conformidade | Alertas legais (intervalos, 11h, 7º dia sem folga, >2h extras, >10h, ponto britânico, feriado trabalhado…) e sugestões de melhoria com estimativa de custo |
+
+## Base legal (resumo)
+
+Detalhes em `docs/ponto/design.md` e na tela "Base legal e ajuda". O motor segue a CLT após a Lei 13.467/2017, aplicando pela **data do fato**
+as regras de intervalo (TST Pleno, Tema 23), a tolerância de 5 min no intervalo só para reduções eventuais (IRR Tema 14), a perda do DSR
+por falta injustificada (Lei 605/49 art. 6º) e a dobra do 7º dia (OJ 410). Pontos controvertidos são parâmetros nas regras de cálculo.
 
 ## Testes
 

@@ -4,10 +4,11 @@ import { fmtDur, fmtDate } from './time.js';
 const brl = (v) => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 const ALERT_INFO = {
-  INTRA_SUPRIMIDO: { nivel: 'alto', titulo: 'Intervalo intrajornada suprimido', base: 'CLT art. 71 §4º; Súm. 437 TST' },
+  INTRA_SUPRIMIDO: { nivel: 'alto', titulo: 'Intervalo intrajornada suprimido', base: 'CLT art. 71 §4º; Súm. 437 TST (fatos até 10/11/2017 — Tema 23 TST); IRR Tema 14 TST (tolerância só para redução eventual de até 5 min)' },
   INTERJORNADA: { nivel: 'alto', titulo: 'Descanso entre jornadas inferior ao mínimo', base: 'CLT art. 66; OJ 355 SDI-1; Súm. 110 TST' },
   HE_ACIMA_LIMITE: { nivel: 'medio', titulo: 'Horas extras acima de 2h diárias', base: 'CLT art. 59 caput' },
-  JORNADA_EXCESSIVA: { nivel: 'alto', titulo: 'Jornada diária acima de 10 horas', base: 'CLT art. 59; NR-17 (fadiga)' },
+  JORNADA_EXCESSIVA: { nivel: 'alto', titulo: 'Jornada diária acima de 10 horas', base: 'CLT art. 59 caput e §2º (máx. 2h extras, 10h diárias); CF art. 7º XIII' },
+  DSR_SETIMO_DIA: { nivel: 'alto', titulo: 'Sete ou mais dias seguidos sem descanso semanal', base: 'CF art. 7º XV; CLT art. 67; OJ 410 SDI-1 (pagamento em dobro)' },
   INTERVALO_EXCESSIVO: { nivel: 'medio', titulo: 'Intervalo superior a 2 horas', base: 'CLT art. 71 caput (exige acordo escrito ou CCT)' },
   MARCACAO_IMPAR: { nivel: 'medio', titulo: 'Marcações ímpares/incompletas', base: 'Portaria MTP 671/2021 — tratamento de marcações' },
   SEM_MARCACAO: { nivel: 'medio', titulo: 'Dias previstos sem marcação', base: 'Lei 605/49 art. 6º (falta injustificada afeta DSR)' },
@@ -32,23 +33,22 @@ export function analyzeMonth(result) {
     alertas.push({ codigo, ...info, dias: datas, detalhe: `${datas.length} dia(s): ${datas.slice(0, 8).map(fmtDate).join(', ')}${datas.length > 8 ? '…' : ''}` });
   }
 
-  // 7 dias consecutivos de trabalho (art. 67 CLT; OJ 410 SDI-1)
-  let streak = 0;
-  let streakStart = null;
-  const longos = [];
-  for (const d of active) {
+  // domingos seguidos trabalhados, contando os domingos imediatamente anteriores ao mês
+  let domSeq = result.historico?.domingosSeguidos || 0;
+  const domTrab = [];
+  let violou = false;
+  for (const d of active.filter((x) => new Date(`${x.date}T12:00:00Z`).getUTCDay() === 0)) {
     if (d.trabalhadoReal > 0) {
-      if (!streak) streakStart = d.date;
-      streak++;
-      if (streak === 7) longos.push(streakStart);
-    } else streak = 0;
+      domSeq++;
+      domTrab.push(d.date);
+      if (domSeq >= 3) violou = true;
+    } else domSeq = 0;
   }
-  if (longos.length) alertas.push({ codigo: 'DSR_SETIMO_DIA', nivel: 'alto', titulo: 'Sete ou mais dias seguidos sem descanso semanal', base: 'CF art. 7º XV; CLT art. 67; OJ 410 SDI-1 (pagamento em dobro)', dias: longos, detalhe: `Sequências iniciadas em ${longos.map(fmtDate).join(', ')}` });
-
-  // domingos: nenhum de folga no mês
-  const domingos = active.filter((d) => new Date(`${d.date}T12:00:00Z`).getUTCDay() === 0);
-  if (domingos.length >= 3 && domingos.every((d) => d.trabalhadoReal > 0)) {
-    alertas.push({ codigo: 'SEM_DOMINGO', nivel: 'medio', titulo: 'Nenhum domingo de folga no mês', base: 'Lei 605/49 art. 1º; Lei 10.101/2000 art. 6º par. único (comércio: 1 domingo a cada 3 semanas)', dias: domingos.map((d) => d.date), detalhe: 'Revise a escala de revezamento.' });
+  if (violou) {
+    alertas.push({ codigo: 'SEM_DOMINGO', nivel: 'medio', titulo: 'Três ou mais domingos seguidos trabalhados', base: 'Lei 10.101/2000 art. 6º par. único (comércio: repouso no domingo ao menos 1 vez a cada 3 semanas); CLT art. 67 par. único (escala de revezamento)', dias: domTrab, detalhe: `Domingos trabalhados: ${domTrab.map(fmtDate).join(', ')}${result.historico?.domingosSeguidos ? ` (além de ${result.historico.domingosSeguidos} no fim do mês anterior)` : ''}. Revise a escala de revezamento.` });
+  }
+  if (result.valores?.dsrPerdidos) {
+    alertas.push({ codigo: 'DSR_PERDIDO', nivel: 'info', titulo: 'Perda de repouso remunerado por falta injustificada', base: 'Lei 605/49 art. 6º', dias: [], detalhe: `${result.valores.dsrPerdidos} dia(s) de DSR/feriado sem remuneração — desconto de referência ${brl(result.valores.descontoDSR)}. Confira se há atestados ou justificativas a lançar.` });
   }
 
   // registro britânico
@@ -71,7 +71,7 @@ export function analyzeMonth(result) {
   if (habitual && !banco) {
     sugestoes.push({
       titulo: 'Horas extras habituais — avaliar compensação ou banco de horas',
-      detalhe: `HE em ${diasComHE} de ${diasTrab} dias (${fmtDur(totais.extras)}). HE habituais integram DSR (Súm. 172), 13º (Súm. 45), férias (Súm. 151) e FGTS (Súm. 63). Alternativas: banco de horas por acordo individual escrito com compensação em até 6 meses (CLT art. 59 §5º) ou compensação no mesmo mês (art. 59 §6º).`,
+      detalhe: `HE em ${diasComHE} de ${diasTrab} dias (${fmtDur(totais.extras)}). HE habituais integram DSR (Súm. 172), 13º (Súm. 45), férias (CLT art. 142 §5º) e FGTS (Súm. 63). Alternativas: banco de horas por acordo individual escrito com compensação em até 6 meses (CLT art. 59 §5º) ou compensação no mesmo mês (art. 59 §6º).`,
       impacto: `Custo mensal estimado de HE + reflexo DSR: ${brl(valores.heTotal + valores.dsr)}.`,
     });
   }
@@ -89,7 +89,7 @@ export function analyzeMonth(result) {
     sugestoes.push({ titulo: 'Adicional noturno habitual integra a remuneração', detalhe: 'Pago com habitualidade, o adicional noturno integra o salário para todos os efeitos (Súm. 60 I TST) e incide sobre as HE noturnas (OJ 97 SDI-1).', impacto: `Adicional noturno do mês: ${brl(valores.noturno + valores.oj97)}.` });
   }
   if (banco && banco.saldo > 0) {
-    sugestoes.push({ titulo: 'Programar compensação do banco de horas', detalhe: `Saldo positivo de ${fmtDur(banco.saldo)}. Horas não compensadas no prazo (${rules.bancoHoras.prazoMeses} meses por acordo individual) devem ser pagas como extras (art. 59 §3º).`, impacto: 'Evita pagamento acumulado com adicional na rescisão ou no vencimento.' });
+    sugestoes.push({ titulo: 'Programar compensação do banco de horas', detalhe: `Saldo positivo de ${fmtDur(banco.saldo)}. Horas não compensadas no prazo (até 6 meses por acordo individual — art. 59 §5º; até 1 ano por norma coletiva — art. 59 §2º) devem ser pagas como extras; na rescisão, o saldo é pago pelo valor da remuneração da data da rescisão (art. 59 §3º).`, impacto: 'Evita pagamento acumulado com adicional na rescisão ou no vencimento.' });
   }
   if (byCode.has('MARCACAO_IMPAR') || byCode.has('SEM_MARCACAO')) {
     sugestoes.push({ titulo: 'Tratar marcações pendentes antes do fechamento', detalhe: 'Solicite justificativa ao empregado, lance atestados/abonos ou corrija marcações com registro de motivo (Portaria 671/2021 exige trilha das alterações).', impacto: 'Evita descontos indevidos e inconsistências na folha.' });
