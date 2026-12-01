@@ -297,7 +297,7 @@ export function ajuda(el) {
   el.innerHTML = `<div class="grid g2"><div class="card"><h2>Como usar</h2><ol style="line-height:1.7;padding-left:1.1rem">
     <li><b>Cadastros:</b> revise as <a href="#regras">regras de cálculo</a> conforme a CCT (faixas de HE, adicional noturno, intervalos), cadastre <a href="#jornadas">jornadas</a> ou <a href="#escalas">escalas</a>, os <a href="#feriados">feriados</a> locais e os <a href="#funcionarios">funcionários</a>.</li>
     <li><b>Marcações:</b> <a href="#importar">importe</a> o PDF, a foto do cartão ou o AFD do relógio e confira a leitura; ou digite no <a href="#cartao">cartão de ponto</a>.</li>
-    <li><b>Abonos:</b> lance <a href="#ausencias">atestados, licenças e férias</a> — dias inteiros ou horas.</li>
+    <li><b>Ocorrências:</b> no cartão de ponto, use o botão <b>+</b> do dia para lançar folga, atestado médico, abono (dia ou horas), falta, férias e licenças.</li>
     <li><b>Resultados:</b> confira a <a href="#apuracao">apuração e o espelho</a> (imprimível em PDF) e a <a href="#analise">análise de conformidade</a> com sugestões.</li>
     <li><b>Backup:</b> exporte periodicamente em <a href="#config">Empresa e backup</a>.</li></ol>
     <h3>Ordem de prioridade da jornada prevista</h3><p>Ausência abonada → feriado → escala (se houver) → jornada semanal. Dia sem jornada prevista e trabalhado vira hora extra integral com a tabela de folga, sábado, domingo ou feriado.</p>

@@ -44,12 +44,11 @@ export function cartao(el, { render, go }) {
       <div><h2 style="margin:0">${esc(emp.nome)}</h2><small>${esc(vinc)} · Regra: ${esc(regra.nome)} · ${MONTHS[month - 1]}/${year}</small></div>
       <span class="spacer"></span>
       <button class="btn" id="fill" title="Preenche os dias de trabalho sem marcação com o horário previsto">Preencher vazios com o previsto</button>
-      <button class="btn" id="aus">+ Atestado / ausência</button>
       <button class="btn danger" id="clear">Limpar mês</button>
-      <a class="btn" href="#importar">📥 Importar arquivo</a>
+      <a class="btn" href="#importar">Importar arquivo</a>
       <button class="btn primary" id="apurar">Ver apuração →</button></div>
       ${st.apuracao?.[emp.id]?.[`${year}-${String(month).padStart(2, '0')}`] ? (() => { const pa = st.apuracao[emp.id][`${year}-${String(month).padStart(2, '0')}`]; return `<div class="alert info" style="margin:.7rem 0 0"><b>Período apurado: ${fmtDate(pa.inicio)} a ${fmtDate(pa.fim)}</b>Definido pelos arquivos importados — dias fora dele não são apurados nem viram falta. <button class="btn sm" id="mesInteiro" style="margin-left:.4rem">Apurar o mês inteiro</button></div>`; })() : ''}
-      <p class="hint" style="margin:.6rem 0 0">Digite os horários (ex.: 0800 ou 8:00) — o cálculo é refeito ao sair do campo. Enter avança para o próximo campo. Jornadas que atravessam a meia-noite são lançadas no dia de início.</p></div>
+      <p class="hint" style="margin:.6rem 0 0">Digite os horários (ex.: 0800 ou 8:00) — o cálculo é refeito ao sair do campo. Use o <b>+</b> da coluna Ocorrência para lançar folga, atestado, abono ou falta. Enter avança para o próximo campo. Jornadas que atravessam a meia-noite são lançadas no dia de início.</p></div>
     <div class="card" style="padding:0"><div class="table-wrap" style="max-height:none"><table id="grid"><thead><tr>
       <th>Data</th><th>Dia</th><th>Previsto</th>${Array.from({ length: nCols }, (_, i) => `<th class="c">${i % 2 ? 'S' : 'E'}${Math.floor(i / 2) + 1}</th>`).join('')}
       <th class="n">Trab.</th><th class="n">Extras</th><th class="n">Noturno</th><th class="n">Débito</th><th class="n">Intra sup.</th><th class="n">Inter sup.</th><th></th><th class="c">Ocorrência</th><th>Obs.</th></tr></thead>
@@ -147,7 +146,6 @@ export function cartao(el, { render, go }) {
     store.save();
     render();
   });
-  $('#aus', el).addEventListener('click', () => editAusencia(null, render, emp.id));
   el.addEventListener('click', (e) => {
     const add = e.target.closest('[data-oc]');
     if (add) return lancarOcorrencia(emp, add.dataset.oc, recalc);

@@ -4,15 +4,12 @@ import { esc, monthOptions } from './ui.js';
 import * as cad from './views/cadastros.js';
 import * as op from './views/operacao.js';
 import * as res from './views/resultados.js';
-import { gerador } from './views/gerador.js';
 
 // [título, view, contexto: 'emp' (funcionário + mês) | 'month' | null]
 const ROUTES = {
   painel: ['Painel do mês', res.painel, 'month'],
   cartao: ['Cartão de ponto', op.cartao, 'emp'],
   importar: ['Importar cartão de ponto', op.importar, 'emp'],
-  ausencias: ['Atestados e ausências', cad.ausencias, null],
-  gerador: ['Gerador de escala', gerador, null],
   apuracao: ['Apuração e espelho de ponto', res.apuracao, 'emp'],
   analise: ['Conformidade legal e sugestões de melhoria', res.analise, 'month'],
   funcionarios: ['Funcionários', cad.funcionarios, null],
@@ -81,4 +78,27 @@ export function go(route) {
 
 window.addEventListener('hashchange', render);
 document.getElementById('menuBtn').addEventListener('click', () => document.body.classList.toggle('nav-open'));
+document.querySelector('.main').addEventListener('click', (e) => {
+  if (!e.target.closest('#menuBtn')) document.body.classList.remove('nav-open');
+});
+// menu lateral retraído (só ícones); abre ao passar o mouse ou fica fixo pelo botão
+const pin = document.getElementById('pinBtn');
+const setPin = (on) => {
+  document.body.classList.toggle('nav-pinned', on);
+  pin.setAttribute('aria-pressed', String(on));
+  pin.querySelector('.lbl').textContent = on ? 'Recolher menu' : 'Manter menu aberto';
+  try {
+    localStorage.setItem('efficio-ponto-menu', on ? 'aberto' : 'retraido');
+  } catch {
+    /* sem armazenamento */
+  }
+};
+let pinned = false;
+try {
+  pinned = localStorage.getItem('efficio-ponto-menu') === 'aberto';
+} catch {
+  /* sem armazenamento */
+}
+setPin(pinned);
+pin.addEventListener('click', () => setPin(!document.body.classList.contains('nav-pinned')));
 render();
