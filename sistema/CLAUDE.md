@@ -35,6 +35,12 @@ Mapa detalhado (módulos, fluxo de uma requisição, armadilhas e onde mexer par
 - `especialista-onboarding-cliente` — conteúdo do onboarding do cliente: obrigações por regime, prazos
   legais e internos, DP/eSocial, CCT e multas, em linguagem simples.
 - `designer-apresentacoes` — diagramação de apresentações/onboarding em slides 16:9, celular e PDF.
+- `especialista-sistemas-gestao-contabil` — sênior em softwares de gestão contábil (Gestta, Acessórias, Onvio,
+  SIEG, Veri): o que falta na operação do escritório (só analisa).
+- `especialista-bpo-financeiro` — sênior em BPO financeiro (pagar/receber do cliente, conciliação, DRE, bancos
+  com API de boleto/Pix): o Efficio como plataforma de BPO (só analisa).
+- `especialista-gestao-escritorio-receita` — sênior em gestão do negócio contábil: precificação, rentabilidade,
+  CRM comercial, retenção e NPS (só analisa).
 
 Verificação de lógica (testes de cenário + relatório com prova; não alteram código de produção):
 
