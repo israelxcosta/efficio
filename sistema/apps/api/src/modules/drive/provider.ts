@@ -1,5 +1,5 @@
 // Google Drive of the office (owner, 02/12/2026): each task attachment is copied to
-// `EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - Mês>` of the account the owner connected.
+// `EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>` of the account the owner connected.
 // OAuth with the narrowest scope (`drive.file`: only the files and folders the app itself creates), the
 // refresh token encrypted in the database. Plain `fetch` (no SDK); tests use the in-memory provider.
 

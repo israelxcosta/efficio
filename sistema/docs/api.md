@@ -1573,7 +1573,7 @@ por e-mail ou WhatsApp, e cada abertura e download fica registrado (o protocolo 
 ## Google Drive do escritório (migração 0035)
 
 Cada anexo de tarefa é copiado para o Drive da conta Google que o **proprietário** conectar, em
-`EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - Mês>` (competência da tarefa; sem ela, o mês
+`EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>` (competência da tarefa; sem ela, o mês
 do vencimento; sem vencimento, o do envio). Tarefa sem cliente: pasta `ESCRITÓRIO`; sem departamento: `Geral`.
 O arquivo continua no sistema (os links de entrega servem dele): o Drive é o arquivo do escritório.
 

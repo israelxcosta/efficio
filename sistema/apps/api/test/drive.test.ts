@@ -1,5 +1,5 @@
 // The office's Google Drive (owner, 02/12/2026): only the owner connects; each attachment is copied to
-// EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - Mês>; failures are recorded and retried.
+// EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>; failures are recorded and retried.
 
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -103,7 +103,7 @@ describe('Google Drive', () => {
     expect(await verifyState(SECRET, state.replace(ws, user), 1_000_000)).toBeNull();
   });
 
-  it('each attachment goes to EFFICIO CONTABILIDADE/Cliente/Departamento/Ano/MM - Mês', async () => {
+  it('each attachment goes to EFFICIO CONTABILIDADE/Cliente/Departamento/Ano/MM - MÊS', async () => {
     const ana = await registerUser(app, 'Ana Dona');
     await connect(ana);
     const taskId = await clientTask(ana);
@@ -111,7 +111,7 @@ describe('Google Drive', () => {
     expect(file.status).toBe(201);
     await settleOpenFinanceJobs();
     const [id] = [...fake.files.keys()];
-    expect(fake.pathOf(id!)).toBe('EFFICIO CONTABILIDADE/Padaria Aurora/Geral/2026/10 - Outubro/holerites.pdf');
+    expect(fake.pathOf(id!)).toBe('EFFICIO CONTABILIDADE/Padaria Aurora/Geral/2026/10 - OUTUBRO/holerites.pdf');
     expect(Buffer.from(fake.files.get(id!)!.bytes).equals(Buffer.from(PDF_BASE64, 'base64'))).toBe(true);
     const listed = (await ana.get(`/tasks/${taskId}/attachments`)).body;
     expect(listed[0].inDrive).toBe(true);
@@ -169,8 +169,10 @@ describe('Google Drive', () => {
       'A B C',
       'Geral',
       '2026',
-      '01 - Janeiro',
+      '01 - JANEIRO',
     ]);
     expect(attachmentPath({ office: 'x', client: null, department: 'Fiscal', month: '2026-12' })[1]).toBe('ESCRITÓRIO');
+    // The month all in capitals, accents included (owner, 02/12/2026).
+    expect(attachmentPath({ office: 'x', client: null, department: null, month: '2026-03' })[4]).toBe('03 - MARÇO');
   });
 });

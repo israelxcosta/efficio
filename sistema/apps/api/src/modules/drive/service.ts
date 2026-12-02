@@ -1,6 +1,6 @@
 // The office's Google Drive (owner, 02/12/2026; docs/api.md → "Google Drive do escritório"). The owner
 // connects the Google account once; from then on each task attachment is copied to
-// `EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - Mês>` (the task's competence, else its due
+// `EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>` (the task's competence, else its due
 // date, else the upload date). The file stays in the system too (the delivery links serve it from there):
 // the Drive is the office's archive. Network calls happen outside the tenant transactions; failures are
 // recorded on the attachment and retried by the daily job.
@@ -216,10 +216,10 @@ export function folderName(value: string): string {
   return (clean || 'Sem nome').slice(0, 120);
 }
 
-/** `10 - Outubro` */
+/** `10 - OUTUBRO` (all caps: owner, 02/12/2026). */
 export function monthFolder(key: MonthKey): string {
   const month = Number(key.slice(5, 7));
-  return `${String(month).padStart(2, '0')} - ${MONTH_NAMES[month - 1]}`;
+  return `${String(month).padStart(2, '0')} - ${MONTH_NAMES[month - 1]!.toLocaleUpperCase('pt-BR')}`;
 }
 
 /** The folder path of an attachment: office / client / department / year / month. */

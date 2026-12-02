@@ -2645,7 +2645,7 @@ export const driveConnections = pgTable(
   ],
 );
 
-/** Folders the app created in the Drive, by path (`EFFICIO CONTABILIDADE/Cliente/Fiscal/2026/10 - Outubro`). */
+/** Folders the app created in the Drive, by path (`EFFICIO CONTABILIDADE/Cliente/Fiscal/2026/10 - OUTUBRO`). */
 export const driveFolders = pgTable(
   'drive_folders',
   {
