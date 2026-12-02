@@ -14,6 +14,7 @@ const m = (userId: string, name: string, patch: Partial<Member> = {}): Member =>
   role: 'editor',
   permissionOverrides: {},
   photoUpdatedAt: null,
+  dailyDigest: true,
   joinedAt: '2026-01-01T00:00:00Z',
   isYou: false,
   ...patch,

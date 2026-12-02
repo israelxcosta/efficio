@@ -9,6 +9,7 @@ import {
   deleteWorkspaceSchema,
   idSchema,
   inviteInputSchema,
+  memberDailyDigestSchema,
   memberPermissionsInputSchema,
   memberRemovalQuerySchema,
   memberRoleSchema,
@@ -48,6 +49,7 @@ import {
   renameWorkspace,
   resolveWorkspaceFor,
   revokeInvite,
+  setMemberDailyDigest,
   setMemberPermissions,
 } from './service';
 
@@ -155,6 +157,23 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
       return result;
     },
   );
+
+  // Daily e-mail of pending tasks: the owner decides for each person (02/12/2026); nobody opts out alone.
+  app.put('/current/members/:userId/daily-digest', { schema: { params: userParams, body: memberDailyDigestSchema } }, async (req) => {
+    assertPermission(req.access, 'members');
+    assertSubscriptionAllowsWrite(req.access);
+    const change = await setMemberDailyDigest(app.db, req.access, req.params.userId, req.body.dailyDigest);
+    await audit(app.db, {
+      ...requestContext(req),
+      action: 'member.daily_digest_changed',
+      workspaceId: req.workspaceId,
+      userId: req.userId,
+      entity: 'user',
+      entityId: req.params.userId,
+      metadata: change,
+    });
+    return { dailyDigest: change.to };
+  });
 
   app.delete('/current/members/:userId', { schema: { params: userParams, querystring: memberRemovalQuerySchema } }, async (req, reply) => {
     const result = await removeMember(app.db, req.access, req.params.userId, req.query.replacementId);

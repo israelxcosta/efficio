@@ -1,4 +1,4 @@
-# Backup diário do Efficio (instalado por scripts/install.sh em /etc/systemd/system/).
+# Backup do Efficio a cada 4 horas (instalado por scripts/install.sh em /etc/systemd/system/).
 # Ver o resultado: journalctl -u efficio-backup --since today
 [Unit]
 Description=Backup cifrado do banco do Efficio

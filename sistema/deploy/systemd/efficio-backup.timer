@@ -1,10 +1,10 @@
-# Agenda o backup todo dia às 02:30 (horário de Brasília). Persistent: se o servidor estava
-# desligado nesse horário, roda assim que ligar.
+# Agenda o backup a cada 4 horas (02:30, 06:30, 10:30, 14:30, 18:30 e 22:30, horário de Brasília).
+# Persistent: se o servidor estava desligado num horário, roda assim que ligar.
 [Unit]
-Description=Backup diário do Efficio às 02:30
+Description=Backup do Efficio a cada 4 horas
 
 [Timer]
-OnCalendar=*-*-* 02:30:00 America/Sao_Paulo
+OnCalendar=*-*-* 02,06,10,14,18,22:30:00 America/Sao_Paulo
 Persistent=true
 RandomizedDelaySec=120
 

@@ -265,9 +265,14 @@ export interface Member {
   permissionOverrides: PermissionOverrides;
   /** When the profile photo was last changed (null without photo): `GET /profile/photos/:userId?v=`. */
   photoUpdatedAt: string | null;
+  /** Receives the e-mail of pending tasks at 08:00 on business days: the owner decides (02/12/2026). */
+  dailyDigest: boolean;
   joinedAt: string;
   isYou: boolean;
 }
+
+/** PUT /workspaces/current/members/:userId/daily-digest — owner only (the person cannot opt out). */
+export const memberDailyDigestSchema = z.object({ dailyDigest: z.boolean() });
 
 export interface Invite {
   id: string;
@@ -463,6 +468,8 @@ export const inviteInputSchema = z.object({
     .refine((v) => Object.keys(v).length <= 100, { message: 'Ajustes demais' })
     .transform((v): PermissionOverrides => sanitizePermissionOverrides(v))
     .optional(),
+  /** Daily e-mail of pending tasks once a member (default on). */
+  dailyDigest: z.boolean().optional(),
 });
 export type InviteInput = z.infer<typeof inviteInputSchema>;
 

@@ -39,6 +39,7 @@ export const SECURITY_LOG_ACTIONS: ReadonlyMap<string, 'warn' | 'info'> = new Ma
   ['auth.owner_bootstrapped', 'info'],
   ['member.role_changed', 'info'],
   ['member.permissions_changed', 'info'],
+  ['member.daily_digest_changed', 'info'],
   ['account.deleted', 'info'],
   ['workspace.deleted', 'info'],
 ]);

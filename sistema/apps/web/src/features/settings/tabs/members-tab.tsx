@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Check, Copy, DoorOpen, Link2, SlidersHorizontal, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { Check, Copy, DoorOpen, Link2, Mail, SlidersHorizontal, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   BILLING_ENABLED,
@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Field, Input } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/misc';
 import { Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { copyText } from '@/lib/clipboard';
 import { formatDateTime } from '@/lib/datetime';
@@ -43,6 +44,7 @@ import {
   useRemoveMember,
   useRenameWorkspace,
   useRevokeInvite,
+  useSetMemberDailyDigest,
   useUpdateMemberRole,
 } from '@/features/workspaces/api';
 import { WORKSPACE_KIND_ICONS } from '@/features/workspaces/kind-icon';
@@ -154,6 +156,7 @@ function MembersCard({ onPermissions }: { onPermissions: (userId: string) => voi
   const members = useMembers();
   const subscription = useSubscription();
   const updateRole = useUpdateMemberRole();
+  const setDigest = useSetMemberDailyDigest();
   const remove = useRemoveMember();
   const { switchTo } = useSwitchWorkspace();
   const navigate = useNavigate();
@@ -168,6 +171,14 @@ function MembersCard({ onPermissions }: { onPermissions: (userId: string) => voi
     try {
       await updateRole.mutateAsync({ userId: m.userId, role });
       toast.success(`${m.name} agora é ${ROLE_LABELS[role].toLowerCase()}`);
+    } catch (error) {
+      toastError(error);
+    }
+  }
+
+  async function changeDigest(m: Member, dailyDigest: boolean) {
+    try {
+      await setDigest.mutateAsync({ userId: m.userId, dailyDigest });
     } catch (error) {
       toastError(error);
     }
@@ -246,6 +257,17 @@ function MembersCard({ onPermissions }: { onPermissions: (userId: string) => voi
                     </p>
                   ) : null}
                 </div>
+                {isOwner ? (
+                  <label className="flex items-center gap-2 text-caption text-muted" title="E-mail diário de pendências">
+                    <Mail className="size-4" aria-hidden />
+                    <Switch
+                      aria-label={`E-mail diário de pendências de ${m.name}`}
+                      checked={m.dailyDigest}
+                      disabled={setDigest.isPending}
+                      onCheckedChange={(v) => void changeDigest(m, v)}
+                    />
+                  </label>
+                ) : null}
                 {canManageMembers && m.role !== 'owner' && !m.isYou ? (
                   <div className="flex items-center gap-1.5">
                     <Button variant="ghost" size="sm" onClick={() => onPermissions(m.userId)} aria-label={`Permissões de ${m.name}`}>

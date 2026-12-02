@@ -236,6 +236,7 @@ export async function listMembers(db: DbExecutor, access: Pick<Access, 'workspac
     role: r.member.role,
     permissionOverrides: r.member.role === 'owner' ? {} : sanitizePermissionOverrides(r.member.permissions),
     photoUpdatedAt: r.photoUpdatedAt?.toISOString() ?? null,
+    dailyDigest: r.member.dailyDigest,
     joinedAt: r.member.createdAt.toISOString(),
     isYou: r.member.userId === access.userId,
   }));
@@ -371,6 +372,20 @@ export interface MemberPermissionsChange {
  * disabled on screen; `resolvePermissionChange`). Only the keys that differ from the role's default are
  * stored.
  */
+/** Who receives the daily e-mail of pending tasks (the owner, for anyone, themselves included). */
+export async function setMemberDailyDigest(db: DbExecutor, access: Pick<Access, 'workspaceId'>, userId: string, dailyDigest: boolean): Promise<{ from: boolean; to: boolean }> {
+  const [current] = await db
+    .select({ dailyDigest: workspaceMembers.dailyDigest })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, access.workspaceId), eq(workspaceMembers.userId, userId)));
+  if (!current) throw new NotFoundError('Membro não encontrado');
+  await db
+    .update(workspaceMembers)
+    .set({ dailyDigest })
+    .where(and(eq(workspaceMembers.workspaceId, access.workspaceId), eq(workspaceMembers.userId, userId)));
+  return { from: current.dailyDigest, to: dailyDigest };
+}
+
 export async function setMemberPermissions(
   db: DbExecutor,
   access: Access,
@@ -552,7 +567,7 @@ async function assertMemberSlot(db: DbExecutor, workspaceId: string, kind: Works
 export async function createInvite(
   db: DbExecutor,
   access: Access,
-  input: { name?: string | null; email: string; role: Exclude<MemberRole, 'owner'>; overrides?: PermissionOverrides },
+  input: { name?: string | null; email: string; role: Exclude<MemberRole, 'owner'>; overrides?: PermissionOverrides; dailyDigest?: boolean },
 ): Promise<{ invite: Invite; token: string }> {
   // Nobody grants what they do not have: the invited role's defaults must be held by the requester.
   assertGrantable(access.permissions, rolePermissions(null), rolePermissions(input.role));
@@ -594,6 +609,7 @@ export async function createInvite(
       email: input.email,
       role: input.role,
       permissionOverrides: normalizePermissionOverrides(input.role, input.overrides ?? {}),
+      dailyDigest: input.dailyDigest ?? true,
       tokenHash: await sha256Hex(token),
       invitedBy: access.userId,
       expiresAt: new Date(Date.now() + INVITE_TTL_MS),
@@ -676,6 +692,7 @@ export async function joinByInvite(tx: DbExecutor, row: InviteRow, userId: strin
       userId,
       role: row.invite.role,
       permissions: normalizePermissionOverrides(row.invite.role, row.invite.permissionOverrides),
+      dailyDigest: row.invite.dailyDigest,
     });
   }
   const used = await tx

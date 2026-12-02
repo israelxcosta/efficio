@@ -29,6 +29,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'member.joined': 'Membro entrou pelo convite',
   'member.role_changed': 'Papel do membro alterado',
   'member.permissions_changed': 'Permissões do membro alteradas',
+  'member.daily_digest_changed': 'E-mail diário de pendências alterado',
   'member.removed': 'Membro removido',
   'member.left': 'Membro saiu',
   'invite.revoked': 'Convite revogado',

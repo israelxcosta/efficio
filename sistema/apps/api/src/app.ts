@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import type { ApiError } from '@effinance/shared';
 import { env, jobsEnabledOf } from './env';
 import { runDailyJobs } from './jobs/daily';
+import { DAILY_DIGEST_LOCK_KEY, DIGEST_SCHEDULE, runDailyDigest } from './jobs/daily-digest';
 import { advisoryLock, startDailyScheduler } from './jobs/scheduler';
 import { createDb, type Database } from './db/client';
 import { setSecurityLogSink } from './lib/audit';
@@ -148,7 +149,18 @@ export async function buildApp(options: BuildAppOptions = {}) {
           appUrl: app.platform.appUrl,
         }),
     });
-    app.addHook('onClose', async () => scheduler.stop());
+    // Pending tasks of each person by e-mail, 08:00 on business days (owner, 02/12/2026).
+    const digest = startDailyScheduler({
+      name: 'daily-digest',
+      log: app.log,
+      schedule: DIGEST_SCHEDULE,
+      tryLock: advisoryLock(client, DAILY_DIGEST_LOCK_KEY),
+      run: () => runDailyDigest({ db, mailer: app.platform.mailer, appUrl: app.platform.appUrl, log: app.log }),
+    });
+    app.addHook('onClose', async () => {
+      scheduler.stop();
+      digest.stop();
+    });
   }
   const redis = env.REDIS_URL ? new Redis(env.REDIS_URL, { lazyConnect: false, maxRetriesPerRequest: 1 }) : null;
   app.addHook('onClose', async () => {

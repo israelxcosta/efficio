@@ -572,7 +572,7 @@ function backupSandbox() {
       spawnSync('gpgconf', ['--kill', 'gpg-agent'], { env: { ...env, GNUPGHOME: home }, stdio: 'ignore' });
     }
   };
-  return { root, backups, daily: path.join(backups, 'diarios'), run, calls, gpg };
+  return { root, backups, daily: path.join(backups, 'diarios'), hourly: path.join(backups, 'horarios'), run, calls, gpg };
 }
 
 describe.skipIf(!HAS_GPG || !HAS_OPENSSL)('backup and restore (sandbox, fake docker, real gpg)', () => {
@@ -589,7 +589,8 @@ describe.skipIf(!HAS_GPG || !HAS_OPENSSL)('backup and restore (sandbox, fake doc
     const fresh = path.join(b.daily, files.at(-1)!);
     expect(fresh).toMatch(/efficio-\d{4}-\d{2}-\d{2}_\d{4}\.dump\.gpg$/);
     expect(mode(fresh)).toBe(0o600);
-    for (const dir of [b.backups, b.daily, path.join(b.backups, 'semanais')]) expect(mode(dir)).toBe(0o700);
+    for (const dir of [b.backups, b.hourly, b.daily, path.join(b.backups, 'semanais')]) expect(mode(dir)).toBe(0o700);
+    expect(readdirSync(b.hourly)).toEqual([files.at(-1)]);
     expect(files.some((f) => f.endsWith('.parcial'))).toBe(false);
     for (const f of files) expect(readFileSync(path.join(b.daily, f)).includes(MARKER), f).toBe(false);
 
@@ -602,12 +603,40 @@ describe.skipIf(!HAS_GPG || !HAS_OPENSSL)('backup and restore (sandbox, fake doc
     expect(b.calls()).toContain(`compose -f ${path.join(b.root, 'deploy/docker-compose.prod.yml')} --project-directory ${path.join(b.root, 'deploy')} exec -T db pg_dump -U postgres -d efficio --format=custom --compress=6`);
   });
 
+  it('backup every 4 hours (02/12/2026): later runs of the day stay in horarios/ (last 18); only the first becomes the daily', () => {
+    const b = backupSandbox();
+    const today = spawnSync('date', ['+%F'], { encoding: 'utf8' }).stdout.trim();
+    mkdirSync(b.daily, { recursive: true });
+    mkdirSync(b.hourly, { recursive: true });
+    writeFileSync(path.join(b.daily, `efficio-${today}_0000.dump.gpg`), 'primeiro do dia');
+    for (let h = 1; h <= 20; h++) writeFileSync(path.join(b.hourly, `efficio-2025-01-${String(h).padStart(2, '0')}_0230.dump.gpg`), 'antigo');
+    const r = b.run('backup.sh');
+    expect(r.status, r.stderr).toBe(0);
+    expect(readdirSync(b.daily)).toEqual([`efficio-${today}_0000.dump.gpg`]);
+    const hourly = readdirSync(b.hourly).sort();
+    expect(hourly).toHaveLength(18);
+    expect(hourly.at(-1)).toMatch(new RegExp(`^efficio-${today}_\\d{4}\\.dump\\.gpg$`));
+    expect(b.calls().some((c) => c.includes('run --rm -T migrate'))).toBe(false);
+  });
+
+  it('restore without a file takes the newest backup of horarios/ or diarios/', () => {
+    const b = backupSandbox();
+    expect(b.run('backup.sh').status).toBe(0);
+    const newest = readdirSync(b.hourly)[0]!;
+    writeFileSync(path.join(b.daily, 'efficio-2000-01-01_0230.dump.gpg'), 'antigo');
+    const before = b.calls().length;
+    expect(b.run('restaurar.sh', ['--teste'], 'SIM\n').status).toBe(0);
+    expect(newest).toMatch(/^efficio-\d{4}/);
+    expect(b.calls().slice(before).some((c) => c.includes('pg_restore'))).toBe(true);
+  });
+
   it('backup: a dump without the users table is discarded and leaves nothing behind', () => {
     const b = backupSandbox();
     const r = b.run('backup.sh', [], '', { FAKE_DUMP_NO_USERS: '1' });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain('descartado');
     expect(readdirSync(b.daily)).toEqual([]);
+    expect(readdirSync(b.hourly)).toEqual([]);
   });
 
   it('backup: refuses to run without the passphrase file (never writes an unencrypted dump)', () => {
@@ -721,7 +750,7 @@ describe('install.sh and systemd', () => {
     for (const line of ['User=efficio', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=full']) expect(unit.split('\n')).toContain(line);
     const timer = read('deploy/systemd/efficio-backup.timer');
     expect(timer).toContain('Persistent=true');
-    expect(timer).toMatch(/OnCalendar=\*-\*-\* 02:30:00 America\/Sao_Paulo/);
+    expect(timer).toMatch(/OnCalendar=\*-\*-\* 02,06,10,14,18,22:30:00 America\/Sao_Paulo/);
   });
 
   it('database roles: owner and API login are not superusers; the API login does not inherit and has timeouts; PUBLIC loses CONNECT', () => {

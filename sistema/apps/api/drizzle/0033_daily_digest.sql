@@ -1,0 +1,2 @@
+ALTER TABLE "workspace_invites" ADD COLUMN "daily_digest" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "workspace_members" ADD COLUMN "daily_digest" boolean DEFAULT true NOT NULL;

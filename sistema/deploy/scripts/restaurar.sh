@@ -3,7 +3,7 @@
 # só é trocado se você confirmar, e o antigo é guardado com outro nome (nada é apagado).
 #   ./scripts/restaurar.sh --teste [arquivo]   restaura num banco de teste, mostra contagens e o apaga
 #   ./scripts/restaurar.sh [arquivo]           restaura e, com confirmação, coloca no lugar do atual
-# Sem [arquivo], usa o backup mais recente de BACKUP_DIR/diarios.
+# Sem [arquivo], usa o backup mais recente de BACKUP_DIR/horarios ou BACKUP_DIR/diarios.
 # Servidor novo: o .env precisa ter a MESMA ENCRYPTION_MASTER_KEY da época do backup, e o arquivo de
 # senha (BACKUP_PASSPHRASE_FILE) a mesma senha de backup.
 set -euo pipefail
@@ -36,8 +36,9 @@ PASS_FILE="$(ler_env BACKUP_PASSPHRASE_FILE /opt/efficio/segredos/backup.senha)"
 [[ -s "$PASS_FILE" ]] || { echo "ERRO: senha de backup ausente em $PASS_FILE" >&2; exit 1; }
 
 if [[ -z "$arquivo" ]]; then
-  arquivo="$(find "$BACKUP_DIR/diarios" -maxdepth 1 -name 'efficio-*.dump.gpg' 2>/dev/null | sort | tail -n1)"
-  [[ -n "$arquivo" ]] || { echo "ERRO: nenhum backup em $BACKUP_DIR/diarios" >&2; exit 1; }
+  # O mais novo pelo nome (data e hora), em qualquer das duas pastas.
+  arquivo="$(find "$BACKUP_DIR/horarios" "$BACKUP_DIR/diarios" -maxdepth 1 -name 'efficio-*.dump.gpg' -printf '%f %p\n' 2>/dev/null | sort | tail -n1 | cut -d' ' -f2- || true)"
+  [[ -n "$arquivo" ]] || { echo "ERRO: nenhum backup em $BACKUP_DIR/horarios nem em $BACKUP_DIR/diarios" >&2; exit 1; }
 fi
 [[ -r "$arquivo" ]] || { echo "ERRO: não consigo ler $arquivo" >&2; exit 1; }
 

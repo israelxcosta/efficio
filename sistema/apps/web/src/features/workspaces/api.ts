@@ -56,6 +56,16 @@ export function useUpdateMemberRole() {
   });
 }
 
+/** Daily e-mail of pending tasks of a person (owner only). */
+export function useSetMemberDailyDigest() {
+  const invalidate = useInvalidateMembers();
+  return useMutation({
+    mutationFn: ({ userId, dailyDigest }: { userId: string; dailyDigest: boolean }) =>
+      api<{ dailyDigest: boolean }>(`/workspaces/current/members/${encodeURIComponent(userId)}/daily-digest`, { method: 'PUT', body: { dailyDigest } }),
+    onSuccess: invalidate,
+  });
+}
+
 /** `DELETE` path of a removal; with the member who takes over the open work (`?replacementId=`). */
 export function memberRemovalPath(userId: string, replacementId?: string): string {
   const base = `/workspaces/current/members/${encodeURIComponent(userId)}`;

@@ -175,6 +175,8 @@ export const workspaceMembers = pgTable(
      * that differ (`{ "finance": true }`). Read through `sanitizePermissionOverrides`; `{}` for the owner.
      */
     permissions: jsonb().$type<PermissionOverrides>().notNull().default({}),
+    /** E-mail of pending tasks at 08:00 on business days, set by the owner (migration 0033; jobs/daily-digest.ts). */
+    dailyDigest: boolean().notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [
@@ -202,6 +204,8 @@ export const workspaceInvites = pgTable(
     name: text(),
     /** Module access chosen in "Incluir pessoa" (only what differs from the role), applied on accept. */
     permissionOverrides: jsonb().$type<PermissionOverrides>().notNull().default({}),
+    /** Daily e-mail of pending tasks, applied on accept (migration 0033). */
+    dailyDigest: boolean().notNull().default(true),
     email: text().notNull(),
     role: text().$type<Exclude<MemberRole, 'owner'>>().notNull(),
     /** SHA-256 of the token sent by e-mail (the token itself is never stored). */

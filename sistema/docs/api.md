@@ -511,6 +511,12 @@ Uma instância da API com PostgreSQL e Caddy na mesma máquina (kit em `deploy/`
   API segue; o resultado sai numa linha `job finished` com contagens. Com um login sem `DELETE` em
   `sessions`/`open_finance_events` (AWS) a limpeza é pulada com aviso — ela também roda em cada `migrate`.
   No VPS o login da API tem esse `DELETE` (abaixo) e a limpeza roda todo dia.
+  O mesmo agendador roda às 08:00, em dias úteis (seg–sex, sem feriados nacionais), o **e-mail diário
+  de pendências** (`src/jobs/daily-digest.ts`, lock próprio): cada membro marcado recebe as tarefas
+  abertas atribuídas a ele (atrasadas, fora da meta, hoje e próximos 7 dias); sem nada na janela, sem
+  e-mail. Só o proprietário decide quem recebe (`workspace_members.daily_digest`, migração 0033;
+  `PUT /workspaces/current/members/:userId/daily-digest`, chave `members`, auditado); a pessoa não
+  desliga sozinha. "Incluir pessoa" já leva a escolha no convite.
 - Papéis do banco (`deploy/db-init/10-efficio.sh`, mesmo modelo da AWS): o `migrate` entra como
   `efficio_owner` (**não** superusuário; dono do banco e de todas as tabelas, só ele roda DDL); a API
   entra como `efficio` (`NOINHERIT`, não é dono de nada, membro de `effinance_app` só para o

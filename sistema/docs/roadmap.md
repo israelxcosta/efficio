@@ -169,6 +169,19 @@ recebido).
 
 ## 6. Anotado para fazer
 
+### Solicitar documentos ao cliente por WhatsApp e e-mail — pedido de 02/12/2026
+Nas tarefas que dependem de documentos do cliente, um botão **Solicitar** envia o pedido por WhatsApp
+ou e-mail, com a mensagem do modelo padrão (Parâmetros, com campos preenchidos pela tarefa). Ao
+solicitar, o sistema registra **a data do envio e o meio** (controle de quando foi pedido) e a tarefa
+passa para **Aguardando cliente** (envio dos documentos), seguindo o fluxo padrão a definir. Liga com
+o item 1 (WhatsApp/e-mail e modelos de mensagem) e com o portal (o cliente vê e responde ao pedido).
+
+### Entregas pendentes anotadas (02/12/2026)
+- Anexo da tarefa no Google Drive do escritório (`EFFICIO CONTABILIDADE/[EMPRESA]/[DEPARTAMENTO]/[ANO]/[MÊS]`)
+  e envio ao cliente por link de 30 dias com protocolo de acesso/download (substitui o OneDrive do item 1).
+- "Concluir com envio por e-mail" / "Concluir com envio pelo WhatsApp" (ID do grupo no cadastro do cliente).
+- Calendário de obrigações federais e estaduais importado dos portais oficiais, exibido na landing page.
+
 ### Entradas por forma de recebimento (conferência com o extrato) — pedido de 20/11/2026 · **feito em 21/11/2026** (itens 1 e 2: Relatórios → Recebimentos e forma de recebimento na baixa; item 3 segue aberto)
 Objetivo: nos relatórios financeiros, ver o total que **entrou** por forma de recebimento (Pix, boleto,
 TED/DOC, dinheiro, cartão…) e por conta, para conferir com o extrato bancário depois de dar baixa nos

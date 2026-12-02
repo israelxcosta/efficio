@@ -29,6 +29,7 @@ export function IncludePersonSheet({ open, onClose, onLink }: { open: boolean; o
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [draft, setDraft] = useState<PermissionDraft>({ role: 'viewer', overrides: {} });
+  const [dailyDigest, setDailyDigest] = useState(true);
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
   const effective = draftEffective(draft);
 
@@ -36,6 +37,7 @@ export function IncludePersonSheet({ open, onClose, onLink }: { open: boolean; o
     setName('');
     setEmail('');
     setDraft({ role: 'viewer', overrides: {} });
+    setDailyDigest(true);
     setErrors({});
   }
 
@@ -47,7 +49,7 @@ export function IncludePersonSheet({ open, onClose, onLink }: { open: boolean; o
     setErrors(next);
     if (next.name || next.email) return;
     try {
-      const invite = await create.mutateAsync({ name: name.trim(), email: email.trim(), role: draft.role, overrides: draft.overrides });
+      const invite = await create.mutateAsync({ name: name.trim(), email: email.trim(), role: draft.role, overrides: draft.overrides, dailyDigest });
       toast.success(invite.inviteUrl ? 'Convite criado. Copie o link e envie para a pessoa.' : `Convite enviado para ${invite.email}`);
       if (invite.inviteUrl) onLink(invite.inviteUrl);
       reset();
@@ -89,6 +91,13 @@ export function IncludePersonSheet({ open, onClose, onLink }: { open: boolean; o
             onChange={(role: AdjustableRole) => setDraft(setDraftRole({ role, overrides: {} }, role))}
             options={(['partner', 'editor', 'viewer'] as const).map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
           />
+        </div>
+
+        <div className="flex min-h-11 items-center justify-between gap-3">
+          <label htmlFor="include-daily-digest" className="text-body-sm text-fg">
+            E-mail diário de pendências
+          </label>
+          <Switch id="include-daily-digest" checked={dailyDigest} onCheckedChange={setDailyDigest} />
         </div>
 
         <h3 className="mt-2 text-body-sm font-semibold text-fg">Acesso aos módulos</h3>

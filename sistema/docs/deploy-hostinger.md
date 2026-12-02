@@ -274,8 +274,10 @@ Conferir no navegador: `https://efficio.com.br` abre a tela de login com cadeado
 
 ## 9. Backup diário (e teste de restauração)
 
-O backup roda todo dia às **02:30**: copia o banco inteiro (inclusive anexos), cifra com a senha dos
-backups e guarda **14 diários + 8 semanais** em `/opt/efficio/backups`.
+O backup roda **a cada 4 horas** (02:30, 06:30, 10:30, 14:30, 18:30 e 22:30): copia o banco inteiro
+(inclusive anexos), cifra com a senha dos backups e guarda em `/opt/efficio/backups` os **de 4 em 4
+horas dos últimos 3 dias** (`horarios/`), **14 diários** (`diarios/`, o primeiro de cada dia) e **8
+semanais** (`semanais/`). Leva segundos, com prioridade baixa: o sistema não fica lento.
 
 ```bash
 # 9.1 Ligar o agendamento e fazer o primeiro backup agora
@@ -476,7 +478,7 @@ mês**, mesmo sem novidades no sistema.
 | `deploy/db-init/10-efficio.sh` | na 1ª subida: `efficio_owner` (dono do banco, só migrações), `efficio` (login da API, dono de nada) e o papel do RLS |
 | `deploy/sql/grants-api.sql` | privilégios mínimos do login da API, reaplicados depois de cada migração e de cada restauração |
 | `deploy/scripts/*.sh` | `install`, `gerar-segredos`, `atualizar`, `backup`, `restaurar` |
-| `deploy/systemd/efficio-backup.*` | agendamento do backup às 02:30 |
+| `deploy/systemd/efficio-backup.*` | agendamento do backup a cada 4 horas |
 | `deploy/.env.example` | todas as variáveis do `.env`, comentadas |
 
 Decisões de segurança deste formato (vs. `docs/deploy-aws.md`): a chave mestra fica no `.env` do
