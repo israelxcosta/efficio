@@ -36,6 +36,10 @@ Na prática:
     do manual do Banco Central), `GET /office/pix-receiver` (permissão `finance`), "Cobrar por Pix" no menu do
     recebível e a opção "Incluir Pix copia e cola" na mensagem de cobrança.
   - Cobrança com baixa automática (boleto registrado, Pix com vencimento/cobv, Pix Automático) fica para depois.
+  - **Fatura de honorários (02/12/2026):** modelo A4 feito para aprovação (logo da Efficio no topo, selo do
+    Bradesco, prestador e cliente vindos dos cadastros, itens honorários + folha de pagamento somados, QR Code
+    Pix com o valor e a chave pix@efficio.com.br). Adiado pelo dono: ele vai escolher um banco com API de
+    emissão de boletos antes de implantar.
 
 ---
 
