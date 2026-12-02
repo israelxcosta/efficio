@@ -22,6 +22,7 @@ import {
   type PixKeyType,
 } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
+import { useCepAutofill } from '@/lib/cep';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Field, Input, Label } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/misc';
@@ -142,11 +143,16 @@ function OfficeForm({ office }: { office: Office }) {
     }
   }
 
+  const onCep = useCepAutofill((field, value) => setValue(field, value, { shouldDirty: true, shouldValidate: true }));
   const masked = (name: MaskedField, format: (v: string) => string, props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <Controller
       control={control}
       name={name}
-      render={({ field }) => <Input {...props} value={field.value ?? ''} onChange={(ev) => field.onChange(format(ev.target.value))} onBlur={field.onBlur} ref={field.ref} />}
+      render={({ field }) => <Input {...props} value={field.value ?? ''} onChange={(ev) => {
+            const value = format(ev.target.value);
+            field.onChange(value);
+            if (name === 'zipCode') onCep(value);
+          }} onBlur={field.onBlur} ref={field.ref} />}
     />
   );
 

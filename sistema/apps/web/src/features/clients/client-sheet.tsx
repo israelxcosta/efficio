@@ -34,6 +34,7 @@ import {
   type TaxRegime,
 } from '@effinance/shared';
 import { HelpTip } from '@/components/ui/help-tip';
+import { useCepAutofill } from '@/lib/cep';
 import { Sheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Label, Textarea } from '@/components/ui/input';
@@ -245,6 +246,7 @@ export function ClientSheet({
     }
   }
 
+  const onCep = useCepAutofill((field, value) => setValue(field, value, { shouldDirty: true, shouldValidate: true }));
   const masked = (
     name: MaskedField,
     format: (v: string) => string,
@@ -257,7 +259,11 @@ export function ClientSheet({
         <Input
           {...props}
           value={field.value ?? ''}
-          onChange={(ev) => field.onChange(format(ev.target.value))}
+          onChange={(ev) => {
+            const value = format(ev.target.value);
+            field.onChange(value);
+            if (name === 'zipCode') onCep(value);
+          }}
           onBlur={field.onBlur}
           ref={field.ref}
         />

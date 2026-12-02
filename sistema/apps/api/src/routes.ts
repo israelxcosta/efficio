@@ -8,6 +8,7 @@ import { profileRoutes } from './modules/profile/routes';
 import { unionRoutes } from './modules/unions/routes';
 import { categoryRoutes } from './modules/categories/routes';
 import { clientRoutes, cnpjRoutes } from './modules/clients/routes';
+import { cepRoutes } from './modules/cep/routes';
 import { contactRoutes } from './modules/contacts/routes';
 import { creditCardRoutes } from './modules/credit-cards/routes';
 import { dashboardRoutes } from './modules/dashboard/routes';
@@ -57,6 +58,7 @@ export const scopedRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] =
   // Yearly fee adjustment in batch: financial (`finance`), audited after its transaction commits.
   { prefix: '/fee-adjustments', plugin: feeAdjustmentRoutes },
   { prefix: '/cnpj', plugin: cnpjRoutes },
+  { prefix: '/cep', plugin: cepRoutes },
   { prefix: '/tasks', plugin: taskRoutes },
   { prefix: '/unions', plugin: unionRoutes },
   { prefix: '/deadlines', plugin: deadlineRoutes },

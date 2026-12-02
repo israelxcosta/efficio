@@ -4,7 +4,7 @@
 import type { CnpjLookupResult } from '@effinance/shared';
 
 export interface CnpjProvider {
-  readonly name: 'brasilapi' | 'fake';
+  readonly name: 'brasilapi' | 'cnpja' | 'receitaws' | 'chain' | 'fake';
   /** `cnpj`: 14 valid digits. Null when the Receita has no company with it. */
   lookup(cnpj: string): Promise<CnpjLookupResult | null>;
 }

@@ -599,6 +599,13 @@ export const clientFeeInputSchema = z.object({
 export type ClientFeeInput = z.input<typeof clientFeeInputSchema>;
 
 export const cnpjParamsSchema = z.object({ cnpj: cnpjSchema });
+/** `GET /cep/:cep`: 8 digits (with or without the hyphen). */
+export const cepParamsSchema = z.object({
+  cep: z
+    .string()
+    .transform((v) => v.replace(/\D/g, ''))
+    .refine((v) => /^\d{8}$/.test(v), { message: 'CEP inválido' }),
+});
 
 // ---------------------------------------------------------------------------
 // Transactions (contas a pagar / a receber / lançamentos)

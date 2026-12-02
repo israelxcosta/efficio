@@ -12,7 +12,9 @@ import type { Platform } from './lib/platform';
 import { FakeBillingProvider } from './modules/billing/providers/fake';
 import { BrasilApiCnpjProvider } from './modules/clients/providers/brasilapi';
 import { FakeCnpjProvider } from './modules/clients/providers/fake';
+import { ChainCnpjProvider, CnpjaOpenProvider, ReceitaWsProvider } from './modules/clients/providers/fallbacks';
 import type { CnpjProvider } from './modules/clients/providers/types';
+import { FakeCepProvider, PublicCepProvider, type CepProvider } from './modules/cep/provider';
 import { MercadoPagoProvider } from './modules/billing/providers/mercadopago';
 import { FakeOpenFinanceProvider } from './modules/open-finance/providers/fake';
 import { PluggyProvider } from './modules/open-finance/providers/pluggy';
@@ -93,13 +95,23 @@ export function createOpenFinance(env: Env): OpenFinanceSetup | null {
 export function createCnpjProvider(env: Env): CnpjProvider | null {
   const kind = env.CNPJ_PROVIDER ?? (env.NODE_ENV === 'test' ? 'fake' : 'brasilapi');
   if (kind === 'disabled') return null;
-  return kind === 'fake' ? new FakeCnpjProvider() : new BrasilApiCnpjProvider();
+  if (kind === 'fake') return new FakeCnpjProvider();
+  // BrasilAPI first; CNPJá and ReceitaWS when it refuses the server (403 to datacenter IPs) or is down.
+  return new ChainCnpjProvider([new BrasilApiCnpjProvider(), new CnpjaOpenProvider(), new ReceitaWsProvider()]);
+}
+
+/** CEP lookup follows CNPJ_PROVIDER: fake in tests, disabled when the CNPJ lookup is disabled. */
+export function createCepProvider(env: Env): CepProvider | null {
+  const kind = env.CNPJ_PROVIDER ?? (env.NODE_ENV === 'test' ? 'fake' : 'brasilapi');
+  if (kind === 'disabled') return null;
+  return kind === 'fake' ? new FakeCepProvider() : new PublicCepProvider();
 }
 
 export async function createPlatform(env: Env): Promise<Platform> {
   return {
     openFinance: createOpenFinance(env),
     cnpj: createCnpjProvider(env),
+    cep: createCepProvider(env),
     appUrl: env.APP_URL,
     relaxedRateLimits: env.NODE_ENV === 'test',
     mailer: await createMailer(env),

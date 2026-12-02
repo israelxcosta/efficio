@@ -415,6 +415,15 @@ export interface CnpjPartner {
 }
 
 /** Basic company data from the Receita Federal (CNPJ), normalized for the client form. */
+/** Address of a CEP (Correios), to fill the address fields of the forms. */
+export interface CepLookupResult {
+  zipCode: string;
+  street: string | null;
+  district: string | null;
+  city: string | null;
+  state: string | null;
+}
+
 export interface CnpjLookupResult {
   document: string;
   name: string;

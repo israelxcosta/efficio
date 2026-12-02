@@ -21,6 +21,7 @@ import {
   type UnionDetail,
 } from '@effinance/shared';
 import { HelpTip } from '@/components/ui/help-tip';
+import { useCepAutofill } from '@/lib/cep';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -138,12 +139,17 @@ export function UnionSheet({ param, onClose, onCycles }: { param: string | null;
     }
   }
 
+  const onCep = useCepAutofill((field, value) => setValue(field, value, { shouldDirty: true, shouldValidate: true }));
   const masked = (name: MaskedField, format: (v: string) => string, props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <Controller
       control={control}
       name={name}
       render={({ field }) => (
-        <Input {...props} disabled={readOnly} value={field.value ?? ''} onChange={(ev) => field.onChange(format(ev.target.value))} onBlur={field.onBlur} ref={field.ref} />
+        <Input {...props} disabled={readOnly} value={field.value ?? ''} onChange={(ev) => {
+            const value = format(ev.target.value);
+            field.onChange(value);
+            if (name === 'zipCode') onCep(value);
+          }} onBlur={field.onBlur} ref={field.ref} />
       )}
     />
   );

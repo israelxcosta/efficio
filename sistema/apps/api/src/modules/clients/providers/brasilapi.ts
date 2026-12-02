@@ -8,6 +8,8 @@ import { isISODate, onlyDigits, type CnpjLookupResult, type CnpjPartner, type Ta
 import { CnpjProviderError, type CnpjProvider } from './types';
 
 export const BRASILAPI_URL = 'https://brasilapi.com.br';
+/** Some public services refuse requests without an identification (403). */
+export const CNPJ_USER_AGENT = 'Efficio/1.0 (+https://efficio.com.br)';
 
 interface BrasilApiPartner {
   nome_socio?: unknown;
@@ -38,7 +40,7 @@ interface BrasilApiCompany {
   qsa?: unknown;
 }
 
-function text(value: unknown, max: number): string | null {
+export function text(value: unknown, max: number): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
   const clean = String(value).replace(/\s+/g, ' ').trim();
   return clean ? clean.slice(0, max) : null;
@@ -54,7 +56,7 @@ export function titleCase(value: string | null): string | null {
     .join(' ');
 }
 
-function phone(...values: unknown[]): string | null {
+export function phone(...values: unknown[]): string | null {
   for (const value of values) {
     const digits = onlyDigits(text(value, 20));
     if (digits.length === 10 || digits.length === 11) return digits;
@@ -62,13 +64,13 @@ function phone(...values: unknown[]): string | null {
   return null;
 }
 
-function email(value: unknown): string | null {
+export function email(value: unknown): string | null {
   const v = text(value, 120)?.toLowerCase() ?? null;
   return v && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : null;
 }
 
 /** "6920601" + description → "6920-6/01 — Atividades de contabilidade". */
-function activity(code: unknown, description: unknown): string | null {
+export function activity(code: unknown, description: unknown): string | null {
   const digits = onlyDigits(text(code, 10)).padStart(7, '0');
   const label = text(description, 160);
   const formatted = digits.length === 7 && digits !== '0000000' ? `${digits.slice(0, 4)}-${digits.slice(4, 5)}/${digits.slice(5)}` : null;
@@ -76,7 +78,7 @@ function activity(code: unknown, description: unknown): string | null {
   return formatted ?? label;
 }
 
-function street(type: unknown, name: unknown): string | null {
+export function street(type: unknown, name: unknown): string | null {
   const t = text(type, 30);
   const n = text(name, 100);
   if (!n) return null;
@@ -143,7 +145,7 @@ export class BrasilApiCnpjProvider implements CnpjProvider {
     let res: Response;
     try {
       res = await doFetch(`${this.options.baseUrl ?? BRASILAPI_URL}/api/cnpj/v1/${digits}`, {
-        headers: { accept: 'application/json' },
+        headers: { accept: 'application/json', 'user-agent': CNPJ_USER_AGENT },
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 10_000),
       });
     } catch {

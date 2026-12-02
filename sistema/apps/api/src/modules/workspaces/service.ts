@@ -552,7 +552,7 @@ async function assertMemberSlot(db: DbExecutor, workspaceId: string, kind: Works
 export async function createInvite(
   db: DbExecutor,
   access: Access,
-  input: { email: string; role: Exclude<MemberRole, 'owner'> },
+  input: { name?: string | null; email: string; role: Exclude<MemberRole, 'owner'> },
 ): Promise<{ invite: Invite; token: string }> {
   // Nobody grants what they do not have: the invited role's defaults must be held by the requester.
   assertGrantable(access.permissions, rolePermissions(null), rolePermissions(input.role));

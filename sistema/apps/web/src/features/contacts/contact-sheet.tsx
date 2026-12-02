@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { z } from 'zod';
 import { BR_STATES, contactInputSchema, formatCEP, formatDocument, formatPhone, type Contact } from '@effinance/shared';
 import { Sheet } from '@/components/ui/sheet';
+import { useCepAutofill } from '@/lib/cep';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -52,12 +53,17 @@ export function ContactSheet({ open, onOpenChange, contact }: { open: boolean; o
     }
   });
 
+  const onCep = useCepAutofill((field, value) => form.setValue(field, value, { shouldDirty: true, shouldValidate: true }));
   const masked = (name: 'document' | 'phone' | 'zipCode', format: (v: string) => string, props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <Controller
       control={control}
       name={name}
       render={({ field }) => (
-        <Input {...props} value={field.value ?? ''} onChange={(ev) => field.onChange(format(ev.target.value))} onBlur={field.onBlur} ref={field.ref} />
+        <Input {...props} value={field.value ?? ''} onChange={(ev) => {
+            const value = format(ev.target.value);
+            field.onChange(value);
+            if (name === 'zipCode') onCep(value);
+          }} onBlur={field.onBlur} ref={field.ref} />
       )}
     />
   );
