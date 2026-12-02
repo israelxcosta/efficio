@@ -263,7 +263,20 @@ describe('catalog: row level security and privileges', () => {
       // The one exception (migration 0025): the public onboarding page finds its link by the token's hash,
       // read-only, for the tenant role, only with the transaction setting that route alone sets — and,
       // since 0027, only while the link can be used (not revoked, not expired).
-      const extra = all.filter((p) => p.name === 'onboarding_links_public_token');
+      const extra = all.filter((p) => p.name === 'onboarding_links_public_token' || p.name === 'task_deliveries_public_token');
+      if (name === 'task_deliveries') {
+        // The same for the delivery page (`/d/<token>`, migration 0034).
+        expect(extra).toEqual([
+          {
+            name: 'task_deliveries_public_token',
+            cmd: 'r',
+            permissive: true,
+            qual: "((token_hash = NULLIF(current_setting('app.delivery_token'::text, true), ''::text)) AND (revoked_at IS NULL) AND (expires_at > now()))",
+            check: null,
+            roles: 'effinance_app',
+          },
+        ]);
+      }
       if (name === 'onboarding_links') {
         expect(extra).toEqual([
           {

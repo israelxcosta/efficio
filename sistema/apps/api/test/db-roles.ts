@@ -84,4 +84,8 @@ export const TENANT_TABLES = [
   'onboarding_client_overrides',
   'onboarding_links',
   'onboarding_accesses',
+  // Deliveries to clients (migration 0034).
+  'delivery_templates',
+  'task_deliveries',
+  'task_delivery_events',
 ] as const;

@@ -17,7 +17,7 @@
 		exclude http.log.access
 		format filter {
 			wrap json
-			request>uri regexp "^/(o|convite|api/public/onboarding|api/invites|api/open-finance/webhooks/[^/?]+)/[^/?]+" "/${1}/***"
+			request>uri regexp "^/(o|d|convite|api/public/onboarding|api/public/deliveries|api/invites|api/open-finance/webhooks/[^/?]+)/[^/?]+" "/${1}/***"
 			request>uri regexp "[?].*$" "?***"
 			request>remote_ip ip_mask {
 				ipv4 24
@@ -62,7 +62,7 @@ www.{$DOMAIN} {
 {$DOMAIN} {
 	header -Server
 	# Log de acesso minimizado (LGPD art. 6º, III; OWASP Logging): sem tokens, IP truncado, sem cabeçalhos
-	# identificadores. Tokens no caminho (links de 30 dias do onboarding /o/<token>, convites
+	# identificadores. Tokens no caminho (links de 30 dias do onboarding /o/<token> e das entregas /d/<token>, convites
 	# /convite/<token>, as rotas públicas da API e o segredo do webhook do Open Finance) viram ***;
 	# toda querystring sai (o link de redefinir senha usa #fragmento, que nem chega ao servidor).
 	# Referer sai porque, com Referrer-Policy same-origin, os assets e chamadas /api feitos pela página

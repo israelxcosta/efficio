@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
-import { CircleCheck, Copy, Ellipsis, Link2, ListChecks, Pencil, Plus, RotateCcw, Send, Trash2, X, CircleX } from 'lucide-react';
-import { formatDateBR, isoDateSchema, type OpenTaskStatus, type TaskLockedField } from '@effinance/shared';
+import { ChevronDown, CircleCheck, Copy, Ellipsis, Link2, ListChecks, Mail, MessageCircle, Pencil, Plus, RotateCcw, Send, Trash2, X, CircleX } from 'lucide-react';
+import { formatDateBR, isoDateSchema, type DeliveryChannel, type OpenTaskStatus, type TaskLockedField } from '@effinance/shared';
 import { toast } from 'sonner';
 import {
   daysOverdue,
@@ -26,6 +26,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { DeliveryDialog } from '@/features/deliveries/components/delivery-dialog';
+import { DeliveryHistory } from '@/features/deliveries/components/delivery-history';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -439,6 +441,7 @@ function TaskDetailBody({
       </Field>
       <SubtaskList task={task} readOnly={readOnly} />
       <AttachmentList task={task} readOnly={readOnly} today={options.today} />
+      <DeliveryHistory taskId={task.id} readOnly={readOnly} />
       <CommentThread task={task} me={options.me} readOnly={readOnly} />
       <TaskTimeline task={task} />
       <ReopenDialog
@@ -961,7 +964,10 @@ function DetailFooter({ task, stamp, readOnly, onClose }: { task: TaskDetail; st
   const isAdmin = can('deleteTasks');
   const [confirming, setConfirming] = useState(false);
   const [reopening, setReopening] = useState(false);
+  const [delivering, setDelivering] = useState<{ channel: DeliveryChannel; conclude: boolean } | null>(null);
   const [params, setParams] = useSearchParams();
+  // Files of a client's task go to the client as a 30-day link (e-mail or WhatsApp).
+  const canDeliver = Boolean(task.client) && task.attachments.length > 0;
   const occurrence = Boolean(task.occurrence);
   // Reopening a concluded occurrence asks the reason, and only who concluded it or an administrator may.
   const auditRecord = occurrence && task.status === 'done';
@@ -997,6 +1003,11 @@ function DetailFooter({ task, stamp, readOnly, onClose }: { task: TaskDetail; st
           >
             Copiar link
           </DropdownMenuItem>
+          {canDeliver ? (
+            <DropdownMenuItem icon={<Send />} onSelect={() => setDelivering({ channel: 'email', conclude: false })}>
+              Enviar ao cliente
+            </DropdownMenuItem>
+          ) : null}
           {menu.includes('cancel') ? (
             <DropdownMenuItem icon={<CircleX />} onSelect={() => void status.change(task, 'canceled', 'menu')}>
               Cancelar tarefa
@@ -1020,11 +1031,41 @@ function DetailFooter({ task, stamp, readOnly, onClose }: { task: TaskDetail; st
         <Button variant="outline" loading={status.savingId === task.id} onClick={() => void status.change(task, task.reopenStatus, 'toggle')}>
           <RotateCcw /> Reabrir
         </Button>
+      ) : canDeliver ? (
+        <div className="flex">
+          <Button className="rounded-r-none" loading={status.savingId === task.id} onClick={() => void status.change(task, 'done', 'toggle')}>
+            <CircleCheck /> Concluir tarefa
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button className="rounded-l-none border-l border-primary-fg/20 px-2" aria-label="Concluir com envio">
+                <ChevronDown />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="end">
+              <DropdownMenuItem icon={<Mail />} onSelect={() => setDelivering({ channel: 'email', conclude: true })}>
+                Concluir com envio por e-mail
+              </DropdownMenuItem>
+              <DropdownMenuItem icon={<MessageCircle />} onSelect={() => setDelivering({ channel: 'whatsapp', conclude: true })}>
+                Concluir com envio pelo WhatsApp
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       ) : (
         <Button loading={status.savingId === task.id} onClick={() => void status.change(task, 'done', 'toggle')}>
           <CircleCheck /> Concluir tarefa
         </Button>
       )}
+      {canDeliver ? (
+        <DeliveryDialog
+          task={task}
+          open={delivering !== null}
+          channel={delivering?.channel ?? 'email'}
+          conclude={delivering?.conclude ?? false}
+          onOpenChange={(o) => !o && setDelivering(null)}
+        />
+      ) : null}
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

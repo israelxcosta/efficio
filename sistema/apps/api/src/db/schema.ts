@@ -69,6 +69,9 @@ import type {
   OnboardingLinkChannel,
   OnboardingOverridesStored,
   OnboardingTemplateStored,
+  DeliveryChannel,
+  DeliveryEventView,
+  DeliveryRecipient,
 } from '@effinance/shared';
 
 const id = () => uuid().primaryKey().defaultRandom();
@@ -517,6 +520,8 @@ export const contacts = pgTable(
     responsibleNameHash: text(),
     responsibleEmail: text(),
     responsiblePhone: text(),
+    /** Invite link of the client's WhatsApp group (migration 0034), encrypted. */
+    whatsappGroup: text(),
     taxRegime: text().$type<TaxRegime>(),
     simplesAnnex: text().$type<SimplesAnnex>(),
     contractStartDate: calendarDate(),
@@ -597,7 +602,7 @@ export const contacts = pgTable(
     check(
       'contacts_encrypted_fields_chk',
       sql.join(
-        [t.document, t.email, t.phone, t.zipCode, t.street, t.number, t.complement, t.district, t.notes, t.responsibleName, t.responsibleEmail, t.responsiblePhone, t.inactivationNotes].map(
+        [t.document, t.email, t.phone, t.zipCode, t.street, t.number, t.complement, t.district, t.notes, t.responsibleName, t.responsibleEmail, t.responsiblePhone, t.inactivationNotes, t.whatsappGroup].map(
           (c) => sql`(${c} = '' or ${c} ~ ${sql.raw(`'${ENCRYPTED_FIELD_PATTERN}'`)})`,
         ),
         sql` and `,
@@ -2482,6 +2487,120 @@ export const onboardingAccesses = pgTable(
   ],
 );
 
+/** Messages of the deliveries to clients (Configurações → Envios), one row per workspace (migration 0034). */
+export const deliveryTemplates = pgTable(
+  'delivery_templates',
+  {
+    workspaceId: workspaceRef().primaryKey(),
+    emailSubject: text().notNull(),
+    emailBody: text().notNull(),
+    whatsappText: text().notNull(),
+    signature: text().notNull().default(''),
+    updatedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('delivery_templates_updated_by_idx').on(t.updatedBy).where(sql`${t.updatedBy} is not null`),
+    check(
+      'delivery_templates_lengths_chk',
+      sql`length(${t.emailSubject}) between 1 and 200 and length(${t.emailBody}) between 1 and 5000 and length(${t.whatsappText}) between 1 and 2000 and length(${t.signature}) <= 1000`,
+    ),
+  ],
+);
+
+/**
+ * Files of a task delivered to the client by e-mail or WhatsApp as a link valid for 30 days (migration
+ * 0034). The token travels only in the URL (`/d/<token>`); the database keeps its SHA-256.
+ */
+export const taskDeliveries = pgTable(
+  'task_deliveries',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    taskId: uuid().notNull(),
+    clientId: uuid().notNull(),
+    clientKind: text()
+      .$type<'client'>()
+      .generatedAlwaysAs(sql`'client'`),
+    tokenHash: text().notNull(),
+    channel: text().$type<DeliveryChannel>().notNull(),
+    recipient: text().$type<DeliveryRecipient>().notNull(),
+    /** Encrypted. */
+    recipientName: text(),
+    /** Encrypted: e-mail, phone digits or the group's invite link. */
+    recipientTo: text().notNull(),
+    /** The files delivered (attachments of the task at the time; a file removed since is skipped). */
+    attachmentIds: uuid().array().notNull(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    createdByName: text().notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamptz().notNull(),
+    revokedAt: timestamptz(),
+    revokedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    revokedByName: text(),
+  },
+  (t) => [
+    tenantUnique('task_deliveries', t),
+    uniqueIndex('task_deliveries_token_hash_uq').on(t.tokenHash),
+    check('task_deliveries_token_hash_chk', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    index('task_deliveries_task_idx').on(t.workspaceId, t.taskId, t.createdAt),
+    index('task_deliveries_client_idx').on(t.workspaceId, t.clientId),
+    index('task_deliveries_created_by_idx').on(t.createdBy).where(sql`${t.createdBy} is not null`),
+    index('task_deliveries_revoked_by_idx').on(t.revokedBy).where(sql`${t.revokedBy} is not null`),
+    check('task_deliveries_channel_chk', sql`${t.channel} in ('email', 'whatsapp')`),
+    check('task_deliveries_recipient_chk', sql`${t.recipient} in ('company', 'responsible', 'group') and (${t.recipient} <> 'group' or ${t.channel} = 'whatsapp')`),
+    check('task_deliveries_files_chk', sql`cardinality(${t.attachmentIds}) between 1 and 50`),
+    check('task_deliveries_expiry_chk', sql`${t.expiresAt} > ${t.createdAt}`),
+    check(
+      'task_deliveries_names_chk',
+      sql`length(${t.createdByName}) between 1 and 120 and length(${t.revokedByName}) between 1 and 120 and (${t.revokedAt} is not null or ${t.revokedByName} is null)`,
+    ),
+    encryptedCheck('task_deliveries_recipient_name_chk', t.recipientName, 2000),
+    encryptedCheck('task_deliveries_recipient_to_chk', t.recipientTo, 2000),
+    foreignKey({
+      name: 'task_deliveries_task_fk',
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [tasks.workspaceId, tasks.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'task_deliveries_client_fk',
+      columns: [t.workspaceId, t.clientId, t.clientKind],
+      foreignColumns: [contacts.workspaceId, contacts.id, contacts.kind],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** The protocol of a delivery: each opening of the page and each download (device, browser, truncated IP). */
+export const taskDeliveryEvents = pgTable(
+  'task_delivery_events',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    deliveryId: uuid().notNull(),
+    kind: text().$type<'opened' | 'downloaded'>().notNull(),
+    /** The file downloaded (no foreign key: the protocol outlives a removed file). */
+    attachmentId: uuid(),
+    at: timestamptz().notNull().defaultNow(),
+    device: text().$type<DeliveryEventView['device']>().notNull(),
+    browser: text(),
+    os: text(),
+    ip: text(),
+  },
+  (t) => [
+    tenantUnique('task_delivery_events', t),
+    index('task_delivery_events_delivery_idx').on(t.workspaceId, t.deliveryId, t.at),
+    check('task_delivery_events_kind_chk', sql`${t.kind} in ('opened', 'downloaded') and (${t.kind} = 'downloaded') = (${t.attachmentId} is not null)`),
+    check('task_delivery_events_device_chk', sql`${t.device} in ('mobile', 'tablet', 'desktop', 'unknown')`),
+    check('task_delivery_events_lengths_chk', sql`length(${t.browser}) <= 40 and length(${t.os}) <= 40 and length(${t.ip}) <= 60`),
+    foreignKey({
+      name: 'task_delivery_events_delivery_fk',
+      columns: [t.workspaceId, t.deliveryId],
+      foreignColumns: [taskDeliveries.workspaceId, taskDeliveries.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export type TaskDeliveryRow = typeof taskDeliveries.$inferSelect;
 export type UserRow = typeof users.$inferSelect;
 export type CategoryRow = typeof categories.$inferSelect;
 export type AccountRow = typeof accounts.$inferSelect;

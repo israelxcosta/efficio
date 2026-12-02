@@ -171,6 +171,10 @@ const MEMBER_ROUTES = new Set([
   'POST /api/tasks/:id/attachments',
   'GET /api/tasks/:id/attachments/:attachmentId/download',
   'DELETE /api/tasks/:id/attachments/:attachmentId',
+  // Deliveries to the client (modules/deliveries): any member who works on the task.
+  'GET /api/tasks/:id/deliveries',
+  'POST /api/tasks/:id/deliveries',
+  'DELETE /api/tasks/:id/deliveries/:deliveryId',
 ]);
 
 const concrete = (path: string) => path.replace(/:[A-Za-z]+/g, () => randomUUID());

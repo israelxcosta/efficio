@@ -64,6 +64,7 @@ import { COMMON_PASSWORD_MESSAGE, isCommonPassword } from './utils/common-passwo
 import { isISODate } from './utils/dates';
 import { OCCURRENCE_PERIOD_RE, sanitizeFileName, TASK_TIME_RE } from './utils/tasks';
 import { isValidCNPJ, isValidCPF, isValidDocument, isValidPhone, onlyDigits } from './utils/documents';
+import { whatsappGroupLink } from './utils/whatsapp';
 
 // ---------------------------------------------------------------------------
 // Primitives
@@ -281,6 +282,16 @@ const optionalPhone = () =>
     .transform((v) => (v ? onlyDigits(v) : null))
     .refine((v) => v === null || isValidPhone(v), { message: 'Telefone inválido' });
 
+/** The client's WhatsApp group: its invite link (`chat.whatsapp.com/…`), the only address that opens a group. */
+const optionalWhatsappGroup = () =>
+  z
+    .string()
+    .max(200, { message: 'Link inválido' })
+    .nullish()
+    .transform((v) => (v?.trim() ? v.trim() : null))
+    .refine((v) => v === null || whatsappGroupLink(v) !== null, { message: 'Cole o link de convite do grupo (chat.whatsapp.com/…)' })
+    .transform((v) => (v === null ? null : whatsappGroupLink(v)));
+
 /** Address and notes, shared by suppliers and clients. */
 const addressFields = {
   zipCode: z
@@ -437,6 +448,7 @@ const clientFields = {
     responsibleName: optionalText(120),
     responsibleEmail: optionalEmail(),
     responsiblePhone: optionalPhone(),
+    whatsappGroup: optionalWhatsappGroup(),
     taxRegime: z.enum(TAX_REGIMES, { message: 'Selecione o regime tributário' }),
     simplesAnnex: z
       .union([z.literal(''), z.enum(SIMPLES_ANNEXES)])
@@ -504,6 +516,7 @@ export const CLIENT_REGISTRATION_FIELDS = [
   'responsibleName',
   'responsibleEmail',
   'responsiblePhone',
+  'whatsappGroup',
   'taxRegime',
   'simplesAnnex',
   'zipCode',

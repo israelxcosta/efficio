@@ -37,6 +37,7 @@ export const CONTACT_ALL_ENCRYPTED_FIELDS = [
   'responsibleEmail',
   'responsiblePhone',
   'inactivationNotes',
+  'whatsappGroup',
 ] as const satisfies readonly (keyof ContactRow)[];
 
 const TABLE = 'contacts';

@@ -101,6 +101,7 @@ export function ClientProfile({ client: c, contractExtra, showContacts = true, s
           <ProfileItem label="Nome">{c.responsibleName}</ProfileItem>
           <ProfileItem label="E-mail">{c.responsibleEmail}</ProfileItem>
           <ProfileItem label="Telefone / WhatsApp">{c.responsiblePhone ? formatPhone(c.responsiblePhone) : null}</ProfileItem>
+          <ProfileItem label="Grupo do WhatsApp">{c.whatsappGroup ? 'Cadastrado' : null}</ProfileItem>
         </ProfileSection>
       ) : null}
 

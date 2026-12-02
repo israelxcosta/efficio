@@ -4,6 +4,7 @@ import { clientRecordRoutes } from './modules/client-records/routes';
 import { deadlineRoutes } from './modules/deadlines/routes';
 import { officeRoutes } from './modules/office/routes';
 import { clientOnboardingRoutes, onboardingTemplateRoutes, publicOnboardingRoutes } from './modules/onboarding/routes';
+import { deliveryTemplateRoutes, publicDeliveryRoutes, taskDeliveryRoutes } from './modules/deliveries/routes';
 import { profileRoutes } from './modules/profile/routes';
 import { unionRoutes } from './modules/unions/routes';
 import { categoryRoutes } from './modules/categories/routes';
@@ -68,6 +69,9 @@ export const scopedRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] =
   // Client onboarding: the template (`office` to save) and, per client, preview, adjustment, links, history.
   { prefix: '/onboarding', plugin: onboardingTemplateRoutes },
   { prefix: '/clients', plugin: clientOnboardingRoutes },
+  // Deliveries to clients: the templates (`office` to save) and, per task, send/list/revoke.
+  { prefix: '/deliveries', plugin: deliveryTemplateRoutes },
+  { prefix: '/tasks', plugin: taskDeliveryRoutes },
 ];
 
 /**
@@ -76,4 +80,5 @@ export const scopedRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] =
  */
 export const publicRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] = [
   { prefix: '/public/onboarding', plugin: publicOnboardingRoutes },
+  { prefix: '/public/deliveries', plugin: publicDeliveryRoutes },
 ];

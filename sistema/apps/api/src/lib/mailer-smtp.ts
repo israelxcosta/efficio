@@ -4,7 +4,7 @@
 // when the port is not implicit TLS, timeouts are short (a stuck server must not hold requests), and
 // neither the password nor the SMTP dialogue reaches the logs.
 
-import { oneLine, type Mailer } from './mailer';
+import { oneLine, safeReplyTo, type Mailer } from './mailer';
 
 export interface SmtpMailerOptions {
   from: string;
@@ -40,7 +40,7 @@ export type SmtpTransportOptions = ReturnType<typeof smtpTransportOptions>;
 
 /** The part of a nodemailer transport the mailer uses (tests inject a fake one). */
 export interface SmtpTransport {
-  sendMail(message: { from: string; to: string; subject: string; text: string }): Promise<unknown>;
+  sendMail(message: { from: string; to: string; subject: string; text: string; replyTo?: string }): Promise<unknown>;
 }
 
 export type SmtpTransportFactory = (options: SmtpTransportOptions) => SmtpTransport;
@@ -65,7 +65,8 @@ export async function createSmtpMailer(options: SmtpMailerOptions, factory?: Smt
     delivers: true,
     async send(message) {
       try {
-        await transport.sendMail({ from: options.from, to: message.to, subject: oneLine(message.subject), text: message.text });
+        const replyTo = safeReplyTo(message.replyTo);
+        await transport.sendMail({ from: options.from, to: message.to, subject: oneLine(message.subject), text: message.text, ...(replyTo ? { replyTo } : {}) });
       } catch (error) {
         throw deliveryError(error);
       }

@@ -1529,6 +1529,31 @@ Porte de `Attachment` + `fileSignature.js` + `zipLimit.js` (`attachments.ts`, `f
 - Qualquer membro anexa; remover é de quem anexou ou de um administrador. Antivírus não há (§18, item
   10 da spec).
 
+## Entregas ao cliente (migrações 0034)
+
+Os arquivos de uma tarefa vão ao cliente como **link do escritório válido por 30 dias** (`/d/<token>`),
+por e-mail ou WhatsApp, e cada abertura e download fica registrado (o protocolo do envio).
+
+- `GET/PUT /deliveries/templates`: modelos de mensagem (Configurações → Envios). Todos leem; salvar
+  exige `office`. Chaves: `{cliente}`, `{tarefa}`, `{competencia}`, `{departamento}`, `{arquivos}`,
+  `{link}`, `{validade}`, `{responsavel}`, `{escritorio}`; o texto do e-mail e o do WhatsApp precisam
+  de `{link}`. Sem modelo salvo, valem os de fábrica (`DEFAULT_DELIVERY_TEMPLATES`).
+- `POST /tasks/:id/deliveries` `{ channel: email|whatsapp, recipient: company|responsible|group,
+  attachmentIds, conclude }`: a tarefa precisa de cliente; o destino vem do cadastro (e-mail ou
+  celular da empresa/responsável, ou o link de convite do grupo do WhatsApp, `contacts.whatsapp_group`,
+  cifrado). **E-mail**: o servidor envia (remetente do `MAILER`, Reply-To = e-mail do escritório);
+  se o envio falha, nada é gravado. **WhatsApp**: devolve `openUrl` (`wa.me/<número>?text=…` ou o link
+  do grupo, com a mensagem copiada pela tela). `conclude: true` conclui a tarefa na mesma transação
+  ("Concluir com envio por e-mail/pelo WhatsApp"). Auditado (`delivery.created`).
+- `GET /tasks/:id/deliveries` (histórico com o protocolo) e `DELETE /tasks/:id/deliveries/:deliveryId`
+  (revoga o link; `delivery.revoked`). Qualquer membro que trabalha na tarefa.
+- Público, sem sessão: `GET /public/deliveries/:token` (escritório, cliente, tarefa, competência,
+  arquivos) e `GET /public/deliveries/:token/files/:fileId` (download como anexo, só dos arquivos do
+  envio). Token só no caminho, banco guarda o SHA-256; RLS: política `task_deliveries_public_token`
+  (`app.delivery_token`, só o envio ativo). Inválido, expirado e revogado = o mesmo 404. Cada abertura
+  e download grava dispositivo, navegador, sistema e IP truncado (mesmo visitante em 30 min conta uma
+  vez; até 1000 registros por envio). O Caddy tira o token do log (`/d/***`, `/api/public/deliveries/***`).
+
 ## Anotações pessoais (fase 2)
 
 Porte de `UserNote` (`notes.ts`): título e texto (até 200 e 20 000 caracteres) **cifrados**; toda

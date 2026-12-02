@@ -15,6 +15,7 @@ const MfaEnrollmentPage = lazy(() => import('@/features/auth/pages/mfa-enrollmen
 const InvitePage = lazy(() => import('@/features/workspaces/pages/invite'));
 // Client onboarding sent by the office (no login; `#/o/<token>` in the demo).
 const PublicOnboardingPage = lazy(() => import('@/features/onboarding/pages/public-onboarding'));
+const PublicDeliveryPage = lazy(() => import('@/features/deliveries/pages/public-delivery'));
 const TermsPage = lazy(() => import('@/features/legal/pages/legal').then((m) => ({ default: m.TermsPage })));
 const PrivacyPage = lazy(() => import('@/features/legal/pages/legal').then((m) => ({ default: m.PrivacyPage })));
 const DashboardPage = lazy(() => import('@/features/dashboard/pages/dashboard'));
@@ -84,6 +85,7 @@ export const routes: RouteObject[] = [
   { path: '/termos', element: <TermsPage /> },
   { path: '/privacidade', element: <PrivacyPage /> },
   { path: '/o/:token', element: <PublicOnboardingPage /> },
+  { path: '/d/:token', element: <PublicDeliveryPage /> },
   // The office's public site, signed in or not (visitors also get it at `/`, see AppShell).
   { path: SITE_PATH, element: <SitePage /> },
   {

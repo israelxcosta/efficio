@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router';
-import { CreditCard, Plug, Presentation, ShieldCheck, ShieldEllipsis, Stamp, UserRound, Users } from 'lucide-react';
+import { CreditCard, Plug, Presentation, Send, ShieldCheck, ShieldEllipsis, Stamp, UserRound, Users } from 'lucide-react';
 import { BILLING_ENABLED, WORKSPACE_KIND_LABELS } from '@effinance/shared';
 import { PageHeader } from '@/components/ui/misc';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -14,8 +14,9 @@ import { PrivacyTab } from '../tabs/privacy-tab';
 import { IntegrationsTab } from '../tabs/integrations-tab';
 import { OfficeTab } from '@/features/office/components/office-tab';
 import { OnboardingSettingsTab } from '@/features/onboarding/components/onboarding-settings-tab';
+import { DeliveryTemplatesTab } from '@/features/deliveries/components/delivery-templates-tab';
 
-const TABS = ['perfil', 'seguranca', 'membros', 'escritorio', 'onboarding', 'assinatura', 'integracoes', 'privacidade'] as const;
+const TABS = ['perfil', 'seguranca', 'membros', 'escritorio', 'onboarding', 'envios', 'assinatura', 'integracoes', 'privacidade'] as const;
 type Tab = (typeof TABS)[number];
 /** Collaborators (no finance access) see Perfil, Segurança, Membros and Privacidade (spec §2.6). */
 const ADMIN_TABS: readonly Tab[] = ['assinatura', 'integracoes'];
@@ -27,7 +28,7 @@ const ADMIN_TABS: readonly Tab[] = ['assinatura', 'integracoes'];
 export function settingsTabsFor(canAccessFinance: boolean, canOffice = false): readonly Tab[] {
   return TABS.filter((t) => {
     if (t === 'assinatura' && !BILLING_ENABLED) return false;
-    return t === 'escritorio' || t === 'onboarding' ? canOffice : canAccessFinance || !ADMIN_TABS.includes(t);
+    return t === 'escritorio' || t === 'onboarding' || t === 'envios' ? canOffice : canAccessFinance || !ADMIN_TABS.includes(t);
   });
 }
 
@@ -90,6 +91,7 @@ export default function SettingsPage() {
             { value: 'membros' as const, label: 'Membros', icon: <Users /> },
             { value: 'escritorio' as const, label: 'Escritório', icon: <Stamp /> },
             { value: 'onboarding' as const, label: 'Onboarding', icon: <Presentation /> },
+            { value: 'envios' as const, label: 'Envios', icon: <Send /> },
             { value: 'assinatura' as const, label: 'Assinatura', icon: <CreditCard /> },
             { value: 'integracoes' as const, label: 'Integrações', icon: <Plug /> },
             { value: 'privacidade' as const, label: 'Privacidade', icon: <ShieldEllipsis /> },
@@ -101,6 +103,7 @@ export default function SettingsPage() {
       {tab === 'membros' ? <MembersTab /> : null}
       {tab === 'escritorio' ? <OfficeTab /> : null}
       {tab === 'onboarding' ? <OnboardingSettingsTab /> : null}
+      {tab === 'envios' ? <DeliveryTemplatesTab /> : null}
       {tab === 'assinatura' ? <SubscriptionTab /> : null}
       {tab === 'integracoes' ? <IntegrationsTab /> : null}
       {tab === 'privacidade' ? <PrivacyTab /> : null}

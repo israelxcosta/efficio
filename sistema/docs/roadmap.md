@@ -41,6 +41,10 @@ Na prática:
 
 ## 1. Anexos no OneDrive + envio por e-mail e WhatsApp
 
+**Feito em 02/12/2026** (exceto a cópia no Drive, em andamento): link de 30 dias com protocolo, envio
+por e-mail e WhatsApp (grupo do cliente), modelos em Configurações → Envios e "Concluir com envio". Ver
+`api.md` → "Entregas ao cliente". O armazenamento passou a ser o **Google Drive** do escritório.
+
 **Pedido (13/11/2026):** ao anexar um documento numa tarefa, salvar no OneDrive na pasta do cliente,
 no padrão `NOME EMPRESA/DEPARTAMENTO/ANO/MÊS`, e ter a opção de enviar o documento por e-mail e por WhatsApp.
 

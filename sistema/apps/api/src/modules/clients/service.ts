@@ -81,6 +81,7 @@ const CLIENT_INPUT_ENCRYPTED_FIELDS = [
   'responsibleName',
   'responsibleEmail',
   'responsiblePhone',
+  'whatsappGroup',
 ] as const satisfies readonly (keyof ClientInput)[];
 
 function toFee(row: ClientFeeRow, contractStart: string): ClientFee {
@@ -132,6 +133,7 @@ async function toClient(
     responsibleName: plain.responsibleName,
     responsibleEmail: plain.responsibleEmail,
     responsiblePhone: plain.responsiblePhone,
+    whatsappGroup: plain.whatsappGroup,
     taxRegime: plain.taxRegime!,
     simplesAnnex: plain.simplesAnnex,
     contractStartDate: contractStart,

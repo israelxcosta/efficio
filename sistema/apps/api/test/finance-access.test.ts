@@ -60,6 +60,8 @@ const OPEN_MODULES = new Set([
   'profile',
   // Client onboarding: template (`office` to save), public page (no session).
   'onboarding',
+  // Deliveries to clients: templates (`office` to save); per task under /tasks; public page under /public.
+  'deliveries',
   'public',
 ]);
 /** Financial routes inside open modules (the fee periods, the contract of a client and its issues). */

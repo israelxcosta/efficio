@@ -8,6 +8,14 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Where the client's answer goes (deliveries: the office's e-mail, never the no-reply sender). */
+  replyTo?: string;
+}
+
+/** A single plain address for Reply-To (no display name, no line breaks, no list): anything else is dropped. */
+export function safeReplyTo(value: string | null | undefined): string | undefined {
+  const v = value?.trim();
+  return v && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(v) && v.length <= 254 ? v : undefined;
 }
 
 /** Header-safe single line (subjects may carry user-chosen names such as a workspace's). */
@@ -55,7 +63,7 @@ export class WebhookMailer implements Mailer {
         'content-type': 'application/json',
         ...(this.secret ? { authorization: `Bearer ${this.secret}` } : {}),
       },
-      body: JSON.stringify({ from: this.from, ...message, subject: oneLine(message.subject) }),
+      body: JSON.stringify({ from: this.from, ...message, subject: oneLine(message.subject), replyTo: safeReplyTo(message.replyTo) }),
     });
     if (!res.ok) throw new Error(`Mail webhook respondeu ${res.status}`);
   }

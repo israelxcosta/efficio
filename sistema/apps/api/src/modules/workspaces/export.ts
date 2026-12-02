@@ -34,6 +34,9 @@ import {
   onboardingAccesses,
   onboardingClientOverrides,
   onboardingLinks,
+  deliveryTemplates,
+  taskDeliveries,
+  taskDeliveryEvents,
   onboardingTemplates,
   unionClients,
   unionConventions,
@@ -79,6 +82,7 @@ const OFFICE_ENCRYPTED = ['responsibleDocument', 'responsibleEmail', 'responsibl
  * other personal data of the export (the responsible's CPF above); the token hash never leaves.
  */
 const ONBOARDING_LINK_ENCRYPTED = ['recipientName', 'recipientTo', 'confirmedName', 'confirmedCpf'] as const;
+const DELIVERY_ENCRYPTED = ['recipientName', 'recipientTo'] as const;
 /** History entries without `seq` (a sequence shared by every workspace). */
 const { seq: _seq, ...eventColumns } = getTableColumns(taskEvents);
 
@@ -155,6 +159,18 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
         onboardingLinkRows.map(({ tokenHash: _token, ...r }) => cipher.decryptFields('onboarding_links', r, ONBOARDING_LINK_ENCRYPTED)),
       ),
       onboardingAccesses: onboardingAccessRows,
+    };
+    // Deliveries to clients (migration 0034): the templates, each delivery (without the token hash) and
+    // its protocol of openings and downloads (IP already truncated).
+    const [deliveryTemplateRows, deliveryRows, deliveryEventRows] = await Promise.all([
+      tx.select().from(deliveryTemplates),
+      tx.select().from(taskDeliveries).orderBy(asc(taskDeliveries.taskId), asc(taskDeliveries.createdAt)),
+      tx.select().from(taskDeliveryEvents).orderBy(asc(taskDeliveryEvents.deliveryId), asc(taskDeliveryEvents.at)),
+    ]);
+    const deliveries = {
+      deliveryTemplates: deliveryTemplateRows[0] ?? null,
+      taskDeliveries: await Promise.all(deliveryRows.map(({ tokenHash: _token, ...r }) => cipher.decryptFields('task_deliveries', r, DELIVERY_ENCRYPTED))),
+      taskDeliveryEvents: deliveryEventRows,
     };
     const phase3 = {
       clientDocuments: await Promise.all(
@@ -263,6 +279,7 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
       ),
       ...phase3,
       ...onboarding,
+      ...deliveries,
       taskNotes: await Promise.all(
         noteRows.map(async (r) => ({
           ...r,

@@ -98,7 +98,7 @@ describe('RLS e papéis (inclui as colunas de 0028 conciliação e 0029 request_
     const tables = await rows<{ name: string; rls: boolean; force: boolean; policies: string[] }>(sql`
       select c.relname as name, c.relrowsecurity as rls, c.relforcerowsecurity as force,
              coalesce(array(select pg_get_expr(p.polqual, p.polrelid) from pg_policy p where p.polrelid = c.oid
-                             and p.polname not in ('onboarding_links_public_token')), '{}') as policies
+                             and p.polname not in ('onboarding_links_public_token', 'task_deliveries_public_token')), '{}') as policies
         from pg_class c
        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
          and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'workspace_id' and not a.attisdropped)`);

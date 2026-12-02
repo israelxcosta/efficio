@@ -1,4 +1,4 @@
-import { oneLine, type Mailer } from './mailer';
+import { oneLine, safeReplyTo, type Mailer } from './mailer';
 
 export async function createSesMailer(options: { from: string; region?: string }): Promise<Mailer> {
   const { SESv2Client, SendEmailCommand } = await import('@aws-sdk/client-sesv2');
@@ -11,6 +11,7 @@ export async function createSesMailer(options: { from: string; region?: string }
         new SendEmailCommand({
           FromEmailAddress: options.from,
           Destination: { ToAddresses: [message.to] },
+          ...(safeReplyTo(message.replyTo) ? { ReplyToAddresses: [safeReplyTo(message.replyTo)!] } : {}),
           Content: {
             Simple: {
               Subject: { Data: oneLine(message.subject), Charset: 'UTF-8' },

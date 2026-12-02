@@ -82,6 +82,9 @@ export const qk = {
   onboardingDocument: (id: string) => ['clients', 'onboarding', 'document', id] as const,
   onboardingHistory: (id: string) => ['clients', 'onboarding', 'history', id] as const,
   publicOnboarding: (token: string) => ['public-onboarding', token] as const,
+  deliveryTemplates: ['deliveries', 'templates'] as const,
+  taskDeliveries: (taskId: string) => ['deliveries', 'task', taskId] as const,
+  publicDelivery: (token: string) => ['public-delivery', token] as const,
   /** Yearly fee adjustment in batch: under `clients` too (a fee period change moves the preview and the letters). */
   feeAdjustmentPreview: (month: string) => ['clients', 'fee-adjustments', 'preview', month] as const,
   feeAdjustments: (params?: Params) => ['clients', 'fee-adjustments', 'list', params ?? {}] as const,

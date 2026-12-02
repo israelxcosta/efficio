@@ -64,6 +64,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   'onboarding.template_updated': 'Modelo de onboarding alterado',
   'onboarding.overrides_updated': 'Onboarding do cliente ajustado',
   'onboarding.link_created': 'Link de onboarding enviado',
+  'delivery.created': 'Documentos enviados ao cliente',
+  'delivery.revoked': 'Link de envio revogado',
+  'delivery.templates_updated': 'Modelos de envio alterados',
   'onboarding.link_revoked': 'Link de onboarding revogado',
   'onboarding.confirmed': 'Leitura do onboarding confirmada pelo cliente',
 };

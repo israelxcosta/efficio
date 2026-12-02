@@ -98,6 +98,7 @@ function defaults(c?: Client | null): FormIn {
     responsibleName: c?.responsibleName ?? '',
     responsibleEmail: c?.responsibleEmail ?? '',
     responsiblePhone: c?.responsiblePhone ? formatPhone(c.responsiblePhone) : '',
+    whatsappGroup: c?.whatsappGroup ?? '',
     // No default regime: it has to be confirmed for each company.
     taxRegime: (c?.taxRegime ?? '') as TaxRegime,
     simplesAnnex: c?.simplesAnnex ?? '',
@@ -666,6 +667,23 @@ export function ClientSheet({
             })}
           </Field>
         </div>
+        <Field label="Grupo do WhatsApp" error={e.whatsappGroup?.message}>
+          <Controller
+            control={control}
+            name="whatsappGroup"
+            render={({ field }) => (
+              <Input
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                placeholder="https://chat.whatsapp.com/…"
+                value={field.value ?? ''}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
+          />
+        </Field>
 
         <p className="eyebrow mt-2 text-brand-text">Endereço</p>
         <div className="grid gap-3 sm:grid-cols-[160px_minmax(0,1fr)]">
