@@ -44,7 +44,7 @@ main() {
   # restauração (./scripts/restaurar.sh) volta ao estado de minutos antes. Falhou? Nada é alterado.
   if [[ -n "$(dc ps -q db 2>/dev/null)" ]]; then
     echo "==> Backup antes da atualização"
-    if ! "$DEPLOY_DIR/scripts/backup.sh"; then
+    if ! "$DEPLOY_DIR/scripts/backup.sh" --antes-de-atualizar; then
       echo "ERRO: o backup falhou; a atualização foi interrompida e o sistema no ar não mudou." >&2
       exit 1
     fi

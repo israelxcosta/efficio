@@ -1,5 +1,11 @@
 # Segurança — auditoria de 19–20/11/2026
 
+> **Atualização de 02/12/2026:** `auditoria-2026-12-02.md` auditou a v2026.12.3: membros, e-mail
+> diário, entregas ao cliente (link público, e-mail, WhatsApp), Google Drive e backup a cada 4 horas.
+> Foram 6 agentes em paralelo, mais as varreduras automáticas. Resultado: 0 crítico/alto. Os 7 médios
+> e os baixos foram corrigidos, com teste de regressão. O Drive e os envios agora constam da política
+> de privacidade.
+
 > **Atualização de 01/12/2026:** `auditoria-2026-11-30.md` é a auditoria completa com 6 agentes:
 > login/2FA, permissões, dados/LGPD, navegador, servidor de produção e teste de invasão. Resultado:
 > 0 crítico/alto. Médios: 3 de login, 2 de dados, 2 de servidor e 1 do teste de invasão, todos

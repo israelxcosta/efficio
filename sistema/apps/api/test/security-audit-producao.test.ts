@@ -834,3 +834,238 @@ describe('supply chain', () => {
     expect(lock).not.toMatch(/tarball:|git\+|codeload\.github\.com/);
   });
 });
+
+// ------------------------------------------------------------------------------------------------
+// Auditoria 02/12/2026 (security-producao-vps + security-infra-supply-chain): só o que mudou desde
+// 74b060a — backup a cada 4 horas (horarios/diarios/semanais), backup antes da atualização, Google Drive
+// (GOOGLE_CLIENT_ID/SECRET, saída para oauth2/www.googleapis.com), entregas (/d/<token>) e os agendadores.
+// `it.fails` = achado aberto: afirma a propriedade desejada e falha até a correção.
+// ------------------------------------------------------------------------------------------------
+
+/** Fake docker with a slow pg_dump (DUMP_SLEEP seconds between the two halves; TAG marks the run). */
+const FAKE_DOCKER_SLOW = [
+  '#!/usr/bin/env bash',
+  'printf "%s\\n" "$*" >>"$FAKE_DOCKER_LOG"',
+  'args=" $* "',
+  'case "$args" in',
+  '  *" pg_dump "*) printf "PGDMP %s-1\\n" "${TAG:-x}"; sleep "${DUMP_SLEEP:-0}"; printf "PGDMP %s-2\\n" "${TAG:-x}" ;;',
+  '  *" pg_restore "*"--list"*) data="$(cat)"; [[ "$data" == PGDMP* ]] || exit 1; echo "215; 0 16400 TABLE DATA public users postgres" ;;',
+  '  *" pg_restore "*) data="$(cat)"; [[ "$data" == PGDMP* ]] || exit 1 ;;',
+  '  *" psql "*) cat >/dev/null; echo " usuários | 1" ;;',
+  'esac',
+  'exit 0',
+  '',
+].join('\n');
+
+/** Logger blocks of the Caddyfile: each `format filter` with its own request>uri rules. */
+function caddyLoggers(caddy: string): { name: string; mask: (uri: string) => string }[] {
+  return [...caddy.matchAll(/\n(\t*)log( default)? \{\n([\s\S]*?)\n\1\}/g)].map((m) => {
+    const rules = [...m[3]!.matchAll(/request>uri regexp "([^"]+)" "([^"]+)"/g)].map((r) => ({
+      re: new RegExp(r[1]!),
+      to: r[2]!.replace(/\$\{(\d+)\}/g, '$$$1'),
+    }));
+    return { name: m[2] ? 'log default (erros)' : 'log do site (acesso)', mask: (uri: string) => rules.reduce((u, r) => u.replace(r.re, r.to), uri) };
+  });
+}
+
+describe('auditoria 02/12/2026 — backup a cada 4 h, Google Drive, entregas e agendadores', () => {
+  const caddy = read('deploy/Caddyfile');
+
+  it('Caddy: há os dois loggers e ambos tiram a querystring do callback OAuth do Google (code/state nunca no log)', () => {
+    const loggers = caddyLoggers(caddy);
+    expect(loggers.map((l) => l.name).sort()).toEqual(['log default (erros)', 'log do site (acesso)']);
+    for (const l of loggers) {
+      expect(l.mask('/api/public/drive/google/callback?code=4/0AQSTgQ-segredo&state=ws.user.1.n.mac&scope=x'), l.name).toBe(
+        '/api/public/drive/google/callback?***',
+      );
+      expect(l.mask('/api/public/drive/google/callback?error=access_denied&state=s'), l.name).toBe('/api/public/drive/google/callback?***');
+    }
+  });
+
+  it('CORRIGIDO P1 (Média): o log de ACESSO do site não mascara o token das entregas (/d/<token>, /api/public/deliveries/<token>)', () => {
+    // Só o `log default` (linha 20) ganhou `d` e `api/public/deliveries`; o `log` do site (linha 75), que
+    // registra TODA requisição, ficou com a regra antiga. O token vale 30 dias e abre os documentos do
+    // cliente; no banco só existe o hash (token_hash), então o log é a única cópia em claro no servidor.
+    // Os testes antigos não pegaram: um aplica as regras dos dois loggers juntas, o outro lê só a primeira.
+    for (const l of caddyLoggers(caddy)) {
+      expect(l.mask('/d/Tok3n_secreto-30dias'), l.name).toBe('/d/***');
+      expect(l.mask('/api/public/deliveries/Tok3n_secreto-30dias'), l.name).toBe('/api/public/deliveries/***');
+      expect(l.mask('/api/public/deliveries/Tok3n_secreto-30dias/files/0b7c6a3e-1111-4222-8333-944445555666'), l.name).toBe(
+        '/api/public/deliveries/***/files/0b7c6a3e-1111-4222-8333-944445555666',
+      );
+    }
+  });
+
+  it('API: o log de requisição redige code/state do callback do Google (só chaves conhecidas mantêm valor)', async () => {
+    const { sanitizeUrl } = (await import('../src/lib/log')) as { sanitizeUrl: (u: string) => string };
+    const out = sanitizeUrl('/api/public/drive/google/callback?code=4/0AQSTgQ-segredo&state=ws.user.1.n.mac');
+    expect(out).not.toContain('segredo');
+    expect(out).not.toContain('mac');
+    expect(out).toBe('/api/public/drive/google/callback?code=[redacted]&state=[redacted]');
+  });
+
+  it('CORRIGIDO P2 (Média): o log de requisição da API (pino, nível info) grava o token das entregas em claro', async () => {
+    // apps/api/src/lib/log.ts sanitizeUrl mascara convites, onboarding e webhooks, mas não /public/deliveries/.
+    // Com LOG_LEVEL=info, cada abertura e cada download do link entra no `docker compose logs api`.
+    const { sanitizeUrl } = (await import('../src/lib/log')) as { sanitizeUrl: (u: string) => string };
+    expect(sanitizeUrl('/api/public/deliveries/Tok3n_secreto-30dias')).not.toContain('Tok3n_secreto');
+    expect(sanitizeUrl('/api/public/deliveries/Tok3n_secreto-30dias/files/0b7c6a3e-1111-4222-8333-944445555666')).not.toContain('Tok3n_secreto');
+  });
+
+  describe.skipIf(!HAS_GPG || !HAS_OPENSSL)('backup.sh (sandbox, docker falso, gpg real)', () => {
+    /** Sandbox with fake rclone (always fails) and fake curl (records the monitor pings). */
+    function withRemote() {
+      const b = backupSandbox();
+      const bin = path.join(b.root, 'bin');
+      const pings = path.join(b.root, 'pings.log');
+      writeFileSync(path.join(bin, 'rclone'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>"${b.root}/rclone.log"\nexit 1\n`);
+      writeFileSync(path.join(bin, 'curl'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>"${pings}"\nexit 0\n`);
+      chmodSync(path.join(bin, 'rclone'), 0o755);
+      chmodSync(path.join(bin, 'curl'), 0o755);
+      const envFile = path.join(b.root, 'deploy/.env');
+      writeFileSync(
+        envFile,
+        readFileSync(envFile, 'utf8').replace('RCLONE_REMOTE=', 'RCLONE_REMOTE=gdrive:Efficio-backups').replace('BACKUP_PING_URL=', 'BACKUP_PING_URL=https://hc-ping.com/x'),
+      );
+      return { ...b, pings: () => (existsSync(pings) ? readFileSync(pings, 'utf8').trim().split('\n') : []) };
+    }
+
+    it('CORRIGIDO P3 (Média): a cópia fora do servidor falha e o monitor recebe "ok" no backup seguinte (falha escondida para sempre)', () => {
+      // O rclone só roda no primeiro backup do dia; se ele falha, o status 1 suprime o ping daquele run,
+      // mas os 5 runs seguintes do dia não tentam a cópia e mandam o ping de sucesso. Com o "check diário"
+      // do guia (healthchecks.io), um rclone quebrado (token do Drive expirado) nunca alerta.
+      const b = withRemote();
+      const first = b.run('backup.sh');
+      expect(first.status).toBe(1);
+      expect(first.stderr).toContain('a cópia para gdrive:Efficio-backups falhou');
+      expect(b.pings()).toEqual([]);
+      const second = b.run('backup.sh');
+      // Corrigido: o backup seguinte tenta a cópia de novo (e acusa a falha); sem cópia fora do servidor
+      // no dia, nenhum ping de sucesso.
+      expect(second.status).toBe(1);
+      expect(b.pings()).toEqual([]);
+    });
+
+    it('CORRIGIDO P4 (Baixa): dois backups no mesmo minuto (timer + atualizar.sh ou manual) corrompem o arquivo já conferido', () => {
+      // Sem flock e com o mesmo nome (.parcial e final só têm data e minuto): os dois gpg escrevem no mesmo
+      // arquivo; o segundo confere, renomeia e o primeiro continua escrevendo no mesmo inode. O restaurar.sh
+      // escolhe justamente esse (horarios/ vence diarios/ no empate do nome).
+      const b = backupSandbox();
+      writeFileSync(path.join(b.root, 'bin/docker'), FAKE_DOCKER_SLOW);
+      const script = path.join(b.root, 'deploy/scripts/backup.sh');
+      const r = spawnSync(
+        'bash',
+        [
+          '-c',
+          // Longe da virada do minuto, para os dois terem o mesmo carimbo.
+          `while (( 10#$(date +%S) > 50 )); do sleep 1; done
+           TAG=A DUMP_SLEEP=4 bash "${script}" >"${b.root}/a.out" 2>&1 &
+           sleep 1
+           TAG=B bash "${script}" >"${b.root}/b.out" 2>&1
+           wait`,
+        ],
+        { encoding: 'utf8', env: { PATH: `${path.join(b.root, 'bin')}:${process.env.PATH ?? ''}`, HOME: b.root, TMPDIR: b.root, FAKE_DOCKER_LOG: path.join(b.root, 'docker.log') } },
+      );
+      expect(r.status).toBe(0);
+      const files = [b.hourly, b.daily].flatMap((d) => readdirSync(d).map((f) => path.join(d, f)));
+      expect(files.length).toBeGreaterThan(0);
+      for (const f of files) expect(b.gpg(['--decrypt', f]).status, `${f}\n${readFileSync(path.join(b.root, 'a.out'), 'utf8')}`).toBe(0);
+      expect(read('deploy/scripts/backup.sh')).toMatch(/\bflock\b/);
+    }, 30_000);
+
+    it('CORRIGIDO P5 (Baixa): o backup antes da atualização aplica as migrações NOVAS antes do `up` (o 1º do dia roda o migrate)', () => {
+      // atualizar.sh: `dc build api` (efficio-api:local já é a versão nova) → backup.sh → `dc up`. No primeiro
+      // backup do dia, backup.sh roda `dc run --rm -T migrate` (limpeza de retenção) com a imagem nova: as
+      // migrações entram com a API antiga no ar, sem o serviço grants e com a saída descartada (>/dev/null);
+      // o comentário "Falhou? Nada é alterado" deixa de valer.
+      const atualizar = read('deploy/scripts/atualizar.sh');
+      const build = atualizar.indexOf('dc build api');
+      const call = atualizar.match(/^\s*if ! "\$DEPLOY_DIR\/scripts\/backup\.sh"(.*?); then$/m)!;
+      const up = atualizar.indexOf('dc up -d');
+      expect(build).toBeGreaterThan(0);
+      expect(build).toBeLessThan(call.index!);
+      expect(call.index!).toBeLessThan(up);
+      const args = call[1]!.trim().split(/\s+/).filter(Boolean);
+      const b = backupSandbox();
+      const r = b.run('backup.sh', args);
+      expect(r.status, r.stderr).toBe(0);
+      // Propriedade desejada: chamado pelo atualizar.sh, o backup não roda o migrate.
+      expect(b.calls().some((c) => c.includes('run --rm -T migrate'))).toBe(false);
+    });
+
+    it('CORRIGIDO P6 (Baixa): o primeiro do dia é copiado (cp -p) em vez de ligado: 40 cópias cheias do banco com anexos no disco do KVM 1', () => {
+      // 18 horários + 14 diários + 8 semanais; o diário/semanal é o mesmo conteúdo do horário. Com o banco
+      // de 1 GB são ~40 GB num disco de 50 GB (antes eram 22). Disco cheio derruba o PostgreSQL; o script só
+      // avisa abaixo de 2 GB livres e grava mesmo assim. `ln` (mesmo inode, mesma permissão 0600) economiza.
+      const b = backupSandbox();
+      expect(b.run('backup.sh').status).toBe(0);
+      const [name] = readdirSync(b.daily);
+      expect(statSync(path.join(b.daily, name!)).ino).toBe(statSync(path.join(b.hourly, name!)).ino);
+    });
+
+    it('permissões continuam 0600/0700 nas três pastas; nada em claro; o .parcial não sobra', () => {
+      const b = backupSandbox();
+      expect(b.run('backup.sh').status).toBe(0);
+      expect(b.run('backup.sh').status).toBe(0);
+      for (const d of [b.backups, b.hourly, b.daily, path.join(b.backups, 'semanais')]) expect(mode(d)).toBe(0o700);
+      for (const d of [b.hourly, b.daily, path.join(b.backups, 'semanais')]) {
+        for (const f of readdirSync(d)) {
+          expect(f).toMatch(/^efficio-\d{4}-\d{2}-\d{2}_\d{4}\.dump\.gpg$/);
+          expect(mode(path.join(d, f))).toBe(0o600);
+          expect(readFileSync(path.join(d, f)).includes(MARKER)).toBe(false);
+        }
+      }
+      expect(readdirSync(b.daily)).toHaveLength(1);
+    });
+  });
+
+  it('systemd: 6 horários fixos em America/Sao_Paulo, Persistent, e o serviço continua oneshot e endurecido (sem execução em paralelo pelo timer)', () => {
+    const timer = read('deploy/systemd/efficio-backup.timer');
+    expect(timer).toMatch(/^OnCalendar=\*-\*-\* 02,06,10,14,18,22:30:00 America\/Sao_Paulo$/m);
+    expect(timer).toMatch(/^Persistent=true$/m);
+    const unit = read('deploy/systemd/efficio-backup.service');
+    for (const line of ['Type=oneshot', 'User=efficio', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=full']) expect(unit).toContain(line);
+  });
+
+  it('.env.example: credenciais do Google vazias (nenhum segredo real versionado)', () => {
+    const example = read('deploy/.env.example');
+    expect(example).toMatch(/^GOOGLE_CLIENT_ID=$/m);
+    expect(example).toMatch(/^GOOGLE_CLIENT_SECRET=$/m);
+    expect(read('docs/deploy-hostinger.md')).not.toMatch(/GOCSPX-[\w-]{10,}|\d{6,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com/);
+  });
+
+  describe.skipIf(!HAS_COMPOSE)('compose efetivo com o Google configurado', () => {
+    const withGoogle = (): Compose => {
+      const dir = sandbox();
+      const envFile = path.join(dir, '.env');
+      writeFileSync(
+        envFile,
+        read('deploy/.env.example').replace(/^GOOGLE_CLIENT_ID=$/m, 'GOOGLE_CLIENT_ID=id-de-teste').replace(/^GOOGLE_CLIENT_SECRET=$/m, 'GOOGLE_CLIENT_SECRET=segredo-de-teste'),
+      );
+      const r = spawnSync('docker', ['compose', '--env-file', envFile, '-f', 'deploy/docker-compose.prod.yml', 'config', '--format', 'json'], {
+        cwd: SISTEMA,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? tmpdir() },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      return JSON.parse(r.stdout) as Compose;
+    };
+
+    it('a API sai para a internet (googleapis) pela rede borda; o banco continua só na rede interna sem saída', () => {
+      const c = withGoogle();
+      expect(Object.keys(c.services.api!.networks ?? {}).sort()).toEqual(['borda', 'interna']);
+      expect(c.networks.borda?.internal ?? false).toBe(false);
+      expect(c.networks.interna?.internal).toBe(true);
+      expect(Object.keys(c.services.db!.networks ?? {})).toEqual(['interna']);
+      expect(c.services.api!.environment!.GOOGLE_CLIENT_SECRET).toBe('segredo-de-teste');
+      expect(c.services.caddy!.environment!.GOOGLE_CLIENT_SECRET).toBeUndefined();
+    });
+
+    it('CORRIGIDO P7 (Baixa): o contêiner migrate (fica parado e visível no docker inspect) também recebe GOOGLE_CLIENT_SECRET, que não usa', () => {
+      // `migrate.environment` herda todo o &api-env; o cabeçalho do compose diz "cada serviço recebe só as
+      // variáveis que usa". Correção: no migrate, GOOGLE_CLIENT_ID: '' e GOOGLE_CLIENT_SECRET: ''.
+      const c = withGoogle();
+      expect(c.services.migrate!.environment!.GOOGLE_CLIENT_SECRET ?? '').toBe('');
+    });
+  });
+});

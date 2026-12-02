@@ -35,3 +35,9 @@ description = "Fake passwords of the password-policy tests (audit 30/11/2026, A3
 targetRules = ["generic-api-key"]
 regexTarget = "secret"
 regexes = ['''^Cafe-Azul-Ponte-47$''', '''^qwerty123456$''']
+
+[[allowlists]]
+description = "Token falso dos testes de auditoria de 02/12/2026 (base64 de 'Cliente_documentos_de_30_dias_xyz')"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^Q2xpZW50ZV9kb2N1bWVudG9zX2RlXzMwX2RpYXNfeHl6$''']

@@ -9,6 +9,7 @@ import { AUDIT_LABELS } from '@/features/settings/audit-labels';
 import { insertAt } from './components/delivery-templates-tab';
 import { eventLine } from './components/delivery-history';
 import PublicDeliveryPage from './pages/public-delivery';
+import { allowedUrl, GOOGLE_CONSENT_HOSTS, WHATSAPP_HOSTS } from '@/lib/safe-url';
 
 describe('deliveries', () => {
   it('inserts a key at the caret, replacing the selection', () => {
@@ -41,5 +42,15 @@ describe('deliveries', () => {
 
   it('the audit trail names the delivery actions', () => {
     for (const action of ['delivery.created', 'delivery.revoked', 'delivery.templates_updated']) expect(AUDIT_LABELS[action], action).toBeTruthy();
+  });
+
+  it('only opens HTTPS addresses of WhatsApp and Google (audit 02/12/2026, W4)', () => {
+    expect(allowedUrl('https://wa.me/5519996859637?text=oi', WHATSAPP_HOSTS)).toBe('https://wa.me/5519996859637?text=oi');
+    expect(allowedUrl('https://chat.whatsapp.com/AbCdEf1234567890', WHATSAPP_HOSTS)).toBeTruthy();
+    for (const bad of ['javascript:alert(1)', 'http://wa.me/1', 'https://wa.me.evil.com/1', 'https://evil.com/wa.me', 'https://u:p@wa.me/1', '', null]) {
+      expect(allowedUrl(bad, WHATSAPP_HOSTS), String(bad)).toBeNull();
+    }
+    expect(allowedUrl('https://accounts.google.com/o/oauth2/v2/auth?x=1', GOOGLE_CONSENT_HOSTS)).toBeTruthy();
+    expect(allowedUrl('https://accounts.google.com.evil.io/', GOOGLE_CONSENT_HOSTS)).toBeNull();
   });
 });

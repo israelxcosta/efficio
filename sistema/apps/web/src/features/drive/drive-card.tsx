@@ -12,6 +12,7 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDateTime } from '@/lib/datetime';
 import { toastError } from '@/lib/notify';
+import { allowedUrl, GOOGLE_CONSENT_HOSTS } from '@/lib/safe-url';
 import { useConnectDrive, useDisconnectDrive, useDriveStatus, useSyncDrive } from './api';
 
 export function DriveCard() {
@@ -36,7 +37,9 @@ export function DriveCard() {
   async function start() {
     try {
       const { url } = await connect.mutateAsync();
-      window.location.assign(url);
+      const target = allowedUrl(url, GOOGLE_CONSENT_HOSTS);
+      if (!target) throw new Error('Endereço de conexão inesperado. Tente de novo.');
+      window.location.assign(target);
     } catch (error) {
       toastError(error);
     }

@@ -72,7 +72,7 @@ www.{$DOMAIN} {
 		output stdout
 		format filter {
 			wrap json
-			request>uri regexp "^/(o|convite|api/public/onboarding|api/invites|api/open-finance/webhooks/[^/?]+)/[^/?]+" "/${1}/***"
+			request>uri regexp "^/(o|d|convite|api/public/onboarding|api/public/deliveries|api/invites|api/open-finance/webhooks/[^/?]+)/[^/?]+" "/${1}/***"
 			request>uri regexp "[?].*$" "?***"
 			request>remote_ip ip_mask {
 				ipv4 24

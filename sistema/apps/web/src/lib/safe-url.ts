@@ -87,3 +87,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID.test(value);
 }
+
+// Addresses the API hands back for the browser to open (WhatsApp, Google's consent): only HTTPS on an exact
+// host of the list (audit 02/12/2026, W4: defense in depth if a response is ever tampered with).
+export const WHATSAPP_HOSTS = ['wa.me', 'chat.whatsapp.com'] as const;
+export const GOOGLE_CONSENT_HOSTS = ['accounts.google.com'] as const;
+
+/** The URL when it is `https:` on one of `hosts` (no credentials in it), else null. */
+export function allowedUrl(value: string | null | undefined, hosts: readonly string[]): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || !hosts.includes(url.hostname)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}

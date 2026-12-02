@@ -706,6 +706,15 @@ export async function joinByInvite(tx: DbExecutor, row: InviteRow, userId: strin
 }
 
 /** Adds the signed-in user (whose e-mail must match the invite) to the workspace. */
+/** Role and module adjustments of a member, for the audit trail of joining (audit 02/12/2026, L3). */
+export async function membershipSummary(db: DbExecutor, workspaceId: string, userId: string): Promise<{ role: MemberRole; overrides: PermissionOverrides } | null> {
+  const [row] = await db
+    .select({ role: workspaceMembers.role, permissions: workspaceMembers.permissions })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)));
+  return row ? { role: row.role, overrides: row.role === 'owner' ? {} : sanitizePermissionOverrides(row.permissions) } : null;
+}
+
 export async function acceptInvite(db: DbExecutor, userId: string, token: string): Promise<string> {
   const user = await getUserRow(db, userId);
   const row = await usableInvite(db, token, user.email);

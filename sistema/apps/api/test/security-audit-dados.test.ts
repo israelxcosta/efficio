@@ -7,6 +7,7 @@
 //   aleatório e AAD, índice cego por espaço, logs sem dado pessoal e os scripts de backup/restauração.
 // Hoje fixo em 2026-10-20 (vitest.config.ts).
 
+import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,8 +21,11 @@ import { getCipher } from '../src/lib/crypto/keyring';
 import { serializeError, sanitizeUrl } from '../src/lib/log';
 import { executeRows } from '../src/lib/sql';
 import { documentIndex, responsibleNameIndex } from '../src/modules/contacts/service';
-import { admin, createAccount, createTestApp, registerUser, resetDb, type Client } from './helpers';
-import { createClient, ownDepartment, workspaceOf } from './task-helpers';
+import { FakeDriveProvider } from '../src/modules/drive/provider';
+import { settleOpenFinanceJobs } from '../src/modules/open-finance/webhooks';
+import { driveCookieOf } from './drive-helpers';
+import { admin, createAccount, createTestApp, registerUser, resetDb, TEST_PASSWORD, type Client } from './helpers';
+import { cnpj, createClient, member, myTask, ownDepartment, PDF_BASE64, workspaceOf } from './task-helpers';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../../..');
@@ -378,5 +382,275 @@ describe('backups (deploy/scripts)', () => {
     expect(restore).toMatch(/REASSIGN OWNED BY efficio TO efficio_owner/);
     expect(restore).toMatch(/grants_api "\$novo"/);
     expect(restore).toMatch(/confirmar RESTAURAR/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Auditoria 02/12/2026 (escopo: git diff 74b060a..HEAD — migrações 0031–0035)
+// ---------------------------------------------------------------------------------------------------
+// Entregas ao cliente (0034: delivery_templates, task_deliveries, task_delivery_events e a política
+// pública `task_deliveries_public_token`), Google Drive do escritório (0035: drive_connections,
+// drive_folders, task_attachments.drive_*), contacts.whatsapp_group (cifrado) e convites (0031–0033).
+// - Os testes "ACHADO (…)" provam uma lacuna e ficam FALHANDO até a correção (viram regressão depois).
+// - Os demais fixam o que foi verificado e está correto.
+
+describe('auditoria 02/12/2026 — entregas (0034), Google Drive (0035) e LGPD', () => {
+  const SECRET = 'audit-drive-state-secret-'.padEnd(40, 'x');
+  const fake = new FakeDriveProvider();
+  let dapp: App;
+  beforeAll(async () => {
+    dapp = await createTestApp({ drive: { provider: fake, stateSecret: SECRET } });
+  });
+  afterAll(async () => {
+    await dapp.close();
+  });
+  beforeEach(() => {
+    fake.folders.clear();
+    fake.files.clear();
+    fake.revoked.length = 0;
+  });
+
+  const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+  const sha = (token: string) => createHash('sha256').update(token).digest('hex');
+  const publicGet = (p: string) => dapp.inject({ method: 'GET', url: `/api/public/deliveries/${p}`, headers: { 'user-agent': UA } });
+  let seed = 52_000_000;
+
+  async function delivery(owner: Client) {
+    seed += 7;
+    const client = await owner.post('/clients', {
+      name: `Padaria Auditoria ${seed} Ltda`,
+      tradeName: 'Padaria Auditoria',
+      document: cnpj(seed),
+      taxRegime: 'simples_nacional',
+      simplesAnnex: 'I',
+      contractStartDate: '2025-01-10',
+      email: 'financeiro@auditoria.com.br',
+      responsibleName: 'Marta Lima',
+      responsiblePhone: '(19) 99685-9637',
+    });
+    expect(client.status, JSON.stringify(client.body)).toBe(201);
+    const task = await myTask(owner, { title: 'Folha de outubro', clientId: client.body.id, dueDate: '2026-10-30' });
+    expect(task.status, JSON.stringify(task.body)).toBe(201);
+    const file = await owner.post(`/tasks/${task.body.id}/attachments`, { fileName: 'holerites-outubro.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    expect(file.status, JSON.stringify(file.body)).toBe(201);
+    const created = await owner.post(`/tasks/${task.body.id}/deliveries`, { channel: 'whatsapp', recipient: 'responsible', attachmentIds: [file.body.id] });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    return {
+      clientId: client.body.id as string,
+      taskId: task.body.id as string,
+      fileId: file.body.id as string,
+      deliveryId: created.body.delivery.id as string,
+      token: (created.body.url as string).split('/d/')[1]!,
+    };
+  }
+
+  async function connectDrive(owner: Client) {
+    const started = await owner.post('/drive/google/connect');
+    const state = new URL(started.body.url).searchParams.get('state')!;
+    const res = await dapp.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=good-code&state=${encodeURIComponent(state)}`, headers: { cookie: driveCookieOf(started) } });
+    expect(res.headers.location).toContain('drive=ok');
+  }
+
+  /** As the API login, exactly like the public route / withTenant (SET LOCAL ROLE + settings). */
+  const asApp = <T>(settings: Record<string, string>, fn: (tx: Parameters<Parameters<App['db']['transaction']>[0]>[0]) => Promise<T>) =>
+    dapp.db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('role', 'effinance_app', true)`);
+      for (const [k, v] of Object.entries(settings)) await tx.execute(sql`select set_config(${k}, ${v}, true)`);
+      return fn(tx);
+    });
+
+  it('RLS: tabelas novas com ENABLE + FORCE, só a política do espaço (+ a pública só de leitura), grants mínimos e o login da API sem acesso direto', async () => {
+    const tables = ['delivery_templates', 'task_deliveries', 'task_delivery_events', 'drive_connections', 'drive_folders'];
+    const meta = await rows<{ name: string; rls: boolean; force: boolean; owner: string }>(sql`
+      select relname as name, relrowsecurity as rls, relforcerowsecurity as force, pg_get_userbyid(relowner) as owner
+        from pg_class where relnamespace = 'public'::regnamespace and relname in ${sql.raw(`('${tables.join("','")}')`)} order by 1`);
+    expect(meta.map((m) => [m.name, m.rls, m.force])).toEqual([...tables].sort().map((t) => [t, true, true]));
+    const policies = await rows<{ table: string; name: string; cmd: string; roles: string[] }>(sql`
+      select polrelid::regclass::text as table, polname as name, polcmd::text as cmd,
+             array(select rolname from pg_roles where oid = any(polroles))::text[] as roles
+        from pg_policy where polname like '%public_token' and polrelid = 'task_deliveries'::regclass`);
+    // SELECT only, for the tenant role only: the public page can never write through it.
+    expect(policies).toEqual([{ table: 'task_deliveries', name: 'task_deliveries_public_token', cmd: 'r', roles: ['effinance_app'] }]);
+    const grants = await rows<{ table: string; grantee: string; privs: string }>(sql`
+      select table_name as table, grantee, string_agg(privilege_type, ',' order by privilege_type) as privs
+        from information_schema.role_table_grants
+       where table_schema = 'public' and table_name in ${sql.raw(`('${tables.join("','")}')`)} and grantee <> ${meta[0]!.owner}
+       group by 1, 2 order by 1, 2`);
+    expect(grants).toEqual([...tables].sort().map((t) => ({ table: t, grantee: 'effinance_app', privs: 'DELETE,INSERT,SELECT,UPDATE' })));
+    for (const t of tables) {
+      expect(await pgFailure(dapp.db.execute(sql`select 1 from ${sql.identifier(t)} limit 1`)), t).toMatchObject({ code: '42501' });
+    }
+    const [api] = await rows<{ super: boolean; bypass: boolean }>(sql`select rolsuper as super, rolbypassrls as bypass from pg_roles where rolname = 'effinance_api_test'`);
+    expect(api).toEqual({ super: false, bypass: false });
+  });
+
+  it('política pública: com app.delivery_token mostra só o envio ativo daquele token, sem nenhuma outra tabela e sem escrita; revogado, vencido e vazio = nada', async () => {
+    const ana = await registerUser(dapp, 'Ana Auditoria');
+    const anaWs = await workspaceOf(ana);
+    const d1 = await delivery(ana);
+    const d2 = await delivery(ana);
+    const d3 = await delivery(ana);
+    expect((await ana.del(`/tasks/${d2.taskId}/deliveries/${d2.deliveryId}`)).status).toBe(204);
+    await admin().execute(sql`update task_deliveries set created_at = now() - interval '31 days', expires_at = now() - interval '1 day' where id = ${d3.deliveryId}`);
+    expect((await publicGet(d1.token)).statusCode).toBe(200);
+    const eve = await registerUser(dapp, 'Eve Outra');
+    const e1 = await delivery(eve);
+
+    const seen = (token: string) => asApp({ 'app.delivery_token': token }, (tx) => executeRows<{ id: string }>(tx, sql`select id from task_deliveries`));
+    expect((await seen(sha(d1.token))).map((r) => r.id)).toEqual([d1.deliveryId]);
+    expect(await seen(sha(d2.token))).toEqual([]);
+    expect(await seen(sha(d3.token))).toEqual([]);
+    expect(await seen('')).toEqual([]);
+    expect(await seen(d1.token)).toEqual([]); // the token itself (not its hash) matches nothing
+
+    await asApp({ 'app.delivery_token': sha(d1.token) }, async (tx) => {
+      for (const t of ['task_delivery_events', 'task_attachments', 'tasks', 'contacts', 'offices', 'delivery_templates', 'drive_connections']) {
+        const [r] = await executeRows<{ n: number }>(tx, sql`select count(*)::int as n from ${sql.identifier(t)}`);
+        expect(r!.n, t).toBe(0);
+      }
+      expect(await executeRows(tx, sql`update task_deliveries set expires_at = now() + interval '10 years' returning id`)).toEqual([]);
+      expect(await executeRows(tx, sql`delete from task_deliveries returning id`)).toEqual([]);
+    });
+    expect(
+      await pgFailure(
+        asApp({ 'app.delivery_token': sha(d1.token) }, (tx) =>
+          tx.execute(sql`insert into task_delivery_events (workspace_id, delivery_id, kind, device) values (${anaWs}, ${d1.deliveryId}, 'opened', 'mobile')`),
+        ),
+      ),
+    ).toMatchObject({ code: '42501' });
+    // Inside another workspace's transaction the public policy adds nothing but that one row (only the
+    // public route sets the setting, and always as a transaction-local value).
+    const mixed = await asApp({ 'app.workspace_id': await workspaceOf(eve), 'app.delivery_token': sha(d1.token) }, (tx) =>
+      executeRows<{ id: string }>(tx, sql`select id from task_deliveries order by id`),
+    );
+    expect(mixed.map((r) => r.id).sort()).toEqual([d1.deliveryId, e1.deliveryId].sort());
+    // The setting does not survive the transaction (set_config(..., true)) on the pooled connection.
+    expect(await asApp({}, (tx) => executeRows(tx, sql`select id from task_deliveries`))).toEqual([]);
+  });
+
+  it('cifra em repouso: destinatário, nome, grupo do WhatsApp, token e e-mail do Drive só como texto cifrado; o banco recusa texto claro; IP do protocolo truncado', async () => {
+    const ana = await registerUser(dapp, 'Ana Auditoria');
+    const ws = await workspaceOf(ana);
+    await connectDrive(ana);
+    const d = await delivery(ana);
+    expect((await publicGet(d.token)).statusCode).toBe(200);
+    const [stored] = await rows<{ recipient_to: string; recipient_name: string; token_hash: string }>(sql`
+      select recipient_to, recipient_name, token_hash from task_deliveries where id = ${d.deliveryId}`);
+    expect(stored!.recipient_to).toMatch(/^v1\./);
+    expect(stored!.recipient_name).toMatch(/^v1\./);
+    expect(stored!.token_hash).toBe(sha(d.token));
+    const [conn] = await rows<{ refresh_token: string; account_email: string }>(sql`select refresh_token, account_email from drive_connections where workspace_id = ${ws}`);
+    expect(conn!.refresh_token).toMatch(/^v1\./);
+    expect(conn!.account_email).toMatch(/^v1\./);
+    const events = await rows<{ ip: string | null }>(sql`select ip from task_delivery_events where delivery_id = ${d.deliveryId}`);
+    expect(events.length).toBe(1);
+    for (const e of events) expect(e.ip === null || /(\.x|:x)$/.test(e.ip)).toBe(true);
+
+    const a = admin();
+    expect(await pgFailure(a.execute(sql`update task_deliveries set recipient_to = '5519996859637' where id = ${d.deliveryId}`))).toMatchObject({ code: '23514' });
+    expect(await pgFailure(a.execute(sql`update task_deliveries set recipient_name = 'Marta Lima' where id = ${d.deliveryId}`))).toMatchObject({ code: '23514' });
+    expect(await pgFailure(a.execute(sql`update drive_connections set refresh_token = '1//0g-texto-claro' where workspace_id = ${ws}`))).toMatchObject({ code: '23514' });
+    expect(await pgFailure(a.execute(sql`update drive_connections set account_email = 'dono@gmail.com' where workspace_id = ${ws}`))).toMatchObject({ code: '23514' });
+    expect(await pgFailure(a.execute(sql`update contacts set whatsapp_group = 'https://chat.whatsapp.com/AbCdEf' where id = ${d.clientId}`))).toMatchObject({ code: '23514' });
+    // 0034 re-adds contacts_encrypted_fields_chk NOT VALID; DEFERRED_CHECKS validates it on migrate.
+    const [chk] = await rows<{ valid: boolean }>(sql`select convalidated as valid from pg_constraint where conname = 'contacts_encrypted_fields_chk'`);
+    expect(chk!.valid).toBe(true);
+    expect(DEFERRED_CHECKS).toContainEqual(['contacts', 'contacts_encrypted_fields_chk']);
+  });
+
+  it('exportação LGPD: traz entregas (decifradas), protocolo, modelos, conexão e pastas do Drive — sem hash do token, sem refresh token e sem texto cifrado', async () => {
+    const ana = await registerUser(dapp, 'Ana Auditoria');
+    const ws = await workspaceOf(ana);
+    await connectDrive(ana);
+    const d = await delivery(ana);
+    await settleOpenFinanceJobs();
+    expect((await publicGet(d.token)).statusCode).toBe(200);
+    const exported = await ana.get('/workspaces/current/export');
+    expect(exported.status).toBe(200);
+    const text = JSON.stringify(exported.body);
+    const [del] = await rows<{ token_hash: string; recipient_to: string }>(sql`select token_hash, recipient_to from task_deliveries where id = ${d.deliveryId}`);
+    const [conn] = await rows<{ refresh_token: string }>(sql`select refresh_token from drive_connections where workspace_id = ${ws}`);
+    expect(text).not.toContain(del!.token_hash);
+    expect(text).not.toContain(d.token);
+    expect(text).not.toContain(conn!.refresh_token);
+    expect(text).not.toContain('fake-refresh-token');
+    expect(text).not.toMatch(/"tokenHash"|"refreshToken"/);
+    expect(exported.body.taskDeliveries).toEqual([expect.objectContaining({ id: d.deliveryId, recipientTo: '5519996859637', recipientName: 'Marta Lima' })]);
+    expect(exported.body.taskDeliveryEvents).toEqual([expect.objectContaining({ deliveryId: d.deliveryId, kind: 'opened' })]);
+    expect(exported.body.driveConnection).toMatchObject({ accountEmail: 'escritorio@efficio.com.br', connectedByName: 'Ana Auditoria' });
+    expect(exported.body.driveFolders.length).toBe(5);
+    expect(Object.keys(exported.body)).toEqual(expect.arrayContaining(['deliveryTemplates', 'taskDeliveries', 'taskDeliveryEvents', 'driveConnection', 'driveFolders']));
+    for (const key of ['taskDeliveries', 'driveConnection', 'contacts']) {
+      expect(JSON.stringify(exported.body[key]), key).not.toMatch(/"v1\.[A-Za-z0-9_-]{16}\./);
+    }
+  });
+
+  it('exclusão de conta: quem enviou/revogou um envio e quem conectou o Drive viram "Usuário excluído"', async () => {
+    const ana = await registerUser(dapp, 'Ana Auditoria');
+    const ws = await workspaceOf(ana);
+    await connectDrive(ana);
+    const d = await delivery(ana);
+    const edu = await member(dapp, ana, 'editor', 'Edu Editor');
+    await admin().execute(sql`update task_deliveries set created_by = ${edu.userId}, created_by_name = 'Edu Editor',
+                                     revoked_at = now(), revoked_by = ${edu.userId}, revoked_by_name = 'Edu Editor' where id = ${d.deliveryId}`);
+    await admin().execute(sql`update drive_connections set connected_by = ${edu.userId}, connected_by_name = 'Edu Editor' where workspace_id = ${ws}`);
+    expect((await edu.del('/auth/me', { password: TEST_PASSWORD })).status).toBe(204);
+    const [row] = await rows(sql`select created_by, created_by_name, revoked_by, revoked_by_name from task_deliveries where id = ${d.deliveryId}`);
+    expect(row).toEqual({ created_by: null, created_by_name: 'Usuário excluído', revoked_by: null, revoked_by_name: 'Usuário excluído' });
+    const [conn] = await rows(sql`select connected_by, connected_by_name from drive_connections where workspace_id = ${ws}`);
+    expect(conn).toEqual({ connected_by: null, connected_by_name: 'Usuário excluído' });
+    const names = await rows<{ n: number }>(sql`select count(*)::int as n from audit_logs where metadata::text like '%Edu Editor%'`);
+    expect(names[0]!.n).toBe(0);
+  });
+
+  it('CORRIGIDO (02/12/2026) (Média): sem retenção para o protocolo dos envios — IP, aparelho, navegador e sistema do cliente e o destinatário (celular/e-mail) ficam para sempre, ao contrário dos acessos do onboarding (12 meses após vencer)', async () => {
+    const ana = await registerUser(dapp, 'Ana Auditoria');
+    const d = await delivery(ana);
+    expect((await publicGet(d.token)).statusCode).toBe(200);
+    expect((await publicGet(`${d.token}/files/${d.fileId}`)).statusCode).toBe(200);
+    // The link expired two years ago (30 days after it was sent); its accesses are as old.
+    await admin().execute(sql`update task_deliveries set created_at = now() - interval '25 months', expires_at = now() - interval '24 months' where id = ${d.deliveryId}`);
+    await admin().execute(sql`update task_delivery_events set at = now() - interval '25 months' where delivery_id = ${d.deliveryId}`);
+    const jobs = await runDailyJobs({ db: dapp.db, maintenanceDb: admin(), billingEnabled: false, log: silentLog() });
+    expect(jobs.retention).not.toBe('failed');
+    const [left] = await rows<{ events: number; with_ip: number }>(sql`
+      select count(*)::int as events, count(*) filter (where ip is not null or browser is not null or os is not null)::int as with_ip
+        from task_delivery_events where delivery_id = ${d.deliveryId}`);
+    // Expected (same rule as onboarding_accesses, ACCESS_RETENTION_MONTHS = 12, and docs privacy §8):
+    // accesses of links expired more than 12 months ago are deleted (or at least lose IP/device data).
+    expect.soft(left, 'protocolo de envio vencido há 24 meses ainda com IP/aparelho').toEqual({ events: 0, with_ip: 0 });
+    // And nothing in the code deletes them: the daily job has no step for deliveries.
+    const daily = await readFile(path.resolve(here, '../src/jobs/daily.ts'), 'utf8');
+    expect(/task_?deliver/i.test(daily), 'jobs/daily.ts com limpeza de task_delivery_events').toBe(true);
+  });
+
+  it('CORRIGIDO (02/12/2026) (Média): a política de privacidade não informa o Drive (anexos e nomes de clientes enviados sem cifra ao Google) nem o protocolo dos envios — e afirma que o Google Drive recebe só arquivos cifrados', async () => {
+    const legal = await readFile(path.join(ROOT, 'apps/web/src/features/legal/pages/legal.tsx'), 'utf8');
+    const privacy = legal.slice(legal.indexOf('const PRIVACY'), legal.indexOf('function LegalPage'));
+    const has = (re: RegExp) => re.test(privacy);
+    expect({
+      // §3 (dados): openings/downloads of the delivery page record device, browser, OS and truncated IP.
+      '§3 protocolo dos links de envio': has(/links? de (envio|entrega)/i),
+      // §5/§6 (operadores e transferência): attachments and client names go in clear to the office's Drive.
+      '§5/§6 anexos copiados no Google Drive': has(/anexos[^.]*Google Drive|Google Drive[^.]*anexos/i),
+      // §8 (retenção): how long the delivery protocol is kept; copies in the Drive survive deletions here.
+      '§8 prazo dos acessos aos links de envio': has(/acessos aos links de (envio|entrega)/i),
+      // Today the text says the opposite of what the Drive integration does.
+      'não afirma "Google Drive recebe apenas arquivos cifrados"': !has(/recebe apenas arquivos cifrados/),
+    }).toEqual({
+      '§3 protocolo dos links de envio': true,
+      '§5/§6 anexos copiados no Google Drive': true,
+      '§8 prazo dos acessos aos links de envio': true,
+      'não afirma "Google Drive recebe apenas arquivos cifrados"': true,
+    });
+  });
+
+  it('CORRIGIDO (02/12/2026) (Baixa): excluir a conta (e o espaço) do proprietário não revoga no Google o acesso do Drive (o desconectar revoga) — a autorização segue válida e o refresh token cifrado fica nos backups por até 1 ano', async () => {
+    const ana = await registerUser(dapp, 'Ana Auditoria');
+    await connectDrive(ana);
+    expect((await ana.del('/auth/me', { password: TEST_PASSWORD })).status).toBe(204);
+    expect(await rows(sql`select 1 from drive_connections`)).toEqual([]);
+    // Expected: like Open Finance (revokeForDeletion in workspaces/deletion.ts), the grant is revoked.
+    expect(fake.revoked, 'refresh token revogado no Google ao excluir o espaço').toContain('fake-refresh-token');
   });
 });

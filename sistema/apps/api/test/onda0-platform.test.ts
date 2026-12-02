@@ -79,7 +79,8 @@ describe('B1: sign-up by invite only', () => {
     );
     expect(audits).toEqual([
       { action: 'auth.register', metadata: { invite: true } },
-      { action: 'member.joined', metadata: null },
+      // Audit 02/12/2026 (L3): joining records the role and the module adjustments that came with the invite.
+      { action: 'member.joined', metadata: { role: 'editor', overrides: {} } },
     ]);
   });
 

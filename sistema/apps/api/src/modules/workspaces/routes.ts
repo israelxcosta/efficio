@@ -10,6 +10,7 @@ import {
   idSchema,
   inviteInputSchema,
   memberDailyDigestSchema,
+  normalizePermissionOverrides,
   memberPermissionsInputSchema,
   memberRemovalQuerySchema,
   memberRoleSchema,
@@ -49,6 +50,7 @@ import {
   renameWorkspace,
   resolveWorkspaceFor,
   revokeInvite,
+  membershipSummary,
   setMemberDailyDigest,
   setMemberPermissions,
 } from './service';
@@ -207,7 +209,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
       subject: oneLine(`Convite para a equipe ${req.access.workspaceName}`),
       text: `${invite.name ? `Olá, ${invite.name}.\n\n` : ''}Você foi convidado(a) para fazer parte da equipe ${req.access.workspaceName} como ${INVITE_ROLE_LABELS[invite.role]}.\n\nPara aceitar, acesse (válido por 7 dias):\n${url}`,
     });
-    await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role } });
+    await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role, overrides: normalizePermissionOverrides(invite.role, req.body.overrides ?? {}) } });
     // Without real e-mail delivery the owner shares the link by hand.
     return reply.code(201).send(app.platform.mailer.delivers ? invite : { ...invite, inviteUrl: url });
   });
@@ -281,7 +283,7 @@ export const inviteRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const workspaceId = await acceptInvite(app.db, req.userId, req.params.token);
       await app.switchSession(req, reply, workspaceId);
-      await audit(app.db, { ...requestContext(req), action: 'member.joined', workspaceId, userId: req.userId, entity: 'user', entityId: req.userId });
+      await audit(app.db, { ...requestContext(req), action: 'member.joined', workspaceId, userId: req.userId, entity: 'user', entityId: req.userId, metadata: await membershipSummary(app.db, workspaceId, req.userId) });
       return getMe(app.db, req.userId, workspaceId, billingEnabled(app.platform), requireMfa(app.platform));
     },
   );

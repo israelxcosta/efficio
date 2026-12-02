@@ -17,9 +17,15 @@ import { DriveAuthError, type DriveProvider } from './provider';
 
 export interface DriveSetup {
   provider: DriveProvider;
-  /** Signs the OAuth `state` (a server secret: JWT_SECRET). */
+  /** Signs the OAuth `state` (a key of its own, derived from JWT_SECRET in setup.ts). */
   stateSecret: string;
+  /** The browser-binding cookie only over HTTPS (production). */
+  secureCookie?: boolean;
 }
+
+/** Cookie that ties the OAuth `state` to the browser that asked (audit 02/12/2026: replay and login CSRF). */
+export const DRIVE_OAUTH_COOKIE = 'efficio_drive_oauth';
+export const DRIVE_OAUTH_COOKIE_PATH = '/api/public/drive';
 
 const TABLE = 'drive_connections';
 const CONTENT = { table: 'task_attachments', column: 'content' } as const;
@@ -48,24 +54,38 @@ async function hmac(secret: string, data: string): Promise<string> {
   return toBase64Url(new Uint8Array(await globalThis.crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data))));
 }
 
-/** `<workspace>.<user>.<expires>.<nonce>.<mac>`: who asked, for which workspace, valid for 10 minutes. */
-export async function signState(secret: string, workspaceId: string, userId: string, now = Date.now()): Promise<string> {
-  const nonce = toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(12)));
-  const body = `${workspaceId}.${userId}.${now + STATE_TTL_MS}.${nonce}`;
+function sameString(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** SHA-256 (base64url) of the browser's secret: what the `state` carries. */
+export async function bindingOf(browserSecret: string): Promise<string> {
+  return toBase64Url(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(browserSecret))));
+}
+
+/**
+ * `<workspace>.<user>.<expires>.<binding>.<mac>`: who asked, for which workspace, from which browser (the
+ * hash of the secret in its cookie), valid for 10 minutes.
+ */
+export async function signState(secret: string, workspaceId: string, userId: string, binding: string, now = Date.now()): Promise<string> {
+  const body = `${workspaceId}.${userId}.${now + STATE_TTL_MS}.${binding}`;
   return `${body}.${await hmac(secret, body)}`;
 }
 
-export async function verifyState(secret: string, state: string, now = Date.now()): Promise<{ workspaceId: string; userId: string } | null> {
+export async function verifyState(
+  secret: string,
+  state: string,
+  now = Date.now(),
+): Promise<{ workspaceId: string; userId: string; binding: string; issuedAt: number } | null> {
   const parts = state.split('.');
   if (parts.length !== 5) return null;
-  const [workspaceId, userId, expires, nonce, mac] = parts as [string, string, string, string, string];
-  const expected = await hmac(secret, `${workspaceId}.${userId}.${expires}.${nonce}`);
-  // Constant-time enough for a MAC compared as strings of equal length.
-  let diff = expected.length ^ mac.length;
-  for (let i = 0; i < Math.min(expected.length, mac.length); i++) diff |= expected.charCodeAt(i) ^ mac.charCodeAt(i);
-  if (diff !== 0 || !/^\d+$/.test(expires) || Number(expires) < now) return null;
-  if (!/^[0-9a-f-]{36}$/.test(workspaceId) || !/^[0-9a-f-]{36}$/.test(userId)) return null;
-  return { workspaceId, userId };
+  const [workspaceId, userId, expires, binding, mac] = parts as [string, string, string, string, string];
+  const expected = await hmac(secret, `${workspaceId}.${userId}.${expires}.${binding}`);
+  if (!sameString(expected, mac) || !/^\d+$/.test(expires) || Number(expires) < now) return null;
+  if (!/^[0-9a-f-]{36}$/.test(workspaceId) || !/^[0-9a-f-]{36}$/.test(userId) || !/^[A-Za-z0-9_-]{43}$/.test(binding)) return null;
+  return { workspaceId, userId, binding, issuedAt: Number(expires) - STATE_TTL_MS };
 }
 
 export const driveRedirectUri = (appUrl: string) => `${appUrl.replace(/\/+$/, '').replace(/\/#$/, '')}/api/public/drive/google/callback`;
@@ -91,10 +111,20 @@ export async function driveStatus(db: DbExecutor, workspaceId: string, setup: Dr
   });
 }
 
-/** The URL of Google's consent screen for the owner (state signed with the workspace and the user). */
-export async function connectUrl(setup: DriveSetup | null | undefined, appUrl: string, workspaceId: string, userId: string): Promise<string> {
+/**
+ * The URL of Google's consent screen for the owner and the secret that goes to the browser's cookie: the
+ * state is signed with the workspace, the user and the hash of that secret.
+ */
+export async function connectUrl(
+  setup: DriveSetup | null | undefined,
+  appUrl: string,
+  workspaceId: string,
+  userId: string,
+): Promise<{ url: string; browserSecret: string }> {
   if (!setup) throw new ValidationError('O Google Drive não está configurado no servidor.');
-  return setup.provider.authUrl(await signState(setup.stateSecret, workspaceId, userId), driveRedirectUri(appUrl));
+  const browserSecret = toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  const state = await signState(setup.stateSecret, workspaceId, userId, await bindingOf(browserSecret));
+  return { url: setup.provider.authUrl(state, driveRedirectUri(appUrl)), browserSecret };
 }
 
 /**
@@ -105,16 +135,26 @@ export async function completeConnection(
   db: DbExecutor,
   setup: DriveSetup,
   appUrl: string,
-  input: { code: string; state: string },
+  input: { code: string; state: string; browserSecret: string | undefined },
 ): Promise<{ workspaceId: string; userId: string }> {
   const who = await verifyState(setup.stateSecret, input.state);
   if (!who) throw new ForbiddenError('Pedido de conexão inválido ou expirado. Tente de novo.');
+  // Only the browser that asked (its cookie, cleared on the first callback): a leaked or replayed state,
+  // or a consent link sent to someone else, is refused.
+  if (!input.browserSecret || !sameString(await bindingOf(input.browserSecret), who.binding)) {
+    throw new ForbiddenError('Pedido de conexão de outro navegador. Tente de novo.');
+  }
   const [membership] = await db
     .select({ role: workspaceMembers.role, name: users.name })
     .from(workspaceMembers)
     .innerJoin(users, eq(users.id, workspaceMembers.userId))
     .where(and(eq(workspaceMembers.workspaceId, who.workspaceId), eq(workspaceMembers.userId, who.userId)));
   if (membership?.role !== 'owner') throw new ForbiddenError('Só o proprietário conecta o Google Drive do escritório.');
+  // One use: a state issued before the current connection never replaces it (a replay after success).
+  const [current] = await inTenant(db, who.workspaceId, (tx) =>
+    tx.select({ at: driveConnections.connectedAt }).from(driveConnections).where(eq(driveConnections.workspaceId, who.workspaceId)),
+  );
+  if (current && current.at.getTime() >= who.issuedAt) throw new ForbiddenError('Este pedido de conexão já foi usado. Tente de novo.');
   const tokens = await setup.provider.exchangeCode(input.code, driveRedirectUri(appUrl));
   await inTenant(db, who.workspaceId, async (tx, cipher) => {
     const values = {
@@ -147,6 +187,25 @@ export async function disconnect(db: DbExecutor, setup: DriveSetup | null | unde
   });
   if (token && setup) await setup.provider.revoke(token);
   return token !== null;
+}
+
+/**
+ * Before workspaces are deleted (alone or with the owner's account): revokes their Google grants, so a
+ * refresh token left in an old backup is worthless (audit 02/12/2026, B1). Failures never block the deletion.
+ */
+export async function revokeDriveForDeletion(db: DbExecutor, setup: DriveSetup | null | undefined, workspaceIds: string[]): Promise<void> {
+  if (!setup) return;
+  for (const workspaceId of workspaceIds) {
+    try {
+      const token = await inTenant(db, workspaceId, async (tx, cipher) => {
+        const [row] = await tx.select({ refreshToken: driveConnections.refreshToken }).from(driveConnections).where(eq(driveConnections.workspaceId, workspaceId));
+        return row ? cipher.decrypt(TABLE, 'refreshToken', row.refreshToken) : null;
+      });
+      if (token) await setup.provider.revoke(token);
+    } catch {
+      // Best effort: the row goes with the workspace; the grant can also be removed in the Google account.
+    }
+  }
 }
 
 // --- upload ----------------------------------------------------------------------------------------

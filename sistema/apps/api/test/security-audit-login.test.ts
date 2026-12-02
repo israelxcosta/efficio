@@ -6,11 +6,17 @@ import { newPasswordSchema, REAUTH_REQUIRED_ERROR } from '@effinance/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
 import { auditLogs } from '../src/db/schema';
-import type { MemoryMailer } from '../src/lib/mailer';
+import { MemoryMailer, safeReplyTo } from '../src/lib/mailer';
+import { createSmtpMailer } from '../src/lib/mailer-smtp';
+import { runDailyDigest } from '../src/jobs/daily-digest';
+import { FakeDriveProvider } from '../src/modules/drive/provider';
+import { signState, verifyState } from '../src/modules/drive/service';
 import { totpCode, totpStep } from '../src/lib/totp';
 import { MFA_MAX_FAILURES } from '../src/modules/auth/mfa';
 import { LOGIN_FAILED_MESSAGE, LOGIN_MAX_FAILURES } from '../src/modules/auth/service';
+import { driveCookieOf, TEST_BROWSER_COOKIE, testBinding } from './drive-helpers';
 import { admin, clientFor, createTestApp, registerUser, resetDb, TEST_PASSWORD, type Client } from './helpers';
+import { member, myTask } from './task-helpers';
 
 let app: App;
 beforeAll(async () => {
@@ -280,5 +286,224 @@ describe('contornos barrados', () => {
     });
     expect(res.statusCode).toBe(403);
     expect((await user.get('/auth/me')).status).toBe(200);
+  });
+});
+
+// ===================================================================================================
+// Auditoria 02/12/2026 (security-auth-login): mudanças desde 74b060a — convites com nome, ajustes e o
+// papel Sócio; Reply-To/HTML no mailer; e-mail diário de pendências; OAuth do Google Drive.
+// ===================================================================================================
+
+/** Drive falso com duas contas Google: a do escritório (`good-code`) e a de um atacante. */
+class TwoAccountsDrive extends FakeDriveProvider {
+  override async exchangeCode(code: string) {
+    if (code === 'attacker-code') return { refreshToken: 'attacker-refresh', email: 'atacante@evil.example' };
+    return super.exchangeCode(code);
+  }
+}
+
+const inviteTokenOf = (res: { body: { inviteUrl: string } }) => String(res.body.inviteUrl).split('/convite/')[1]!;
+
+describe('auditoria 02/12/2026 — convites, e-mails e OAuth do Google Drive', () => {
+  const STATE_SECRET = 'x'.repeat(40);
+  let driveApp: App;
+  beforeAll(async () => {
+    driveApp = await createTestApp({ drive: { provider: new TwoAccountsDrive(), stateSecret: STATE_SECRET } });
+  });
+  afterAll(async () => {
+    await driveApp.close();
+  });
+
+  const callback = (query: string, cookie?: string) =>
+    driveApp.inject({ method: 'GET', url: `/api/public/drive/google/callback?${query}`, headers: cookie ? { cookie } : {} });
+  /** The owner's browser cookie of the last `stateFor` (the state is bound to it). */
+  let ownerCookie = '';
+  async function stateFor(owner: Client): Promise<string> {
+    const res = await owner.post('/drive/google/connect');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    ownerCookie = driveCookieOf(res);
+    return new URL(res.body.url).searchParams.get('state')!;
+  }
+
+  // ------------------------------------------------------------------------------------- achados
+
+  it('CORRIGIDO L1 [Média] — antes: o `state` do OAuth não é de uso único: repetido com o código de outra conta Google, troca a conta conectada (CWE-294, RFC 9700 §4.7)', async () => {
+    const ana = await registerUser(driveApp, 'Ana Dona');
+    const state = await stateFor(ana);
+    const first = await callback(`code=good-code&state=${encodeURIComponent(state)}`, ownerCookie);
+    expect(first.headers.location).toContain('drive=ok');
+    // O mesmo state (histórico do navegador, URL do Google, print de tela) dentro de 10 min, com o código
+    // da conta Google do atacante: o escritório passa a copiar todos os anexos para o Drive dele.
+    const replay = await callback(`code=attacker-code&state=${encodeURIComponent(state)}`);
+    expect(replay.headers.location, 'state reutilizado foi aceito').toContain('drive=erro');
+    // Nem com o cookie do próprio navegador (uso único no servidor).
+    expect((await callback(`code=attacker-code&state=${encodeURIComponent(state)}`, ownerCookie)).headers.location).toContain('drive=erro');
+    expect((await ana.get('/drive')).body.accountEmail).toBe('escritorio@efficio.com.br');
+  });
+
+  it('CORRIGIDO L2 [Média] — antes: o `state` não está amarrado ao navegador de quem pediu: o link de consentimento de um atacante conecta o Google da vítima ao espaço dele (OAuth CSRF, RFC 9700 §4.7.1)', async () => {
+    const eve = await registerUser(driveApp, 'Eve Atacante');
+    const state = await stateFor(eve);
+    // Eve manda à vítima o link do Google (legítimo, com o client_id do Efficio). A vítima consente no
+    // próprio navegador, que não tem sessão da Eve (nenhum cookie): o callback aceita assim mesmo.
+    const res = await callback(`code=good-code&state=${encodeURIComponent(state)}`);
+    expect(res.headers.location, 'callback concluído sem a sessão de quem pediu a conexão').toContain('drive=erro');
+    expect((await eve.get('/drive')).body.connected).toBe(false);
+  });
+
+  it('CORRIGIDO L3 [Baixa] — antes: permissões concedidas no convite (ex.: ver acessos dos clientes) não ficam na trilha de auditoria (ASVS 5.0 16.3.2)', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const email = `colab-${Date.now()}@teste.com`;
+    const invite = await ana.post('/workspaces/current/invites', { name: 'Davi', email, role: 'viewer', overrides: { clientCredentials: true, finance: true } });
+    expect(invite.status, JSON.stringify(invite.body)).toBe(201);
+    const davi = await registerUser(app, 'Davi', email);
+    expect((await davi.post(`/invites/${inviteTokenOf(invite)}/accept`)).status).toBe(200);
+    const perms = (await ana.get(`/workspaces/current/members/${davi.userId}/permissions`)).body;
+    expect(perms.effective).toMatchObject({ clientCredentials: true, finance: true });
+    // PUT .../permissions grava `member.permissions_changed` com as chaves; pelo convite, nada.
+    const rows = await admin()
+      .select({ action: auditLogs.action, metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.workspaceId, (await ana.get('/auth/me')).body.workspace.id)));
+    expect(JSON.stringify(rows), 'nenhum registro de auditoria cita as permissões concedidas').toContain('clientCredentials');
+  });
+
+  // ------------------------------------------------------------------------------ contornos barrados
+
+  it('convite: ajustes não concedem "Membros e permissões"; Sócio e Administrador não convidam', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const email = `socio-${Date.now()}@teste.com`;
+    const invite = await ana.post('/workspaces/current/invites', { email, role: 'partner', overrides: { members: true, inexistente: true, 'page.audit': false } });
+    expect(invite.status, JSON.stringify(invite.body)).toBe(201);
+    const socio = await registerUser(app, 'Sócio', email);
+    expect((await socio.post(`/invites/${inviteTokenOf(invite)}/accept`)).status).toBe(200);
+    const perms = (await ana.get(`/workspaces/current/members/${socio.userId}/permissions`)).body;
+    expect(perms.effective.members).toBe(false);
+    expect(perms.overrides).toEqual({ 'page.audit': false });
+    expect((await socio.get('/auth/me')).body.workspace.permissions.members).toBe(false);
+    expect((await socio.post('/workspaces/current/invites', { email: 'x@teste.com', role: 'viewer', overrides: { members: true } })).status).toBe(403);
+    expect((await socio.get('/workspaces/current/invites')).status).toBe(403);
+    expect((await socio.put(`/workspaces/current/members/${socio.userId}/permissions`, { overrides: { members: true } })).status).toBe(403);
+    // Linha antiga com `members: true` gravado direto no banco também não vale.
+    await admin().execute(sql`update workspace_members set permissions = '{"members": true}'::jsonb where user_id = ${socio.userId} and role = 'partner'`);
+    expect((await socio.get('/workspaces/current/invites')).status).toBe(403);
+  });
+
+  it('convite: outro e-mail, reuso, convite revogado, expirado e reuso depois de removido são recusados', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const email = `alvo-${Date.now()}@teste.com`;
+    const invite = await ana.post('/workspaces/current/invites', { name: 'Alvo', email, role: 'editor' });
+    const token = inviteTokenOf(invite);
+    const register = (e: string, inviteToken: string) =>
+      app.inject({ method: 'POST', url: '/api/auth/register', payload: { name: 'X', email: e, password: TEST_PASSWORD, acceptTerms: true, inviteToken } });
+
+    expect((await register('outro@teste.com', token)).statusCode).toBe(403);
+    expect((await register(email.toUpperCase().replace('@', '+x@'), token)).statusCode).toBe(403);
+    const eve = await registerUser(app, 'Eve');
+    expect((await eve.post(`/invites/${token}/accept`)).status).toBe(403);
+
+    const alvo = await registerUser(app, 'Alvo', email);
+    expect((await alvo.post(`/invites/${token}/accept`)).status).toBe(200);
+    expect((await alvo.post(`/invites/${token}/accept`)).status).toBe(404);
+    expect((await register(`novo-${Date.now()}@teste.com`, token)).statusCode).toBe(404);
+
+    // Removido: o link antigo não o traz de volta.
+    expect((await ana.del(`/workspaces/current/members/${alvo.userId}`)).status).toBe(204);
+    const back = await app.inject({ method: 'POST', url: `/api/invites/${token}/accept`, headers: { authorization: `Bearer ${alvo.token}` } });
+    expect(back.statusCode).not.toBe(200);
+    expect((await ana.get('/workspaces/current/members')).body.some((m: { userId: string }) => m.userId === alvo.userId)).toBe(false);
+
+    // Revogado e expirado.
+    const revoked = await ana.post('/workspaces/current/invites', { email: `rev-${Date.now()}@teste.com`, role: 'viewer' });
+    expect((await ana.del(`/workspaces/current/invites/${revoked.body.id}`)).status).toBe(204);
+    expect((await app.inject({ method: 'GET', url: `/api/invites/${inviteTokenOf(revoked)}` })).statusCode).toBe(404);
+    const expEmail = `exp-${Date.now()}@teste.com`;
+    const expired = await ana.post('/workspaces/current/invites', { email: expEmail, role: 'viewer' });
+    await admin().execute(sql`update workspace_invites set expires_at = now() - interval '1 minute' where id = ${expired.body.id}`);
+    expect((await register(expEmail, inviteTokenOf(expired))).statusCode).toBe(422);
+  });
+
+  it('e-mail do convite: nome com quebra de linha é 400; assunto numa linha; Reply-To só endereço simples', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    for (const name of ['Ana\r\nBcc: x@evil.example', 'Ana Bcc: x@evil.example', 'Ana\u0085x'.replace('\u0085', '\n')]) {
+      expect((await ana.post('/workspaces/current/invites', { name, email: `n-${Date.now()}@teste.com`, role: 'viewer' })).status).toBe(400);
+    }
+    expect((await ana.post('/workspaces/current/invites', { email: 'a@b.com\r\nBcc: x@evil.example', role: 'viewer' })).status).toBe(400);
+    const ok = await ana.post('/workspaces/current/invites', { name: 'Bia Lima', email: `bia-${Date.now()}@teste.com`, role: 'partner' });
+    expect(ok.status).toBe(201);
+    const mail = outbox().at(-1)!;
+    expect(mail.subject).not.toMatch(/[\r\n]/);
+    expect(mail.text).toMatch(/^Olá, Bia Lima\.\n\n.*como Sócio\(a\)\./s);
+
+    for (const bad of ['a@b.com\r\nBcc: x@evil.example', 'Nome <a@b.com>', 'a@b.com, x@evil.example', 'a@b.com;x@evil.example', '"x"@b.com', 'a@b.com Bcc: x@y.z']) {
+      expect(safeReplyTo(bad), bad).toBeUndefined();
+    }
+    expect(safeReplyTo(' escritorio@efficio.com.br ')).toBe('escritorio@efficio.com.br');
+    const sent: Record<string, unknown>[] = [];
+    const smtp = await createSmtpMailer(
+      { from: 'nao-responda@efficio.com.br', host: 'smtp.example', port: 587, secure: false, user: 'u', password: 'p' },
+      () => ({ sendMail: async (m) => void sent.push(m) }),
+    );
+    await smtp.send({ to: 'cliente@teste.com', subject: 'Entrega\r\nBcc: x@evil.example', text: 't', replyTo: 'a@b.com\r\nBcc: x@evil.example' });
+    expect(sent[0]).not.toHaveProperty('replyTo');
+    expect(sent[0]!.subject).toBe('Entrega Bcc: x@evil.example');
+  });
+
+  it('e-mail diário: membro removido não recebe; quem está em dois espaços recebe só as tarefas de cada um', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const bruno = await member(app, ana, 'viewer', 'Bruno Colab');
+    const dep = await ana.post('/tasks/departments', { name: 'Fiscal', memberIds: [ana.userId, bruno.userId] });
+    expect((await ana.post('/tasks', { title: 'Tarefa do espaço A', assigneeId: bruno.userId, departmentId: dep.body.id, dueDate: '2026-10-20' })).status).toBe(201);
+    // Bruno também é dono do próprio espaço (criado no cadastro), com uma tarefa lá.
+    const own = await bruno.post('/auth/switch-workspace', { workspaceId: (await admin().execute(sql`select workspace_id from workspace_members where user_id = ${bruno.userId} and role = 'owner'`) as unknown as { workspace_id: string }[])[0]!.workspace_id });
+    expect(own.status).toBe(200);
+    expect((await myTask(bruno, { title: 'Tarefa do espaço B', dueDate: '2026-10-20' })).status).toBe(201);
+
+    const run = async () => {
+      const mailer = new MemoryMailer();
+      await runDailyDigest({ db: app.db, mailer, appUrl: 'https://efficio.com.br', log: { info: () => {}, warn: () => {}, error: () => {} }, now: () => new Date('2026-10-20T11:00:00Z') });
+      return mailer.outbox.filter((m) => m.to === bruno.email);
+    };
+    const before = await run();
+    expect(before).toHaveLength(2);
+    for (const m of before) expect(m.text.includes('espaço A') !== m.text.includes('espaço B')).toBe(true);
+
+    const removed = await ana.del(`/workspaces/current/members/${bruno.userId}?replacementId=${ana.userId}`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(204);
+    const after = await run();
+    expect(after).toHaveLength(1);
+    expect(after[0]!.text).toContain('Tarefa do espaço B');
+    expect(after[0]!.text).not.toContain('Tarefa do espaço A');
+  });
+
+  it('OAuth do Drive: state adulterado, expirado, de outro espaço ou de quem não é dono é recusado; o retorno nunca sai do appUrl', async () => {
+    const ana = await registerUser(driveApp, 'Ana Dona');
+    const wsAna = (await ana.get('/auth/me')).body.workspace.id as string;
+    const socio = await member(driveApp, ana, 'partner', 'Sócio');
+    const eve = await registerUser(driveApp, 'Eve');
+    const wsEve = (await eve.get('/auth/me')).body.workspace.id as string;
+    const appUrl = driveApp.platform.appUrl.replace(/\/+$/, '');
+    // With the cookie of the browser each state is bound to: the refusal is for the reason under test.
+    const refused = async (state: string, extra = '', cookie = ownerCookie) => {
+      const res = await callback(`code=good-code&state=${encodeURIComponent(state)}${extra}`, cookie);
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toBe(`${appUrl}/configuracoes?aba=integracoes&drive=erro`);
+    };
+
+    const valid = await stateFor(ana);
+    const [w, u, exp, nonce, mac] = valid.split('.') as [string, string, string, string, string];
+    await refused([w, eve.userId, exp, nonce, mac].join('.'));
+    await refused([wsEve, u, exp, nonce, mac].join('.'));
+    await refused([w, u, String(Number(exp) + 3_600_000), nonce, mac].join('.'));
+    await refused([w, u, exp, nonce, `${mac}A`].join('.'));
+    await refused([w, u, exp, nonce, mac.slice(0, -1)].join('.'));
+    // Assinado com o segredo certo, mas para quem não é dono do espaço.
+    const b = await testBinding();
+    await refused(await signState(STATE_SECRET, wsAna, socio.userId, b), '', TEST_BROWSER_COOKIE);
+    await refused(await signState(STATE_SECRET, wsEve, ana.userId, b), '', TEST_BROWSER_COOKIE);
+    expect(await verifyState(STATE_SECRET, await signState(STATE_SECRET, wsAna, ana.userId, b, Date.now() - 11 * 60_000))).toBeNull();
+    // Parâmetros extras de redirecionamento não mudam o destino; `error` do Google também cai no erro.
+    await refused(valid, '&redirect_uri=https%3A%2F%2Fevil.example&next=%2F%2Fevil.example&error=access_denied');
+    expect((await ana.get('/drive')).body.connected).toBe(false);
   });
 });

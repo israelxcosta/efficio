@@ -10,7 +10,11 @@
 # Agendado pelo timer do systemd (deploy/systemd/efficio-backup.timer) às 02:30, 06:30, 10:30, 14:30,
 # 18:30 e 22:30. Leva segundos e roda com prioridade baixa: o sistema não fica lento. Rodar à mão:
 #   /opt/efficio/app/sistema/deploy/scripts/backup.sh
+#   backup.sh --antes-de-atualizar   (chamado pelo atualizar.sh: só o backup; sem migrate nem rclone)
 set -euo pipefail
+
+ANTES_DE_ATUALIZAR=0
+[[ "${1:-}" == "--antes-de-atualizar" ]] && ANTES_DE_ATUALIZAR=1
 
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$DEPLOY_DIR/.env"
@@ -41,9 +45,19 @@ umask 077
 mkdir -p "$BACKUP_DIR/horarios" "$BACKUP_DIR/diarios" "$BACKUP_DIR/semanais"
 chmod 700 "$BACKUP_DIR" "$BACKUP_DIR/horarios" "$BACKUP_DIR/diarios" "$BACKUP_DIR/semanais"
 
+# Um backup por vez (timer, atualizar.sh ou à mão): dois ao mesmo tempo gravariam o mesmo arquivo.
+# fd 8 (o atualizar.sh usa o 9).
+exec 8>"$BACKUP_DIR/.lock"
+flock -w 3600 8 || { echo "ERRO: outro backup não terminou em 1 hora." >&2; exit 1; }
+
+# Disco cheio derruba o PostgreSQL: sem folga para mais um backup (2× o último, no mínimo 2 GB), não grava.
 livre_mb="$(df -Pm "$BACKUP_DIR" | awk 'NR==2 {print $4}')"
-if (( livre_mb < 2048 )); then
-  echo "AVISO: só ${livre_mb} MB livres no disco." >&2
+ultimo="$(find "$BACKUP_DIR/horarios" "$BACKUP_DIR/diarios" -maxdepth 1 -name 'efficio-*.dump.gpg' -printf '%T@ %s\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2 || true)"
+precisa_mb=$(( ${ultimo:-0} * 2 / 1048576 ))
+(( precisa_mb < 2048 )) && precisa_mb=2048
+if (( livre_mb < precisa_mb )); then
+  echo "ERRO: só ${livre_mb} MB livres no disco (precisa de ${precisa_mb} MB); backup não gravado." >&2
+  exit 1
 fi
 
 # gpg com diretório próprio e temporário (não depende do ~/.gnupg do usuário).
@@ -57,7 +71,8 @@ trap limpar EXIT
 gpg_opts=(--batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASS_FILE")
 carimbo="$(date +%F_%H%M)"
 final="$BACKUP_DIR/horarios/efficio-$carimbo.dump.gpg"
-parcial="$final.parcial"
+# Nome único (oculto: a rotação e a restauração só veem efficio-*.dump.gpg).
+parcial="$(mktemp "$BACKUP_DIR/horarios/.efficio-$carimbo.XXXXXX.parcial")"
 
 echo "==> Gerando o backup ($carimbo)"
 # Superusuário pelo socket local do contêiner: enxerga todas as linhas (o RLS não se aplica a ele).
@@ -78,9 +93,10 @@ echo "    $(du -h "$final" | cut -f1)  $final"
 diario=0
 if ! find "$BACKUP_DIR/diarios" -maxdepth 1 -name "efficio-$(date +%F)_*.dump.gpg" | grep -q .; then
   diario=1
-  cp -p "$final" "$BACKUP_DIR/diarios/"
+  # Link do mesmo arquivo (mesmo inode e permissão 0600): não ocupa o dobro do disco.
+  ln -f "$final" "$BACKUP_DIR/diarios/" 2>/dev/null || cp -p "$final" "$BACKUP_DIR/diarios/"
   if [[ "$(date +%u)" == "7" ]]; then
-    cp -p "$final" "$BACKUP_DIR/semanais/"
+    ln -f "$final" "$BACKUP_DIR/semanais/" 2>/dev/null || cp -p "$final" "$BACKUP_DIR/semanais/"
   fi
 fi
 
@@ -95,15 +111,20 @@ rotacionar "$BACKUP_DIR/diarios" "$MANTER_DIARIOS"
 rotacionar "$BACKUP_DIR/semanais" "$MANTER_SEMANAIS"
 
 status=0
-if [[ -n "$RCLONE_REMOTE" ]] && (( diario == 1 )); then
+# Cópia para fora: uma por dia, marcada só quando dá certo. Se falhar, os backups seguintes do dia
+# tentam de novo e o monitor não recebe o "ok" enquanto ela não sair.
+remoto_hoje="$BACKUP_DIR/diarios/.remoto-$(date +%F)"
+if [[ -n "$RCLONE_REMOTE" ]] && (( ANTES_DE_ATUALIZAR == 0 )) && [[ ! -e "$remoto_hoje" ]]; then
   echo "==> Copiando para $RCLONE_REMOTE"
   if rclone copy "$final" "$RCLONE_REMOTE/diarios/" \
      && { [[ "$(date +%u)" != "7" ]] || rclone copy "$final" "$RCLONE_REMOTE/semanais/"; }; then
+    find "$BACKUP_DIR/diarios" -maxdepth 1 -name '.remoto-*' -delete
+    : > "$remoto_hoje"
     # No remoto: apaga diários com mais de RCLONE_KEEP_DAYS dias e semanais com mais de 1 ano.
     rclone delete --min-age "${RCLONE_KEEP_DAYS}d" "$RCLONE_REMOTE/diarios/" || status=1
     rclone delete --min-age 365d "$RCLONE_REMOTE/semanais/" || status=1
   else
-    echo "ERRO: a cópia para $RCLONE_REMOTE falhou (o backup local está guardado)." >&2
+    echo "ERRO: a cópia para $RCLONE_REMOTE falhou (o backup local está guardado; o próximo tenta de novo)." >&2
     status=1
   fi
 fi
@@ -111,7 +132,9 @@ fi
 # Limpeza diária que só o dono do banco pode fazer: o login da API não tem DELETE em audit_logs
 # (a trilha não pode ser apagada por ela), então os registros de auditoria além do prazo de guarda
 # (AUDIT_LOG_RETENTION_MONTHS) saem aqui, DEPOIS do backup do dia, pelo serviço "migrate" (dono).
-if (( diario == 1 )); then
+# Nunca antes de atualizar: a imagem nova já está construída e o migrate aplicaria as migrações novas
+# com a API antiga no ar (o `up` do atualizar.sh cuida delas).
+if (( diario == 1 )) && (( ANTES_DE_ATUALIZAR == 0 )); then
   echo "==> Limpeza de retenção (registro de auditoria além do prazo)"
   if ! dc run --rm -T migrate </dev/null >/dev/null 2>&1; then
     echo "AVISO: a limpeza de retenção falhou (será refeita na próxima atualização)." >&2

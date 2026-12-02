@@ -38,7 +38,7 @@ import { AppError, NotFoundError, UnauthorizedError } from '../../lib/errors';
 import { billingEnabled, requireMfa, signupEnabled } from '../../lib/platform';
 import { requestContext } from '../../lib/request-context';
 import { prepareWorkspaceDeletion } from '../workspaces/deletion';
-import { getMe, getUserRow, resolveWorkspaceFor, switchWorkspace } from '../workspaces/service';
+import { getMe, getUserRow, membershipSummary, resolveWorkspaceFor, switchWorkspace } from '../workspaces/service';
 import { disableMfa, enableMfa, regenerateRecoveryCodes, setupMfa, verifyMfaCode } from './mfa';
 import { assertStepUp } from './step-up';
 import {
@@ -140,7 +140,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     const token = await issueSessionCookies(reply, session, workspaceId);
     const context = { ...requestContext(req), userId: user.id, workspaceId };
     await audit(app.db, { ...context, action: 'auth.register', metadata: { invite: viaInvite } });
-    if (viaInvite) await audit(app.db, { ...context, action: 'member.joined', entity: 'user', entityId: user.id });
+    if (viaInvite) await audit(app.db, { ...context, action: 'member.joined', entity: 'user', entityId: user.id, metadata: workspaceId ? await membershipSummary(app.db, workspaceId, user.id) : null });
     return reply.code(201).send({ user: toUser(user), token, ...enrollment(user) } satisfies AuthResponse);
   });
 

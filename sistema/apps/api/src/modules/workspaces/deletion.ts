@@ -5,6 +5,7 @@
 import type { DbExecutor } from '../../db/client';
 import type { Platform } from '../../lib/platform';
 import { cancelForDeletion } from '../billing/service';
+import { revokeDriveForDeletion } from '../drive/service';
 import { revokeForDeletion, type LogLike } from '../open-finance/service';
 
 export async function prepareWorkspaceDeletion(
@@ -16,4 +17,6 @@ export async function prepareWorkspaceDeletion(
   // Bank data access first: the aggregator deletes the item and everything it collected.
   await revokeForDeletion({ db, of: platform.openFinance, log }, workspaceIds);
   await cancelForDeletion(db, platform, workspaceIds);
+  // The office's Google Drive: revoke the grant (best effort; the copies in the Drive stay with the office).
+  await revokeDriveForDeletion(db, platform.drive, workspaceIds);
 }

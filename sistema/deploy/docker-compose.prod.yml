@@ -132,6 +132,9 @@ services:
       <<: *api-env
       # Só aqui: DDL das migrações (efficio_owner, dono das tabelas). A API nunca recebe esta senha.
       DATABASE_URL: postgres://efficio_owner:${EFFICIO_OWNER_DB_PASSWORD:?}@db:5432/efficio
+      # O migrate não fala com o Google: o segredo do Drive fica só na API.
+      GOOGLE_CLIENT_ID: ''
+      GOOGLE_CLIENT_SECRET: ''
     tmpfs:
       - /tmp:size=16m
     networks: [interna]

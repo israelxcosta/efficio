@@ -108,12 +108,19 @@ async function fileNames(ctx: Ctx, taskId: string, ids?: readonly string[]): Pro
 }
 
 async function toView(ctx: Ctx, row: TaskDeliveryRow, names: Map<string, string>, at: Date): Promise<DeliveryView> {
-  const events = await ctx.db
-    .select()
-    .from(taskDeliveryEvents)
-    .where(and(eq(taskDeliveryEvents.workspaceId, ctx.workspaceId), eq(taskDeliveryEvents.deliveryId, row.id)))
-    .orderBy(desc(taskDeliveryEvents.at))
-    .limit(200);
+  const scope = and(eq(taskDeliveryEvents.workspaceId, ctx.workspaceId), eq(taskDeliveryEvents.deliveryId, row.id));
+  // The 200 most recent, plus the first opening and the first download of each file (the proof of the
+  // delivery never falls off the list, however many accesses came after).
+  const [recent, firsts] = await Promise.all([
+    ctx.db.select().from(taskDeliveryEvents).where(scope).orderBy(desc(taskDeliveryEvents.at)).limit(200),
+    ctx.db
+      .selectDistinctOn([taskDeliveryEvents.kind, taskDeliveryEvents.attachmentId])
+      .from(taskDeliveryEvents)
+      .where(scope)
+      .orderBy(taskDeliveryEvents.kind, taskDeliveryEvents.attachmentId, taskDeliveryEvents.at),
+  ]);
+  const byId = new Map([...recent, ...firsts].map((e) => [e.id, e]));
+  const events = [...byId.values()].sort((x, y) => y.at.getTime() - x.at.getTime());
   return {
     id: row.id,
     channel: row.channel,
@@ -308,6 +315,30 @@ export async function revokeDelivery(ctx: TaskContext, taskId: string, deliveryI
   return true;
 }
 
+/** The protocol (openings/downloads: IP, device) is kept 12 months after the link expires (LGPD: minimization). */
+export const DELIVERY_EVENTS_RETENTION_MONTHS = 12;
+/** The delivery itself (who received which files, when) is the office's receipt: kept 5 years. */
+export const DELIVERY_RETENTION_YEARS = 5;
+
+/** Deletes the protocol of links expired more than 12 months ago and deliveries older than 5 years. */
+export async function purgeExpiredDeliveries(db: DbExecutor, workspaceId: string): Promise<{ events: number; deliveries: number }> {
+  const events = await db
+    .delete(taskDeliveryEvents)
+    .where(
+      and(
+        eq(taskDeliveryEvents.workspaceId, workspaceId),
+        sql`${taskDeliveryEvents.deliveryId} in (select id from task_deliveries where workspace_id = ${workspaceId}
+              and expires_at < now() - make_interval(months => ${DELIVERY_EVENTS_RETENTION_MONTHS}))`,
+      ),
+    )
+    .returning({ id: taskDeliveryEvents.id });
+  const deliveries = await db
+    .delete(taskDeliveries)
+    .where(and(eq(taskDeliveries.workspaceId, workspaceId), sql`${taskDeliveries.expiresAt} < now() - make_interval(years => ${DELIVERY_RETENTION_YEARS})`))
+    .returning({ id: taskDeliveries.id });
+  return { events: events.length, deliveries: deliveries.length };
+}
+
 /** Records an opening or a download (the same visitor within 30 minutes counts once; capped per delivery). */
 export async function recordDeliveryEvent(
   db: DbExecutor,
@@ -326,6 +357,15 @@ export async function recordDeliveryEvent(
     })
     .from(taskDeliveryEvents)
     .where(scope);
-  if ((stats?.n ?? 0) >= MAX_EVENTS_PER_DELIVERY || (stats?.recent ?? 0) > 0) return;
+  if ((stats?.recent ?? 0) > 0) return;
+  if ((stats?.n ?? 0) >= MAX_EVENTS_PER_DELIVERY) {
+    // Past the cap, the first opening and the first download of each file are still recorded: someone
+    // flooding the link (pentest 02/12/2026, B-1) cannot erase the proof that the client downloaded it.
+    const [first] = await db
+      .select({ n: sql<number>`count(*)`.mapWith(Number) })
+      .from(taskDeliveryEvents)
+      .where(and(scope, eq(taskDeliveryEvents.kind, event.kind), sql`${taskDeliveryEvents.attachmentId} is not distinct from ${event.attachmentId}::uuid`));
+    if ((first?.n ?? 0) > 0) return;
+  }
   await db.insert(taskDeliveryEvents).values({ workspaceId, deliveryId, ...event });
 }

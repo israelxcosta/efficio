@@ -181,6 +181,22 @@ describe('deliveries', () => {
     expect((await publicGet('curto')).statusCode).toBe(404);
   });
 
+  it('past the cap of events, the first download of each file is still recorded and listed (pentest 02/12/2026, B-1)', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const clientId = await clientWithContacts(ana);
+    const { taskId, fileId } = await taskWithFile(ana, clientId);
+    const created = await ana.post(`/tasks/${taskId}/deliveries`, { channel: 'whatsapp', recipient: 'responsible', attachmentIds: [fileId] });
+    const id = created.body.delivery.id as string;
+    // Someone with the link floods the protocol up to the cap (openings only).
+    await admin().execute(sql`insert into task_delivery_events (workspace_id, delivery_id, kind, device, at)
+      select workspace_id, id, 'opened', 'desktop', now() - interval '1 hour' from task_deliveries, generate_series(1, 1000) where id = ${id}`);
+    expect((await publicGet(`${tokenOf(created.body.url)}/files/${fileId}`)).statusCode).toBe(200);
+    const [row] = (await admin().execute(sql`select count(*) filter (where kind = 'downloaded')::int as d from task_delivery_events where delivery_id = ${id}`)) as unknown as { d: number }[];
+    expect(row!.d).toBe(1);
+    const listed = (await ana.get(`/tasks/${taskId}/deliveries`)).body[0];
+    expect(listed.events.some((e: { kind: string }) => e.kind === 'downloaded')).toBe(true);
+  });
+
   it('another workspace never sees nor revokes the deliveries', async () => {
     const ana = await registerUser(app, 'Ana Dona');
     const clientId = await clientWithContacts(ana);

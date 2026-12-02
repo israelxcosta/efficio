@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 // Builds the external services from the environment (API server, migrations, seed). The browser
 // demo builds its own (src/demo/server.ts in apps/web).
 
@@ -112,7 +113,12 @@ export function createCepProvider(env: Env): CepProvider | null {
 /** The office's Google Drive: with both credentials; the state of the OAuth flow is signed with JWT_SECRET. */
 export function createDrive(env: Env): DriveSetup | null {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return null;
-  return { provider: new GoogleDriveProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET), stateSecret: env.JWT_SECRET };
+  return {
+    provider: new GoogleDriveProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
+    // A key of its own (never the JWT key itself): HMAC(JWT_SECRET, purpose).
+    stateSecret: createHmac('sha256', env.JWT_SECRET).update('efficio:drive-oauth-state:v1').digest('base64url'),
+    secureCookie: env.NODE_ENV === 'production',
+  };
 }
 
 export async function createPlatform(env: Env): Promise<Platform> {

@@ -9,7 +9,7 @@ interface Section {
 
 const TERMS_UPDATED_AT = '20/10/2026';
 /** Onboarding, operators and retention as the system does them (docs/security/privacidade-lgpd-2026-11-19.md). */
-const PRIVACY_UPDATED_AT = '20/11/2026';
+const PRIVACY_UPDATED_AT = '02/12/2026';
 
 const TERMS: Section[] = [
   {
@@ -85,6 +85,7 @@ const PRIVACY: Section[] = [
       'Dados para a prestação dos serviços: informações financeiras, fiscais e contábeis da empresa cliente e, no departamento pessoal, dados de sócios, empregados e dependentes exigidos pela legislação (por exemplo, para folha de pagamento e eSocial). Atestados e exames ocupacionais podem conter dados de saúde, que são dados sensíveis e só são tratados para cumprir obrigação legal ou regulatória.',
       'Dados técnicos de segurança: endereço IP truncado (os últimos dígitos são descartados), um resumo do navegador e do aparelho e as datas de acesso das sessões e das ações registradas na auditoria.',
       'Onboarding de clientes: quando o Escritório envia o onboarding, guardamos (cifrados) o nome e o telefone ou e-mail de quem recebeu o link. Cada abertura registra data e hora, o tipo de aparelho, o navegador e o sistema (resumidos) e o IP truncado. Não registramos a localização. Ao confirmar a leitura, guardamos o nome e o CPF informados (cifrados), a data e hora, o IP truncado e o resumo do navegador, para comprovar a ciência das orientações. O link vale pelo prazo definido pelo Escritório (30 dias por padrão, no máximo 90) e pode ser revogado a qualquer momento.',
+      'Envio de documentos aos clientes: quando o Escritório envia arquivos por link (e-mail ou WhatsApp), guardamos (cifrados) o nome e o e-mail, telefone ou grupo de WhatsApp de quem recebeu. Cada abertura do link e cada download registram data e hora, o tipo de aparelho, o navegador e o sistema (resumidos) e o IP truncado, como comprovante da entrega. O link vale 30 dias e pode ser revogado a qualquer momento.',
     ],
   },
   {
@@ -100,7 +101,7 @@ const PRIVACY: Section[] = [
   {
     title: '5. Com quem compartilhamos',
     paragraphs: [
-      'Somente com operadores necessários ao funcionamento do sistema, que tratam os dados conforme as instruções do Escritório: a Hostinger, provedora do servidor (VPS) onde ficam o sistema e o banco de dados; o provedor de e-mail do Escritório (Google Workspace ou Hostinger), usado para enviar as mensagens do sistema, como convites, links de redefinição de senha e avisos; o serviço de armazenamento das cópias de segurança (Google Drive ou Microsoft OneDrive), que recebe apenas arquivos cifrados antes do envio; e a BrasilAPI, consultada só com o CNPJ para preencher dados públicos da empresa.',
+      'Somente com operadores necessários ao funcionamento do sistema, que tratam os dados conforme as instruções do Escritório: a Hostinger, provedora do servidor (VPS) onde ficam o sistema e o banco de dados; o provedor de e-mail do Escritório (Google Workspace ou Hostinger), usado para enviar as mensagens do sistema, como convites, links de redefinição de senha e avisos; o serviço de armazenamento das cópias de segurança (Google Drive ou Microsoft OneDrive), para onde os backups só vão depois de cifrados no servidor; o Google Drive do Escritório, quando ele conecta a conta, que recebe uma cópia dos anexos das tarefas (sem a cifra do sistema, como em qualquer pasta do Drive, protegida pela conta Google do Escritório), organizada em pastas com o nome de cada cliente; e a BrasilAPI, consultada só com o CNPJ para preencher dados públicos da empresa.',
       'Quando ativados pelo Escritório: o Mercado Pago (pagamento da assinatura; o sistema não recebe dados de cartão) e o agregador de Open Finance (conexão com bancos autorizada pelo titular da conta).',
       'Com órgãos públicos (como Receita Federal, Secretarias de Fazenda, Prefeituras, eSocial, FGTS Digital e Juntas Comerciais), sempre que a prestação dos serviços ou a lei exigir, e com autoridades mediante ordem legal.',
       'Mensagens de WhatsApp são abertas no aparelho de quem envia; o sistema não as envia nem as lê. Dentro do Escritório, cada pessoa vê apenas o que sua permissão de acesso permite.',
@@ -109,7 +110,8 @@ const PRIVACY: Section[] = [
   {
     title: '6. Transferência internacional',
     paragraphs: [
-      'As cópias de segurança no Google Drive ou no OneDrive, o envio de e-mails pelo Google Workspace e o servidor quando o data center escolhido estiver fora do Brasil podem envolver transferência internacional de dados. Ela ocorre com base no art. 33 da LGPD e nas cláusulas contratuais padrão da Resolução CD/ANPD nº 19/2024, e os arquivos de backup são cifrados antes de sair do servidor, sem que o provedor tenha acesso ao conteúdo.',
+      'As cópias de segurança no Google Drive ou no OneDrive, o envio de e-mails pelo Google Workspace, o arquivo de documentos no Google Drive do Escritório e o servidor quando o data center escolhido estiver fora do Brasil podem envolver transferência internacional de dados. Ela ocorre com base no art. 33 da LGPD, nas cláusulas contratuais padrão da Resolução CD/ANPD nº 19/2024 e nos termos de tratamento de dados do Google Workspace.',
+      'Os arquivos de backup são cifrados antes de sair do servidor, sem que o provedor tenha acesso ao conteúdo. Já os documentos copiados para o Google Drive do Escritório ficam legíveis na conta Google do Escritório, como qualquer arquivo do Drive.',
     ],
   },
   {
@@ -123,8 +125,8 @@ const PRIVACY: Section[] = [
     title: '8. Por quanto tempo guardamos',
     paragraphs: [
       'Pelo tempo do contrato e, depois dele, pelos prazos legais de guarda: em regra, 5 anos para documentos e registros fiscais e contábeis e os prazos trabalhistas e previdenciários aplicáveis, além do necessário para o exercício regular de direitos. Encerrados esses prazos, os dados são excluídos ou anonimizados.',
-      'Os acessos aos links de onboarding são apagados 12 meses depois que o link vence. O registro de auditoria é guardado por 24 meses. Os registros de acesso a aplicações são guardados por 6 meses (art. 15 do Marco Civil da Internet).',
-      'Ao excluir um espaço, os dados são removidos e a chave de criptografia do espaço é destruída. As cópias de segurança são cifradas e expiram sozinhas (diárias em até 60 dias e semanais em até 1 ano); até lá, um dado excluído ainda pode existir nelas e só é usado para recuperar o sistema após uma falha.',
+      'Os acessos aos links de onboarding e os acessos aos links de envio de documentos (aberturas e downloads) são apagados 12 meses depois que o link vence; o envio em si (quem recebeu, quando e quais arquivos) é guardado por 5 anos, como comprovante. O registro de auditoria é guardado por 24 meses. Os registros de acesso a aplicações são guardados por 6 meses (art. 15 do Marco Civil da Internet).',
+      'Ao excluir um espaço, os dados são removidos e a chave de criptografia do espaço é destruída. As cópias de segurança são cifradas e expiram sozinhas (diárias em até 60 dias e semanais em até 1 ano); até lá, um dado excluído ainda pode existir nelas e só é usado para recuperar o sistema após uma falha. As cópias de documentos no Google Drive do Escritório não são apagadas pelo sistema: um pedido de eliminação também é cumprido pelo Escritório no Drive.',
     ],
   },
   {

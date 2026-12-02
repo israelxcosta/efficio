@@ -20,6 +20,7 @@ import { loadMembers } from '../modules/tasks/access';
 import { ensureOccurrences } from '../modules/tasks/generation';
 import { purgeInactiveClientData } from '../modules/clients/service';
 import { purgeExpiredAccesses } from '../modules/onboarding/service';
+import { purgeExpiredDeliveries } from '../modules/deliveries/service';
 
 export interface JobLog {
   info: (obj: object, msg: string) => void;
@@ -64,6 +65,8 @@ export interface DailyJobsResult {
   onboardingAccesses: number | 'failed';
   /** Clients inactive past the fiscal retention whose accesses and responsible's data were erased. */
   inactiveClients: number | 'failed';
+  /** Delivery protocol rows deleted (links expired more than 12 months ago), or `failed`. */
+  deliveryEvents: number | 'failed';
   /** Attachments copied to the Google Drive on retry (`skipped`: no Drive configured). */
   driveUploads: number | 'skipped' | 'failed';
 }
@@ -151,6 +154,20 @@ async function purgeInactiveClients(o: DailyJobsOptions, at: Date): Promise<numb
   return cleared;
 }
 
+/** Every workspace: the protocol of delivery links expired more than 12 months ago (and deliveries past 5 years). */
+async function purgeDeliveries(o: DailyJobsOptions): Promise<number> {
+  const rows = await o.db.select({ id: workspaces.id }).from(workspaces);
+  let deleted = 0;
+  for (const row of rows) {
+    try {
+      deleted += (await inTenant(o.db, row.id, (db) => purgeExpiredDeliveries(db, row.id))).events;
+    } catch (error) {
+      o.log.warn({ job: 'task_deliveries', workspaceId: row.id, err: error }, 'delivery protocol clean-up failed (retried tomorrow)');
+    }
+  }
+  return deleted;
+}
+
 /** Every workspace: the accesses of its links expired more than 12 months ago. */
 async function purgeOnboardingAccesses(o: DailyJobsOptions): Promise<number> {
   const rows = await o.db.select({ id: workspaces.id }).from(workspaces);
@@ -200,6 +217,13 @@ export async function runDailyJobs(o: DailyJobsOptions): Promise<DailyJobsResult
     o.log.error({ job: 'onboarding-accesses', err: error }, 'onboarding accesses clean-up failed');
     onboardingAccesses = 'failed';
   }
+  let deliveryEvents: DailyJobsResult['deliveryEvents'] = 0;
+  try {
+    deliveryEvents = await purgeDeliveries(o);
+  } catch (error) {
+    o.log.error({ job: 'task_deliveries', err: error }, 'delivery protocol clean-up failed');
+    deliveryEvents = 'failed';
+  }
   let inactiveClients: DailyJobsResult['inactiveClients'] = 0;
   try {
     inactiveClients = await purgeInactiveClients(o, at);
@@ -225,5 +249,5 @@ export async function runDailyJobs(o: DailyJobsOptions): Promise<DailyJobsResult
       driveUploads = 'failed';
     }
   }
-  return { retention, competences, ...generation, auditNotices, onboardingAccesses, inactiveClients, driveUploads };
+  return { retention, competences, ...generation, auditNotices, onboardingAccesses, inactiveClients, deliveryEvents, driveUploads };
 }

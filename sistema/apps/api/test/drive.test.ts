@@ -8,6 +8,7 @@ import { runDailyJobs } from '../src/jobs/daily';
 import { FakeDriveProvider } from '../src/modules/drive/provider';
 import { attachmentPath, signState, verifyState } from '../src/modules/drive/service';
 import { settleOpenFinanceJobs } from '../src/modules/open-finance/webhooks';
+import { driveCookieOf, TEST_BROWSER_COOKIE, testBinding } from './drive-helpers';
 import { admin, createTestApp, registerUser, resetDb, type Client } from './helpers';
 import { cnpj, member, myTask, PDF_BASE64 } from './task-helpers';
 
@@ -31,9 +32,9 @@ beforeEach(async () => {
 const silentLog = () => ({ info: () => {}, warn: () => {}, error: () => {} });
 
 async function connect(owner: Client) {
-  const { url } = (await owner.post('/drive/google/connect')).body;
-  const state = new URL(url).searchParams.get('state')!;
-  const res = await app.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=good-code&state=${encodeURIComponent(state)}` });
+  const started = await owner.post('/drive/google/connect');
+  const state = new URL(started.body.url).searchParams.get('state')!;
+  const res = await app.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=good-code&state=${encodeURIComponent(state)}`, headers: { cookie: driveCookieOf(started) } });
   return res;
 }
 
@@ -63,8 +64,25 @@ describe('Google Drive', () => {
     const bad = await app.inject({ method: 'GET', url: '/api/public/drive/google/callback?code=good-code&state=forjado' });
     expect(bad.statusCode).toBe(302);
     expect(bad.headers.location).toContain('drive=erro');
-    const forged = await signState('y'.repeat(40), (await ana.get('/auth/me')).body.workspace.id, ana.userId);
-    expect((await app.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=good-code&state=${encodeURIComponent(forged)}` })).headers.location).toContain('drive=erro');
+    const forged = await signState('y'.repeat(40), (await ana.get('/auth/me')).body.workspace.id, ana.userId, await testBinding());
+    expect(
+      (await app.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=good-code&state=${encodeURIComponent(forged)}`, headers: { cookie: TEST_BROWSER_COOKIE } })).headers.location,
+    ).toContain('drive=erro');
+
+    // Bound to the browser that asked (audit 02/12/2026): without its cookie, or with another one, refused.
+    const started = await ana.post('/drive/google/connect');
+    const state = new URL(started.body.url).searchParams.get('state')!;
+    const call = (cookie?: string, code = 'good-code') =>
+      app.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=${code}&state=${encodeURIComponent(state)}`, headers: cookie ? { cookie } : {} });
+    expect((await call()).headers.location).toContain('drive=erro');
+    expect((await call(TEST_BROWSER_COOKIE)).headers.location).toContain('drive=erro');
+    expect((await ana.get('/drive')).body.connected).toBe(false);
+    const firstCallback = await call(driveCookieOf(started));
+    expect(firstCallback.headers.location).toContain('drive=ok');
+    expect(firstCallback.headers['set-cookie']).toEqual(expect.stringContaining('efficio_drive_oauth=;'));
+    // One use: the same state again, even with the cookie, never replaces the connection.
+    expect((await call(driveCookieOf(started))).headers.location).toContain('drive=erro');
+    expect((await ana.del('/drive')).status).toBe(204);
 
     const ok = await connect(ana);
     expect(ok.statusCode).toBe(302);
@@ -78,8 +96,9 @@ describe('Google Drive', () => {
   it('a state expires in 10 minutes and names the workspace and the user', async () => {
     const ws = '11111111-1111-4111-8111-111111111111';
     const user = '22222222-2222-4222-8222-222222222222';
-    const state = await signState(SECRET, ws, user, 1_000_000);
-    expect(await verifyState(SECRET, state, 1_000_000 + 60_000)).toEqual({ workspaceId: ws, userId: user });
+    const binding = await testBinding();
+    const state = await signState(SECRET, ws, user, binding, 1_000_000);
+    expect(await verifyState(SECRET, state, 1_000_000 + 60_000)).toEqual({ workspaceId: ws, userId: user, binding, issuedAt: 1_000_000 });
     expect(await verifyState(SECRET, state, 1_000_000 + 11 * 60_000)).toBeNull();
     expect(await verifyState(SECRET, state.replace(ws, user), 1_000_000)).toBeNull();
   });

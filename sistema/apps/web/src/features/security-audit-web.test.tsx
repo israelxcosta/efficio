@@ -14,7 +14,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider, type QueryKey } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, matchPath } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildOnboardingDocument, type PublicOnboardingResponse } from '@effinance/shared';
+import { buildOnboardingDocument, deliveryTokenSchema, whatsappGroupLink, type PublicDelivery, type PublicOnboardingResponse } from '@effinance/shared';
 import { contentSecurityPolicy, inlineScriptHashes } from '@/lib/csp';
 import { csvCell, toCsv } from '@/lib/csv';
 import { DEMO_LOGIN } from '@/lib/demo';
@@ -25,6 +25,7 @@ import { useClient, useClientFees } from './clients/api';
 import { readLayout, layoutStorageKey } from './dashboard/layout/layout-store';
 import { mailtoUrl } from './onboarding/onboarding-logic';
 import PublicOnboardingPage from './onboarding/pages/public-onboarding';
+import PublicDeliveryPage from './deliveries/pages/public-delivery';
 import { HOME_BOARD, HOME_BOARD_NO_FEES } from './tasks/home-board';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
@@ -334,5 +335,118 @@ describe('CORRIGIDO W2: ids from the URL turned into API paths', () => {
     const fees = await requested(qc, qk.clientFees(id));
     expect(client === null || new RegExp(`^/api/clients/${UUID}$`).test(client), `useClient → ${client}`).toBe(true);
     expect(fees === null || new RegExp(`^/api/clients/${UUID}/fees$`).test(fees), `useClientFees → ${fees}`).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Auditoria 02/12/2026 — o que mudou desde 74b060a: entregas ao cliente (/d/:token, e-mail, WhatsApp),
+// Google Drive, grupo do WhatsApp no cadastro e o filtro de log do Caddy. Testes "FALHA" provam um
+// problema e ficam vermelhos até a correção.
+// ---------------------------------------------------------------------------------------------
+
+describe('auditoria 02/12/2026 — entregas, Drive, grupo do WhatsApp e log do Caddy', () => {
+  const caddy = readFileSync(join(REPO, 'deploy/Caddyfile'), 'utf8');
+  /** Each `format filter { … }` block of the Caddyfile (the default/error log and the site access log). */
+  const filterBlocks = [...caddy.matchAll(/format filter \{([\s\S]*?)\n\t+\}/g)].map((m) => m[1]!);
+  const maskWith = (block: string, uri: string) =>
+    [...block.matchAll(/request>uri regexp "([^"]+)" "([^"]+)"/g)].reduce((u, m) => u.replace(new RegExp(m[1]!), m[2]!.replace(/\$\{(\d+)\}/g, '$$$1')), uri);
+  const TOKEN = 'Q2xpZW50ZV9kb2N1bWVudG9zX2RlXzMwX2RpYXNfeHl6';
+
+  it('CORRIGIDO W3 (Média, CWE-532): o log de ACESSO do Caddy grava o token de 30 dias de /d/<token> e /api/public/deliveries/<token>', () => {
+    // deploy/Caddyfile:20 (log padrão, só erros) ganhou `d` e `api/public/deliveries`; deploy/Caddyfile:75 (log de
+    // acesso do site, que registra TODA requisição) não. O teste antigo (security-audit-producao) lê só o 1º regexp
+    // e junta as regras dos dois logs, por isso não acusa. Quem lê `docker logs` baixa os documentos do cliente.
+    expect(filterBlocks).toHaveLength(2);
+    for (const [i, block] of filterBlocks.entries()) {
+      expect(maskWith(block, `/d/${TOKEN}`), `bloco ${i}`).toBe('/d/***');
+      expect(maskWith(block, `/api/public/deliveries/${TOKEN}`), `bloco ${i}`).toBe('/api/public/deliveries/***');
+      expect(maskWith(block, `/api/public/deliveries/${TOKEN}/files/${ID}`), `bloco ${i}`).toBe(`/api/public/deliveries/***/files/${ID}`);
+      expect(maskWith(block, `/d/${TOKEN}?baixar=${ID}`), `bloco ${i}`).toBe('/d/***?***');
+    }
+  });
+
+  it('CORRIGIDO W4 (Baixa, CWE-601, defesa em profundidade): URLs vindas da API vão cruas para a navegação', () => {
+    // delivery-dialog.tsx:61 `tab.location.href = result.openUrl` e drive-card.tsx:39 `window.location.assign(url)`.
+    // A aba `about:blank` herda a origem do app: um `javascript:` (API comprometida/proxy/resposta forjada no demo)
+    // rodaria com a sessão. O checkout já usa allowlist (resolveCheckoutUrl); aqui falta a mesma checagem:
+    // wa.me / chat.whatsapp.com e accounts.google.com, só https.
+    const raw: string[] = [];
+    for (const file of ['features/deliveries/components/delivery-dialog.tsx', 'features/drive/drive-card.tsx']) {
+      const text = sources.find((s) => s.path === file)!.text;
+      if (/location\.href\s*=\s*result\.openUrl\b/.test(text)) raw.push(`${file}: location.href = result.openUrl`);
+      if (/location\.assign\(\s*url\s*\)/.test(text) && !/accounts\.google\.com/.test(text)) raw.push(`${file}: location.assign(url)`);
+    }
+    expect(raw).toEqual([]);
+  });
+
+  it('OK: o link "Abrir o grupo/WhatsApp" é <a href>: o React 19 neutraliza `javascript:` nesse sink', () => {
+    const html = renderToStaticMarkup(
+      <a href={' JaVa\tscript:alert(1)'} target="_blank" rel="noopener noreferrer">
+        x
+      </a>,
+    );
+    expect(html).toContain('React has blocked a javascript: URL');
+  });
+
+  it.each([
+    'javascript:alert(1)//chat.whatsapp.com/AbCdEfGhIjKl',
+    'https://evil.example/chat.whatsapp.com/AbCdEfGhIjKl',
+    'https://chat.whatsapp.com.evil.example/AbCdEfGhIjKl',
+    'https://chat.whatsapp.com@evil.example/AbCdEfGhIjKl',
+    'https://chat.whatsapp.com/AbCdEfGhIjKl?x=javascript:alert(1)',
+    'https://chat.whatsapp.com/AbCdEfGhIjKl\njavascript:alert(1)',
+    'https://chat.whatsapp.com/AbCdEfGhIjKl#"><img src=x onerror=alert(1)>',
+    'data:text/html,chat.whatsapp.com/AbCdEfGhIjKl',
+    'https://chat.whatsapp.com/../../AbCdEfGhIjKl',
+    'https://chаt.whatsapp.com/AbCdEfGhIjKl', // cirílico
+  ])('OK: "Grupo do WhatsApp" %j não vira link de outro esquema/host', (value) => {
+    expect(whatsappGroupLink(value)).toBeNull();
+  });
+
+  it('OK: o grupo aceito é sempre reescrito como https://chat.whatsapp.com/<código>', () => {
+    for (const v of ['chat.whatsapp.com/AbCdEfGhIjKl', 'http://chat.whatsapp.com/invite/AbCdEfGhIjKl/', '  https://chat.whatsapp.com/AbCdEfGhIjKl  ']) {
+      expect(whatsappGroupLink(v)).toBe('https://chat.whatsapp.com/AbCdEfGhIjKl');
+    }
+  });
+
+  it.each(['..%2F..%2Fauth%2Fme', `${'a'.repeat(42)}/`, `${'a'.repeat(42)}?`, `${'a'.repeat(42)}.`, `${'a'.repeat(44)}`])(
+    'OK: token %j fora do formato não chega à API (deliveryTokenSchema)',
+    (token) => {
+      expect(deliveryTokenSchema.safeParse(token).success).toBe(false);
+    },
+  );
+
+  it('OK: a página pública escapa nomes e títulos, não tem links externos nem o token no HTML', () => {
+    const qc = new QueryClient();
+    const evil = '<img src=x onerror=alert(1)>"\'';
+    qc.setQueryData<PublicDelivery>(qk.publicDelivery(TOKEN), {
+      officeName: evil,
+      clientName: evil,
+      title: `<script>alert(1)</script>`,
+      competence: evil,
+      expiresAt: '2027-01-01T12:00:00Z',
+      files: [{ id: ID, name: `${evil}.pdf`, sizeBytes: 10, contentType: 'application/pdf' }],
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[`/d/${TOKEN}?baixar=${ID}`]}>
+          <Routes>
+            <Route path="/d/:token" element={<PublicDeliveryPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('noindex, nofollow');
+    expect(html).not.toMatch(/<img|<script|onerror=/i);
+    expect(html).not.toMatch(/<a\b/);
+    expect(html).not.toContain(TOKEN);
+  });
+
+  it('OK: `?baixar=` só baixa um arquivo listado no envio, pelo caminho da API com o token validado', () => {
+    const text = sources.find((s) => s.path === 'features/deliveries/pages/public-delivery.tsx')!.text;
+    expect(text).toMatch(/data\.files\.find\(\(f\) => f\.id === wanted\)/);
+    expect(text).toMatch(/deliveryTokenSchema\.safeParse\(token\)/);
+    // saveBlob baixa como anexo e neutraliza tipos ativos (HTML/SVG) — `lib/api.ts`.
+    expect(text).toMatch(/saveBlob\(file\.blob, file\.fileName\)/);
   });
 });

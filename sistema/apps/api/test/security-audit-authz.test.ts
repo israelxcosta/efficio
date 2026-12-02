@@ -8,6 +8,7 @@
 // Hoje é 2026-10-20 (vitest.config.ts).
 
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
@@ -21,7 +22,12 @@ import * as clientsService from '../src/modules/clients/service';
 import * as creditCardsService from '../src/modules/credit-cards/service';
 import * as goalsService from '../src/modules/goals/service';
 import * as transfersService from '../src/modules/transfers/service';
+import type { MemoryMailer } from '../src/lib/mailer';
+import { FakeDriveProvider } from '../src/modules/drive/provider';
+import { signState } from '../src/modules/drive/service';
+import { settleOpenFinanceJobs } from '../src/modules/open-finance/webhooks';
 import { ADMIN_URL, TENANT_TABLES } from './db-roles';
+import { driveCookieOf, TEST_BROWSER_COOKIE, testBinding } from './drive-helpers';
 import { admin, createAccount, createTestApp, registerUser, resetDb, saveOnboardingParams, type Client, type Res } from './helpers';
 import { unscopedReferences, type Statement } from './scope-checker';
 import { cnpj, createClient, member, myTask, office, ownDepartment, PDF_BASE64, workspaceOf } from './task-helpers';
@@ -635,5 +641,417 @@ describe('Toda escrita filtra pelo escritório (CLAUDE.md; README de 19/11: "fil
     expect(writes.length).toBeGreaterThan(5);
     const unscoped = writes.filter((s) => unscopedReferences(s, ws).length > 0).map((s) => s.sql.replace(/\s+/g, ' ').slice(0, 110));
     expect([...new Set(unscoped)], 'UPDATE/DELETE sem workspace_id').toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Auditoria 02/12/2026 (security-authz-tenancy): o que mudou depois de 74b060a — papel `partner`
+// (Sócio), convites com `name` e `overrides`, `members` só do proprietário, e-mail diário por membro,
+// entregas ao cliente (/tasks/:id/deliveries, modelos, página pública /d/<token>) e Google Drive
+// (/drive*, callback público do OAuth com `state` assinado).
+// ---------------------------------------------------------------------------------------------------
+
+describe('auditoria 02/12/2026 — membros, entregas ao cliente e Google Drive', () => {
+  const mailer = () => app.platform.mailer as MemoryMailer;
+  const publicGet = (path: string) => app.inject({ method: 'GET', url: `/api/public/deliveries/${path}` });
+  const tokenOf = (url: string) => url.split('/d/')[1]!;
+  let seq = 72_000_000;
+
+  async function clientWithEmail(owner: Client, email: string) {
+    seq += 13;
+    const res = await owner.post('/clients', {
+      name: `Cliente ${seq} Ltda`,
+      tradeName: `Cliente ${seq}`,
+      document: cnpj(seq),
+      taxRegime: 'simples_nacional',
+      simplesAnnex: 'I',
+      contractStartDate: '2025-01-10',
+      email,
+      responsibleName: 'Responsável',
+      responsiblePhone: '(19) 99685-9637',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return res.body.id as string;
+  }
+
+  async function taskWithFile(owner: Client, clientId: string | null, fileName = 'doc.pdf') {
+    const task = ok(await myTask(owner, { title: `Tarefa ${fileName}`, ...(clientId ? { clientId } : {}), dueDate: '2026-10-30' }));
+    const file = ok(await owner.post(`/tasks/${task.id}/attachments`, { fileName, contentType: 'application/pdf', content: PDF_BASE64 }));
+    return { taskId: task.id as string, fileId: file.id as string };
+  }
+
+  async function inviteAndJoin(owner: Client, body: Record<string, unknown>, name = 'Convidada') {
+    const email = `convite-${randomUUID()}@teste.com`;
+    const invite = await owner.post('/workspaces/current/invites', { email, ...body });
+    expect(invite.status, JSON.stringify(invite.body)).toBe(201);
+    const guest = await registerUser(app, name, email);
+    expect((await guest.post(`/invites/${invite.body.inviteUrl.split('/convite/')[1]}/accept`)).status).toBe(200);
+    return guest;
+  }
+
+  const permissionsOf = async (c: Client) => (await c.get('/auth/me')).body.workspace.permissions as Record<string, boolean>;
+
+  // ------------------------------------------------------------------------------------- membros
+
+  it('BFLA: o Sócio (e qualquer não proprietário) recebe 403 em toda função de membros, e-mail diário e Drive', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const socio = await member(app, ana, 'partner', 'Paulo Sócio');
+    const carla = await member(app, ana, 'viewer', 'Carla Colaboradora');
+    expect((await permissionsOf(socio)).members).toBe(false);
+    const probes: Probe[] = [
+      ['GET', '/workspaces/current/invites'],
+      ['POST', '/workspaces/current/invites', { email: 'x@teste.com', role: 'viewer' }],
+      ['POST', '/workspaces/current/invites', { email: 'y@teste.com', role: 'partner' }],
+      ['PATCH', `/workspaces/current/members/${carla.userId}`, { role: 'partner' }],
+      ['GET', `/workspaces/current/members/${carla.userId}/permissions`],
+      ['PUT', `/workspaces/current/members/${carla.userId}/permissions`, { overrides: { finance: true } }],
+      ['PUT', `/workspaces/current/members/${carla.userId}/daily-digest`, { dailyDigest: false }],
+      ['PUT', `/workspaces/current/members/${ana.userId}/daily-digest`, { dailyDigest: false }],
+      ['DELETE', `/workspaces/current/members/${carla.userId}`],
+      ['GET', '/workspaces/current/audit/retention'],
+      ['GET', '/workspaces/current/audit'],
+      ['GET', '/workspaces/current/export'],
+    ];
+    for (const probe of probes) {
+      const res = await call(socio, probe);
+      expect(res.status, `${probe[0]} ${probe[1]} → ${JSON.stringify(res.body)}`).toBe(403);
+    }
+    // Nada mudou: Carla continua colaboradora, recebendo o e-mail diário, e sem convites pendentes.
+    const members = ok(await ana.get('/workspaces/current/members')) as { userId: string; role: string; dailyDigest: boolean }[];
+    expect(members.find((m) => m.userId === carla.userId)).toMatchObject({ role: 'viewer', dailyDigest: true });
+    expect(members.every((m) => m.dailyDigest)).toBe(true);
+    expect(ok(await ana.get('/workspaces/current/invites'))).toHaveLength(0);
+  });
+
+  it('BOPLA: `members` nunca chega a quem não é dono — nem pelo convite, nem pelo ajuste, nem por linha antiga no banco', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const eve = await registerUser(app, 'Eve Outra');
+    const eveWs = await workspaceOf(eve);
+    // Convite com `members` nos ajustes e campos de dono/escritório no corpo (descartados).
+    const guest = await inviteAndJoin(ana, {
+      role: 'viewer',
+      name: 'Gina',
+      overrides: { members: true, finance: true, 'page.audit': true },
+      workspaceId: eveWs,
+      invitedBy: eve.userId,
+      permissions: { members: true },
+      permissionOverrides: { members: true },
+    });
+    const perms = await permissionsOf(guest);
+    expect(perms.members).toBe(false);
+    expect(perms.finance).toBe(true); // o dono pode dar o que tem (exceto `members`)
+    expect((await guest.post('/workspaces/current/invites', { email: 'z@teste.com', role: 'viewer' })).status).toBe(403);
+    const [stored] = (await admin().execute(sql`select workspace_id, permissions from workspace_members where user_id = ${guest.userId} and role <> 'owner'`)) as unknown as {
+      workspace_id: string;
+      permissions: Record<string, boolean>;
+    }[];
+    expect(stored!.workspace_id).toBe(await workspaceOf(ana));
+    expect(stored!.permissions.members).toBeUndefined();
+    // Nenhum convite foi parar no escritório de Eve.
+    expect(ok(await eve.get('/workspaces/current/invites'))).toHaveLength(0);
+
+    // O dono tenta dar `members` a um Sócio pelo ajuste: não grava, não vale.
+    const socio = await member(app, ana, 'partner', 'Paulo Sócio');
+    const put = await ana.put(`/workspaces/current/members/${socio.userId}/permissions`, { overrides: { members: true } });
+    expect([200, 403]).toContain(put.status);
+    expect((await permissionsOf(socio)).members).toBe(false);
+
+    // Linha antiga (antes de 02/12, `members` era delegável) com `members: true`: continua sem a função.
+    await admin().execute(sql`update workspace_members set permissions = '{"members": true}'::jsonb where user_id = ${socio.userId} and role = 'partner'`);
+    expect((await permissionsOf(socio)).members).toBe(false);
+    expect((await socio.post('/workspaces/current/invites', { email: 'w@teste.com', role: 'viewer' })).status).toBe(403);
+    expect((await socio.put(`/workspaces/current/members/${guest.userId}/daily-digest`, { dailyDigest: false })).status).toBe(403);
+    expect((await socio.get('/drive')).status).toBe(403);
+    // Papel `owner` nunca é atribuível.
+    expect((await ana.post('/workspaces/current/invites', { email: 'o@teste.com', role: 'owner' })).status).toBe(400);
+    expect((await ana.patch(`/workspaces/current/members/${socio.userId}`, { role: 'owner' })).status).toBe(400);
+  });
+
+  it('BOLA: o e-mail diário só muda para membros do próprio escritório (id de outro escritório é 404)', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const eve = await registerUser(app, 'Eve Outra');
+    const eveMember = await member(app, eve, 'viewer', 'Membro de Eve');
+    for (const target of [eve.userId, eveMember.userId, randomUUID()]) {
+      expect((await ana.put(`/workspaces/current/members/${target}/daily-digest`, { dailyDigest: false })).status).toBe(404);
+    }
+    const rows = (await admin().execute(sql`select daily_digest from workspace_members where workspace_id = ${await workspaceOf(eve)}`)) as unknown as {
+      daily_digest: boolean;
+    }[];
+    expect(rows.every((r) => r.daily_digest)).toBe(true);
+    // O corpo é só `dailyDigest` (campos extras descartados).
+    const carla = await member(app, ana, 'viewer', 'Carla');
+    expect((await ana.put(`/workspaces/current/members/${carla.userId}/daily-digest`, { dailyDigest: 'nao' })).status).toBe(400);
+    ok(await ana.put(`/workspaces/current/members/${carla.userId}/daily-digest`, { dailyDigest: false, role: 'owner', permissions: { members: true } }));
+    const [row] = (await admin().execute(sql`select role, permissions, daily_digest from workspace_members where user_id = ${carla.userId} and workspace_id = ${await workspaceOf(ana)}`)) as unknown as {
+      role: string;
+      permissions: Record<string, boolean>;
+      daily_digest: boolean;
+    }[];
+    expect(row).toMatchObject({ role: 'viewer', permissions: {}, daily_digest: false });
+  });
+
+  // ------------------------------------------------------------------------------------- entregas
+
+  it('BOLA: entregas com tarefa, anexo ou envio de outro escritório (ou de outra tarefa) são recusadas e nada é enviado', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const eve = await registerUser(app, 'Eve Outra');
+    const aClient = await clientWithEmail(ana, 'cliente-a@teste.com');
+    const eClient = await clientWithEmail(eve, 'cliente-e@teste.com');
+    const a1 = await taskWithFile(ana, aClient, `${MARK}-1.pdf`);
+    const a2 = await taskWithFile(ana, aClient, `${MARK}-2.pdf`);
+    const e1 = await taskWithFile(eve, eClient, 'eve.pdf');
+    const created = ok(await ana.post(`/tasks/${a1.taskId}/deliveries`, { channel: 'email', recipient: 'company', attachmentIds: [a1.fileId] }));
+    mailer().outbox.length = 0;
+    const before = await tenantSnapshot(await workspaceOf(ana));
+
+    const send = (c: Client, taskId: string, attachmentIds: string[]) => c.post(`/tasks/${taskId}/deliveries`, { channel: 'email', recipient: 'company', attachmentIds });
+    // Eve: tarefa de Ana; sua tarefa com anexo de Ana; anexo de Ana misturado ao seu.
+    expect((await send(eve, a1.taskId, [a1.fileId])).status).toBe(404);
+    expect((await send(eve, e1.taskId, [a1.fileId])).status).toBe(422);
+    expect((await send(eve, e1.taskId, [e1.fileId, a1.fileId])).status).toBe(422);
+    // Ana: anexo de Eve na própria tarefa; anexo de outra tarefa do mesmo escritório.
+    expect((await send(ana, a1.taskId, [e1.fileId])).status).toBe(422);
+    expect((await send(ana, a1.taskId, [a2.fileId])).status).toBe(422);
+    expect((await send(ana, a1.taskId, [a1.fileId, a2.fileId])).status).toBe(422);
+    expect(mailer().outbox).toHaveLength(0);
+
+    // Listar/revogar: de outro escritório, ou pelo caminho de outra tarefa, é 404 e o link segue ativo.
+    expect((await eve.get(`/tasks/${a1.taskId}/deliveries`)).status).toBe(404);
+    expect((await eve.del(`/tasks/${e1.taskId}/deliveries/${created.delivery.id}`)).status).toBe(404);
+    expect((await ana.del(`/tasks/${a2.taskId}/deliveries/${created.delivery.id}`)).status).toBe(404);
+    const eveList = ok(await eve.get(`/tasks/${e1.taskId}/deliveries`));
+    expect(JSON.stringify(eveList)).not.toContain(MARK);
+    expect((await publicGet(tokenOf(created.url))).statusCode).toBe(200);
+    // Nada de A mudou, fora o protocolo de abertura do próprio link.
+    const after = await tenantSnapshot(await workspaceOf(ana));
+    expect({ ...after, task_delivery_events: [] }).toEqual({ ...before, task_delivery_events: [] });
+  });
+
+  it('BOPLA: o corpo da entrega não escolhe destinatário, cliente, validade, tarefa nem escritório', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const eve = await registerUser(app, 'Eve Outra');
+    const carla = await member(app, ana, 'viewer', 'Carla Colaboradora');
+    const aClient = await clientWithEmail(ana, 'cliente-a@teste.com');
+    const eClient = await clientWithEmail(eve, 'cliente-e@teste.com');
+    const a1 = await taskWithFile(ana, aClient, 'a.pdf');
+    const e1 = await taskWithFile(eve, eClient, 'e.pdf');
+    mailer().outbox.length = 0;
+    const res = await carla.post(`/tasks/${a1.taskId}/deliveries`, {
+      channel: 'email',
+      recipient: 'company',
+      attachmentIds: [a1.fileId],
+      to: 'atacante@evil.com',
+      recipientTo: 'atacante@evil.com',
+      clientId: eClient,
+      taskId: e1.taskId,
+      workspaceId: await workspaceOf(eve),
+      expiresAt: '2099-01-01T00:00:00Z',
+      createdBy: eve.userId,
+      tokenHash: 'a'.repeat(64),
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(mailer().outbox.map((m) => m.to)).toEqual(['cliente-a@teste.com']);
+    const [row] = (await admin().execute(
+      sql`select workspace_id, task_id, client_id, created_by, token_hash, expires_at - created_at as ttl from task_deliveries where id = ${res.body.delivery.id}`,
+    )) as unknown as { workspace_id: string; task_id: string; client_id: string; created_by: string; token_hash: string; ttl: string }[];
+    expect(row).toMatchObject({ workspace_id: await workspaceOf(ana), task_id: a1.taskId, client_id: aClient, created_by: carla.userId });
+    expect(row!.token_hash).not.toBe('a'.repeat(64));
+    expect(String(row!.ttl)).toContain('30 days');
+    const n = (await admin().execute(sql`select count(*)::int as n from task_deliveries where workspace_id = ${await workspaceOf(eve)}`)) as unknown as { n: number }[];
+    expect(n[0]!.n).toBe(0);
+  });
+
+  it('página pública: o token só abre os arquivos que listou, da própria tarefa, e nunca um anexo de outro escritório', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const eve = await registerUser(app, 'Eve Outra');
+    const aClient = await clientWithEmail(ana, 'cliente-a@teste.com');
+    const eClient = await clientWithEmail(eve, 'cliente-e@teste.com');
+    const a1 = await taskWithFile(ana, aClient, 'entregue.pdf');
+    const extra = ok(await ana.post(`/tasks/${a1.taskId}/attachments`, { fileName: 'interno.pdf', contentType: 'application/pdf', content: PDF_BASE64 })).id as string;
+    const a2 = await taskWithFile(ana, aClient, 'outra-tarefa.pdf');
+    const e1 = await taskWithFile(eve, eClient, 'eve.pdf');
+    const created = ok(await ana.post(`/tasks/${a1.taskId}/deliveries`, { channel: 'whatsapp', recipient: 'responsible', attachmentIds: [a1.fileId] }));
+    const eveDelivery = ok(await eve.post(`/tasks/${e1.taskId}/deliveries`, { channel: 'whatsapp', recipient: 'responsible', attachmentIds: [e1.fileId] }));
+    const token = tokenOf(created.url);
+    const page = await publicGet(token);
+    expect(page.json().files.map((f: { id: string }) => f.id)).toEqual([a1.fileId]);
+    expect((await publicGet(`${token}/files/${a1.fileId}`)).statusCode).toBe(200);
+    for (const other of [extra, a2.fileId, e1.fileId, randomUUID()]) {
+      expect((await publicGet(`${token}/files/${other}`)).statusCode).toBe(404);
+    }
+    // O token de Eve não abre arquivo de Ana, e vice-versa.
+    expect((await publicGet(`${tokenOf(eveDelivery.url)}/files/${a1.fileId}`)).statusCode).toBe(404);
+    // O anexo apagado da tarefa sai do link (não volta por outro id).
+    ok(await ana.del(`/tasks/${a1.taskId}/attachments/${a1.fileId}`), [204]);
+    expect((await publicGet(`${token}/files/${a1.fileId}`)).statusCode).toBe(404);
+    // Revogado por Ana: 404 em tudo; o de Eve continua.
+    ok(await ana.del(`/tasks/${a1.taskId}/deliveries/${created.delivery.id}`), [204]);
+    expect((await publicGet(token)).statusCode).toBe(404);
+    expect((await publicGet(tokenOf(eveDelivery.url))).statusCode).toBe(200);
+  });
+
+  it('a política pública `task_deliveries_public_token` só mostra a linha do hash informado, ativa, e nunca outra tabela', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const aClient = await clientWithEmail(ana, 'cliente-a@teste.com');
+    const a1 = await taskWithFile(ana, aClient, 'x.pdf');
+    const created = ok(await ana.post(`/tasks/${a1.taskId}/deliveries`, { channel: 'whatsapp', recipient: 'responsible', attachmentIds: [a1.fileId] }));
+    ok(await ana.post(`/tasks/${a1.taskId}/deliveries`, { channel: 'whatsapp', recipient: 'responsible', attachmentIds: [a1.fileId] }));
+    const hash = ((await admin().execute(sql`select token_hash from task_deliveries where id = ${created.delivery.id}`)) as unknown as { token_hash: string }[])[0]!.token_hash;
+    const asApp = async (setting: string | null, query: ReturnType<typeof sql>) =>
+      admin().transaction(async (tx) => {
+        await tx.execute(sql`select set_config('role', 'effinance_app', true), set_config('app.delivery_token', ${setting ?? ''}, true)`);
+        return [...(await tx.execute(query))];
+      });
+    expect(await asApp(hash, sql`select id from task_deliveries`)).toHaveLength(1);
+    expect(await asApp(null, sql`select id from task_deliveries`)).toHaveLength(0);
+    expect(await asApp(hash, sql`select id from task_attachments`)).toHaveLength(0);
+    expect(await asApp(hash, sql`select id from task_delivery_events`)).toHaveLength(0);
+    // Só leitura: o token não altera nem revoga a linha.
+    expect(await asApp(hash, sql`update task_deliveries set expires_at = now() + interval '10 years' returning id`)).toHaveLength(0);
+    await admin().execute(sql`update task_deliveries set revoked_at = now() where id = ${created.delivery.id}`);
+    expect(await asApp(hash, sql`select id from task_deliveries`)).toHaveLength(0);
+  });
+
+  it('BFLA: salvar os modelos de envio exige `office` (Sócio sim; colaboradora e Administrador sem a chave, não) e grava só no próprio escritório', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const eve = await registerUser(app, 'Eve Outra');
+    const socio = await member(app, ana, 'partner', 'Paulo Sócio');
+    const carla = await member(app, ana, 'viewer', 'Carla');
+    const bruno = await member(app, ana, 'editor', 'Bruno');
+    ok(await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { office: false } }));
+    const input = { emailSubject: `Docs ${MARK}`, emailBody: `Olá {cliente} ${MARK}`, whatsappText: `Oi {link} ${MARK}`, signature: '' };
+    expect((await carla.put('/deliveries/templates', input)).status).toBe(403);
+    expect((await bruno.put('/deliveries/templates', input)).status).toBe(403);
+    ok(await socio.put('/deliveries/templates', { ...input, workspaceId: await workspaceOf(eve), updatedBy: eve.userId }));
+    const eveTemplates = ok(await eve.get('/deliveries/templates'));
+    expect(eveTemplates.saved).toBe(false);
+    expect(JSON.stringify(eveTemplates)).not.toContain(MARK);
+    const rows = (await admin().execute(sql`select workspace_id, updated_by from delivery_templates`)) as unknown as { workspace_id: string; updated_by: string }[];
+    expect(rows).toEqual([{ workspace_id: await workspaceOf(ana), updated_by: socio.userId }]);
+  });
+
+  // Achado (Média): o log de acesso do site no Caddy (bloco `{$DOMAIN}`) não mascara os tokens das entregas.
+  // O comentário do próprio Caddyfile diz que `/d/<token>` vira ***, e o log padrão (erros) foi corrigido,
+  // mas a regex do log de acesso continua só com `o|convite|api/public/onboarding|...`. Quem lê o log (ou
+  // um coletor de logs) baixa os documentos do cliente por 30 dias. Correção: acrescentar
+  // `d|api/public/deliveries` na regex `request>uri` do bloco `log` do site (deploy/Caddyfile:75).
+  it('CORRIGIDO (02/12/2026): nenhum log do Caddy grava o token de uma entrega (/d/<token>, /api/public/deliveries/<token>)', () => {
+    const caddyfile = readFileSync(new URL('../../../deploy/Caddyfile', import.meta.url), 'utf8');
+    const blocks = caddyfile.split(/\n\s*log(?: default)? \{/).slice(1);
+    expect(blocks.length).toBeGreaterThanOrEqual(2);
+    const token = 'Tk'.repeat(21) + 'x';
+    const fileId = randomUUID();
+    const leaks: string[] = [];
+    for (const [i, block] of blocks.entries()) {
+      const rules = [...block.matchAll(/request>uri regexp "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"/g)].map((m) => ({
+        re: new RegExp(m[1]!.replace(/\\\\/g, '\\')),
+        to: m[2]!.replace(/\$\{(\d+)\}/g, '$$$1'),
+      }));
+      for (const uri of [`/d/${token}`, `/d/${token}?baixar=${fileId}`, `/api/public/deliveries/${token}`, `/api/public/deliveries/${token}/files/${fileId}`]) {
+        const logged = rules.reduce((u, r) => u.replace(r.re, r.to), uri);
+        if (logged.includes(token)) leaks.push(`bloco de log #${i + 1}: ${uri} → ${logged}`);
+      }
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  // --------------------------------------------------------------------------------------- Drive
+
+  describe('Google Drive (provedor falso)', () => {
+    const SECRET = 'x'.repeat(40);
+    const fake = new FakeDriveProvider();
+    let driveApp: App;
+    beforeAll(async () => {
+      driveApp = await createTestApp({ drive: { provider: fake, stateSecret: SECRET } });
+    });
+    afterAll(async () => {
+      await driveApp.close();
+    });
+    beforeEach(() => {
+      fake.files.clear();
+      fake.folders.clear();
+    });
+
+    const callback = (state: string, cookie?: string, code = 'good-code') =>
+      driveApp.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=${code}&state=${encodeURIComponent(state)}`, headers: cookie ? { cookie } : {} });
+    /** Starts the connection as `c`: the state and the browser cookie it is bound to. */
+    const start = async (c: Client) => {
+      const res = await c.post('/drive/google/connect');
+      return { state: stateFrom(ok(res).url), cookie: driveCookieOf(res) };
+    };
+    const stateFrom = (url: string) => new URL(url).searchParams.get('state')!;
+
+    it('BFLA: só o proprietário vê, conecta, sincroniza e desconecta (Sócio, Administrador e colaboradora: 403)', async () => {
+      const ana = await registerUser(driveApp, 'Ana Dona');
+      const others = [await member(driveApp, ana, 'partner', 'Sócio'), await member(driveApp, ana, 'editor', 'Adm'), await member(driveApp, ana, 'viewer', 'Colab')];
+      for (const c of others) {
+        for (const probe of [['GET', '/drive'], ['POST', '/drive/google/connect'], ['POST', '/drive/sync'], ['DELETE', '/drive']] as Probe[]) {
+          expect((await call(c, probe)).status, `${probe[0]} ${probe[1]}`).toBe(403);
+        }
+      }
+      expect((await ana.get('/drive')).status).toBe(200);
+    });
+
+    it('state: assinado para Sócio, para outro escritório, alterado ou de outro segredo não conecta nada', async () => {
+      const ana = await registerUser(driveApp, 'Ana Dona');
+      const socio = await member(driveApp, ana, 'partner', 'Sócio');
+      const eve = await registerUser(driveApp, 'Eve Outra');
+      const anaWs = await workspaceOf(ana);
+      const eveWs = await workspaceOf(eve);
+      const own = (await start(ana)).state;
+      const b = await testBinding();
+      const attempts = [
+        await signState(SECRET, anaWs, socio.userId, b), // usuário válido, mas não é o dono
+        await signState(SECRET, eveWs, ana.userId, b), // Ana não é membro do escritório de Eve
+        own.replace(anaWs, eveWs), // troca o escritório sem refazer a assinatura
+        await signState('y'.repeat(40), eveWs, eve.userId, b), // outro segredo
+        await signState(SECRET, anaWs, ana.userId, b, Date.now() - 11 * 60_000), // vencido
+      ];
+      for (const state of attempts) {
+        const res = await callback(state, TEST_BROWSER_COOKIE);
+        expect(res.headers.location).toContain('drive=erro');
+      }
+      const n = (await admin().execute(sql`select count(*)::int as n from drive_connections`)) as unknown as { n: number }[];
+      expect(n[0]!.n).toBe(0);
+    });
+
+    // Achado (Média): o `state` do OAuth não é de uso único nem amarrado à sessão do navegador. Ele vale 10
+    // minutos para qualquer `code`: quem obtiver o state do dono (histórico do navegador com a URL do
+    // callback, extensão, proxy corporativo, print) chama o callback público com o `code` da PRÓPRIA conta
+    // Google e troca, em silêncio, a conexão do escritório (`onConflictDoUpdate`) — dali em diante cada anexo
+    // dos clientes é copiado para o Drive do atacante (e `POST /drive/sync`/rotina diária copiam os
+    // pendentes). Correção mínima: guardar o nonce (ou o hash do state) numa tabela/Redis e consumi-lo no
+    // callback (segundo uso = erro), e amarrar o state à sessão (cookie `__Host-` com o nonce, conferido no
+    // callback); de preferência PKCE.
+    it('CORRIGIDO (02/12/2026): o mesmo state não pode ser usado duas vezes (troca silenciosa da conta do Drive)', async () => {
+      const ana = await registerUser(driveApp, 'Ana Dona');
+      const { state, cookie } = await start(ana);
+      expect((await callback(state, cookie)).headers.location).toContain('drive=ok');
+      const firstAt = String(((await admin().execute(sql`select connected_at::text as at from drive_connections`)) as unknown as { at: string }[])[0]!.at);
+      // Reuso do mesmo state, sem sessão nenhuma (o callback é público): precisa ser recusado.
+      const replay = await callback(state, undefined, 'good-code');
+      // E nem o próprio navegador reaproveita: o mesmo state com o cookie também é recusado.
+      expect((await callback(state, cookie)).headers.location).toContain('drive=erro');
+      const secondAt = String(((await admin().execute(sql`select connected_at::text as at from drive_connections`)) as unknown as { at: string }[])[0]!.at);
+      expect({ location: replay.headers.location, replaced: secondAt !== firstAt }).toEqual({
+        location: expect.stringContaining('drive=erro'),
+        replaced: false,
+      });
+    });
+
+    it('cópias para o Drive: só os anexos do escritório conectado; outro escritório nunca vai para essa conta', async () => {
+      const ana = await registerUser(driveApp, 'Ana Dona');
+      const eve = await registerUser(driveApp, 'Eve Outra');
+      const { state, cookie } = await start(ana);
+      expect((await callback(state, cookie)).headers.location).toContain('drive=ok');
+      const eTask = ok(await myTask(eve, { title: 'Tarefa de Eve', dueDate: '2026-10-30' })).id as string;
+      ok(await eve.post(`/tasks/${eTask}/attachments`, { fileName: 'eve-segredo.pdf', contentType: 'application/pdf', content: PDF_BASE64 }));
+      const aTask = ok(await myTask(ana, { title: 'Tarefa de Ana', dueDate: '2026-10-30' })).id as string;
+      ok(await ana.post(`/tasks/${aTask}/attachments`, { fileName: 'ana.pdf', contentType: 'application/pdf', content: PDF_BASE64 }));
+      await settleOpenFinanceJobs();
+      expect(ok(await ana.post('/drive/sync'))).toEqual({ uploaded: 0, failed: 0 });
+      expect([...fake.files.values()].map((f) => f.name)).toEqual(['ana.pdf']);
+      expect(ok(await eve.get('/drive')).connected).toBe(false);
+    });
   });
 });

@@ -43,6 +43,8 @@ export function sanitizeUrl(url: string | undefined): string | undefined {
     // The public onboarding link (`/o/<token>`): whoever holds it opens the client's document and can
     // sign the "Li e entendi" in the client's name.
     .replace(/(\/public\/onboarding\/)[^/?]+/, '$1[token]')
+    // The delivery link (`/d/<token>`, 30 days): whoever holds it downloads the client's documents.
+    .replace(/(\/public\/deliveries\/)[^/?]+/, '$1[token]')
     // The CNPJ lookup (who the office's clients are).
     .replace(/(\/cnpj\/)[^/?]+/, '$1[cnpj]')
     // Open Finance webhooks authenticate with a secret path segment.

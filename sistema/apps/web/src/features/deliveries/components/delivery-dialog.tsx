@@ -14,6 +14,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { ApiRequestError } from '@/lib/api';
 import { copyText } from '@/lib/clipboard';
 import { formatDateTime } from '@/lib/datetime';
+import { allowedUrl, WHATSAPP_HOSTS } from '@/lib/safe-url';
 import { useCreateDelivery } from '../api';
 
 export interface DeliveryDialogProps {
@@ -56,9 +57,10 @@ export function DeliveryDialog({ task, open, channel: initialChannel, conclude, 
       setCreated(result);
       if (channel === 'whatsapp') {
         if (recipient === 'group') await copyText(result.message);
-        if (tab && result.openUrl) {
+        const target = allowedUrl(result.openUrl, WHATSAPP_HOSTS);
+        if (tab && target) {
           tab.opener = null;
-          tab.location.href = result.openUrl;
+          tab.location.href = target;
         } else tab?.close();
         toast.success(recipient === 'group' ? 'Mensagem copiada: cole no grupo do WhatsApp.' : 'Link criado. Confira o envio no WhatsApp.');
       } else {
@@ -106,9 +108,9 @@ export function DeliveryDialog({ task, open, channel: initialChannel, conclude, 
               >
                 <Copy /> Copiar mensagem
               </Button>
-              {created.openUrl ? (
+              {allowedUrl(created.openUrl, WHATSAPP_HOSTS) ? (
                 <Button variant="outline" asChild>
-                  <a href={created.openUrl} target="_blank" rel="noopener noreferrer">
+                  <a href={allowedUrl(created.openUrl, WHATSAPP_HOSTS)!} target="_blank" rel="noopener noreferrer">
                     <ExternalLink /> {created.delivery.recipient === 'group' ? 'Abrir o grupo' : 'Abrir o WhatsApp'}
                   </a>
                 </Button>
