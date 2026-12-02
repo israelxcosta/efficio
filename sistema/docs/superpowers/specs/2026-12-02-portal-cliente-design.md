@@ -14,7 +14,9 @@ landing page mostrava (`apps/web/src/features/site/components/portal-fragments.t
 - ver e responder as **pendências pedidas pelo escritório** (documentos);
 - preencher o **cadastro de empregado** (admissão);
 - receber o **pedido automático de documentos** por e-mail (plano B: um e-mail por cliente por dia,
-  cada documento com seu campo de envio).
+  cada documento com seu campo de envio);
+- acompanhar numa **barra de progresso** os serviços de várias etapas (abertura de empresa, registro
+  de empregado, alteração contratual…), inclusive as etapas que são do próprio cliente.
 
 **Sucesso:** menos cobrança manual de documentos pelo WhatsApp, admissões completas na primeira vez,
 e o cliente sabendo o que vence sem perguntar.
@@ -56,6 +58,11 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
   encerradas; detalhe com a conversa (só mensagens visíveis) e anexos.
 - **Cadastro de empregado**: assistente em 4 passos (Dados pessoais · Contrato · Documentos ·
   Revisão e envio), com rascunho e aviso de estado "início em 01/12 · envie até 24/11".
+- **Processos em andamento** (pedido do dono, 02/12/2026): no Início, um cartão por processo aberto
+  da empresa — "Abertura de empresa · 3 de 8 etapas" com a **barra de progresso**, a etapa atual e o
+  prazo; tela própria com a linha das etapas (Concluída / Atual / **Aguardando você** / A fazer), datas
+  de conclusão e os documentos de cada etapa. Quando a etapa atual é do cliente, o cartão mostra o
+  botão **Enviar documentos**, que leva às Pendências. Processos concluídos ficam no histórico.
 - **Convite e login**: tela do convite da landing ("Efficio Contabilidade convidou você…",
   Entrar / Criar conta com o e-mail fixo) → senha → duas etapas → Início.
 
@@ -80,6 +87,10 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
   referência com seus itens (aberto / recebido / sem movimento); um e-mail por cliente por dia.
 - Solicitações: tarefas com `request_channel = 'portal'`, tipo e data desejada; catálogo de tipos por
   departamento (responsável pela fila, prazo mínimo, modelo de processo).
+- Processos (reaproveita `task_flows` / `task_flow_steps` / modelos): em cada etapa do modelo e do
+  processo, **quem faz** (escritório ou cliente), **documentos pedidos** (para etapas do cliente) e
+  **"Mostrar ao cliente"** (ligado por padrão; desligado esconde a etapa e ela não conta na barra).
+  A barra conta as etapas visíveis concluídas sobre o total de visíveis.
 - Admissão: registro com estado (rascunho / enviada / em andamento / concluída) e os dados do
   empregado num bloco cifrado (campos essenciais do eSocial S-2200: identificação, endereço,
   dependentes, deficiência, contrato, cargo/CBO, salário, jornada; mais banco/Pix, VT e ASO).
@@ -99,6 +110,11 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
 - **Solicitação → tarefa**: o cliente vem da sessão (nunca do formulário); prazo = maior entre a data
   desejada e o prazo mínimo do tipo; responsável = fila do departamento; com modelo, vira processo;
   respostas visíveis avisam o cliente por e-mail.
+- **Etapa do cliente num processo**: ao ativar, cria o pedido de documentos da etapa (entra nas
+  Pendências e no e-mail do dia, com os mesmos lembretes); quando o cliente envia todos os itens (ou
+  marca "não se aplica" com aceite da equipe), a etapa conclui sozinha e a próxima é ativada, como já
+  acontece hoje ao concluir uma etapa. A equipe também pode concluir a etapa manualmente (documento
+  recebido por outro canal).
 - **Admissão → Pessoal**: valida CPF; aplica o processo "Admissão" (conferir dados e documentos → ASO →
   S-2200 → contrato e ficha → devolver ao cliente); documentos que faltam viram pedidos ao cliente;
   S-2200 até o dia anterior ao início (regra geral do eSocial); início próximo demais mostra "prazo
@@ -140,8 +156,8 @@ deficiência) cifrados com base na obrigação legal; apagar o bloco da admissã
 | Fase | Conteúdo | Esforço |
 |---|---|---|
 | F0 Fundação | usuários e convites do portal, sessão, RLS com testes, casca `/portal`, convite/aceite/duas etapas, revogação | > 1 semana |
-| F1 Ver | marcas "Mostrar no portal", marca automática nas entregas, Início, Calendário, Documentos | 3–5 dias |
-| F2 Pendências e pedido automático | itens na recorrente, job das 07h, e-mail diário em lote, envio por item, lembretes, aviso no resumo | > 1 semana |
+| F1 Ver | marcas "Mostrar no portal", marca automática nas entregas, Início, Calendário, Documentos, processos com barra de progresso | 3–5 dias + 1–2 dias |
+| F2 Pendências e pedido automático | itens na recorrente, etapas do cliente nos processos, job das 07h, e-mail diário em lote, envio por item, lembretes, aviso no resumo | > 1 semana |
 | F3 Solicitações e conversa | tipos por departamento, tarefa do portal, mensagens visíveis, avisos | 3–5 dias |
 | F4 Admissão | assistente, cifra, processo do Pessoal, documentos → pedidos | 3–5 dias |
 | F5 Extras | "Paga" e valor da guia, HEIC, calendário .ics, vários CNPJs | 1–2 dias cada |
