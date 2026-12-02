@@ -552,7 +552,7 @@ async function assertMemberSlot(db: DbExecutor, workspaceId: string, kind: Works
 export async function createInvite(
   db: DbExecutor,
   access: Access,
-  input: { name?: string | null; email: string; role: Exclude<MemberRole, 'owner'> },
+  input: { name?: string | null; email: string; role: Exclude<MemberRole, 'owner'>; overrides?: PermissionOverrides },
 ): Promise<{ invite: Invite; token: string }> {
   // Nobody grants what they do not have: the invited role's defaults must be held by the requester.
   assertGrantable(access.permissions, rolePermissions(null), rolePermissions(input.role));
@@ -593,6 +593,7 @@ export async function createInvite(
       name: input.name ?? null,
       email: input.email,
       role: input.role,
+      permissionOverrides: normalizePermissionOverrides(input.role, input.overrides ?? {}),
       tokenHash: await sha256Hex(token),
       invitedBy: access.userId,
       expiresAt: new Date(Date.now() + INVITE_TTL_MS),
@@ -669,7 +670,13 @@ export async function joinByInvite(tx: DbExecutor, row: InviteRow, userId: strin
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)));
   if (!member) {
     await assertMemberSlot(tx, workspaceId, row.workspace.kind, 1);
-    await tx.insert(workspaceMembers).values({ workspaceId, userId, role: row.invite.role });
+    // The module access chosen when the person was included comes with the membership.
+    await tx.insert(workspaceMembers).values({
+      workspaceId,
+      userId,
+      role: row.invite.role,
+      permissions: normalizePermissionOverrides(row.invite.role, row.invite.permissionOverrides),
+    });
   }
   const used = await tx
     .update(workspaceInvites)

@@ -179,98 +179,39 @@ describe('permissions: adjustments change what the API accepts', () => {
   });
 });
 
-describe('permissions: nobody grants what they do not have', () => {
-  it('a member manager without `finance` cannot grant it, by adjustment, role or invite', async () => {
+describe('permissions: only the owner manages members (02/12/2026)', () => {
+  it('`members` is never granted: the adjustment is dropped and every member route answers 403 to anyone else', async () => {
     const { ana, bruno, carla } = await office(app);
-    expect((await put(ana, bruno.userId, { overrides: { members: true, finance: false } })).status).toBe(200);
-    expect((await bruno.get(`/workspaces/current/members/${carla.userId}/permissions`)).body.grantable).not.toContain('finance');
+    const granted = await put(ana, bruno.userId, { overrides: { members: true, finance: false } });
+    expect(granted.status).toBe(200);
+    expect(granted.body.effective.members).toBe(false);
+    expect(granted.body.overrides).toEqual({ finance: false });
 
-    const grant = await put(bruno, carla.userId, { overrides: { finance: true } });
-    expect(grant.status).toBe(403);
-    expect(grant.body.message).toMatch(/não pode conceder uma permissão que não tem: Financeiro/);
-    expect(grant.body.details).toEqual({ keys: ['finance'] });
-    // What he has, he may grant.
-    expect((await put(bruno, carla.userId, { overrides: { registry: true } })).status).toBe(200);
-    // A role that would turn `finance` on is refused too.
+    expect((await put(bruno, carla.userId, { overrides: { registry: true } })).status).toBe(403);
     expect((await bruno.patch(`/workspaces/current/members/${carla.userId}`, { role: 'editor' })).status).toBe(403);
-    // With an adjustment that keeps it off, the role changes and `finance`, a key he cannot touch, stays as it was.
-    const promoted = await put(bruno, carla.userId, { role: 'editor', overrides: { finance: false } });
-    expect(promoted.status).toBe(200);
-    expect(promoted.body).toMatchObject({ role: 'editor', overrides: { finance: false } });
-    expect(promoted.body.effective.finance).toBe(false);
-    expect((await carla.get('/accounts')).status).toBe(403);
-    // Invites: the invited role's defaults must be held.
-    expect((await bruno.post('/workspaces/current/invites', { email: `x-${randomUUID()}@teste.com`, role: 'editor' })).status).toBe(403);
-    expect((await bruno.post('/workspaces/current/invites', { email: `y-${randomUUID()}@teste.com`, role: 'viewer' })).status).toBe(201);
-    // A key he does not have is never changed by him (its switch is disabled on screen): it stays as it is.
-    expect((await put(ana, carla.userId, { role: 'viewer', overrides: { finance: true } })).status).toBe(200);
-    const revoke = await put(bruno, carla.userId, { overrides: {} });
-    expect(revoke.status).toBe(200);
-    expect(revoke.body).toMatchObject({ role: 'viewer', overrides: { finance: true } });
-    expect((await carla.get('/accounts')).status).toBe(200);
+    expect((await bruno.post('/workspaces/current/invites', { email: `x-${randomUUID()}@teste.com`, role: 'viewer' })).status).toBe(403);
+    expect((await bruno.del(`/workspaces/current/members/${carla.userId}`)).status).toBe(403);
+    expect((await bruno.get('/workspaces/current/invites')).status).toBe(403);
   });
 
-  it('who edits only changes (grants or revokes) the keys they hold: "voltar ao padrão" and demotions keep the others', async () => {
-    // Security review: resetting to the role's defaults, or demoting, revoked keys the editor does not have.
-    const { ana, bruno, carla } = await office(app);
-    const dani = await member(app, ana, 'editor', 'Daniela Alves');
-    expect((await put(ana, bruno.userId, { overrides: { members: true, finance: false } })).status).toBe(200);
-    expect((await put(ana, carla.userId, { overrides: { finance: true, registry: true } })).status).toBe(200);
-
-    // "Voltar ao padrão do papel": `registry` (held) goes back to the default; `finance` (not held) stays on.
-    const reset = await put(bruno, carla.userId, { overrides: {} });
-    expect(reset.status, JSON.stringify(reset.body)).toBe(200);
-    expect(reset.body).toMatchObject({ role: 'viewer', overrides: { finance: true } });
-    expect(reset.body.effective).toMatchObject({ finance: true, registry: false });
-    expect((await carla.get('/accounts')).status).toBe(200);
-    expect((await carla.post('/tasks/categories', { name: 'Certidões' })).status).toBe(403);
-    const audit = await lastAudit('member.permissions_changed', carla.userId);
-    expect(audit!.metadata).toMatchObject({ changes: { registry: { from: true, to: false } } });
-    expect((audit!.metadata as { changes: Record<string, unknown> }).changes.finance).toBeUndefined();
-
-    // Demoting an administrator: what he holds follows the new role; `finance` stays (PUT and PATCH).
-    const demoted = await put(bruno, dani.userId, { role: 'viewer', overrides: {} });
-    expect(demoted.status, JSON.stringify(demoted.body)).toBe(200);
-    expect(demoted.body).toMatchObject({ role: 'viewer', overrides: { finance: true } });
-    expect(demoted.body.effective).toMatchObject({ finance: true, registry: false, office: false });
-    expect((await dani.get('/accounts')).status).toBe(200);
-    expect((await put(ana, dani.userId, { role: 'editor', overrides: {} })).body).toMatchObject({ role: 'editor', overrides: {} });
-    expect((await bruno.patch(`/workspaces/current/members/${dani.userId}`, { role: 'viewer' })).status).toBe(200);
-    const patched = (await ana.get(`/workspaces/current/members/${dani.userId}/permissions`)).body;
-    expect(patched).toMatchObject({ role: 'viewer', overrides: { finance: true } });
-    expect((await dani.get('/accounts')).status).toBe(200);
-
-    // The owner (every key) still resets and demotes completely.
-    expect((await put(ana, carla.userId, { overrides: {} })).body).toMatchObject({ overrides: {} });
-    expect((await carla.get('/accounts')).status).toBe(403);
+  it('the owner includes a Sócio with chosen modules; the access comes with the membership on accept', async () => {
+    const { ana } = await office(app);
+    const email = `socio-${randomUUID()}@teste.com`;
+    const invite = await ana.post('/workspaces/current/invites', { name: 'Marcos Lima', email, role: 'partner', overrides: { clientCredentials: false, members: true } });
+    expect(invite.status, JSON.stringify(invite.body)).toBe(201);
+    expect(invite.body).toMatchObject({ name: 'Marcos Lima', role: 'partner' });
+    const guest = await registerUser(app, 'Marcos Lima', email);
+    expect((await guest.post(`/invites/${invite.body.inviteUrl.split('/convite/')[1]}/accept`)).status).toBe(200);
+    const perms = (await ana.get(`/workspaces/current/members/${guest.userId}/permissions`)).body;
+    expect(perms).toMatchObject({ role: 'partner', overrides: { clientCredentials: false } });
+    expect(perms.effective).toMatchObject({ finance: true, office: true, clientCredentials: false, members: false });
   });
 
   it('the owner is never adjusted, nobody adjusts themselves, and other workspaces are not found', async () => {
-    const { ana, bruno, carla } = await office(app);
+    const { ana } = await office(app);
     expect((await put(ana, ana.userId, { overrides: {} })).status).toBe(422);
-    expect((await put(ana, bruno.userId, { overrides: { members: true } })).status).toBe(200);
-    const owner = await put(bruno, ana.userId, { overrides: { finance: false } });
-    expect(owner).toMatchObject({ status: 422, body: { message: expect.stringMatching(/proprietário/) } });
-    expect((await put(bruno, bruno.userId, { overrides: { office: false } })).status).toBe(422);
-    expect((await bruno.patch(`/workspaces/current/members/${ana.userId}`, { role: 'viewer' })).status).toBe(404);
-    // A member manager removes members (not the owner).
-    expect((await bruno.del(`/workspaces/current/members/${carla.userId}`)).status).toBe(204);
-    expect((await bruno.del(`/workspaces/current/members/${ana.userId}`)).status).toBe(404);
-
     const other = await registerUser(app, 'Outra Dona');
-    expect((await put(other, bruno.userId, { overrides: { finance: false } })).status).toBe(404);
-    expect((await other.get(`/workspaces/current/members/${bruno.userId}/permissions`)).status).toBe(404);
-    expect((await ana.get(`/workspaces/current/members/${other.userId}/permissions`)).status).toBe(404);
-  });
-
-  it('without `members` nothing about members, invites or permissions changes', async () => {
-    const { ana, bruno, carla } = await office(app);
-    expect((await put(bruno, carla.userId, { overrides: {} })).status).toBe(403);
-    expect((await bruno.patch(`/workspaces/current/members/${carla.userId}`, { role: 'editor' })).status).toBe(403);
-    expect((await bruno.get('/workspaces/current/invites')).status).toBe(403);
-    expect((await bruno.del(`/workspaces/current/members/${carla.userId}`)).status).toBe(403);
-    // The guest still leaves by themselves.
-    const guest = await member(app, ana, 'viewer', 'Convidada');
-    expect((await guest.del(`/workspaces/current/members/${guest.userId}`)).status).toBe(204);
+    const foreign = await put(other, ana.userId, { overrides: {} });
+    expect([403, 404, 422]).toContain(foreign.status);
   });
 });

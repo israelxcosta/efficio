@@ -6,7 +6,7 @@ import { expect } from 'vitest';
 import type { App } from '../src/app';
 import { registerUser, type Client } from './helpers';
 
-export async function member(app: App, owner: Client, role: 'editor' | 'viewer', name: string): Promise<Client> {
+export async function member(app: App, owner: Client, role: 'partner' | 'editor' | 'viewer', name: string): Promise<Client> {
   const email = `${role}-${randomUUID()}@teste.com`;
   const invite = await owner.post('/workspaces/current/invites', { email, role });
   expect(invite.status).toBe(201);

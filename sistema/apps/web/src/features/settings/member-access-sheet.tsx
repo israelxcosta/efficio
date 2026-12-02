@@ -126,6 +126,7 @@ export function MemberAccessSheet({ userId, onClose }: { userId: string | null; 
               value={draft.role}
               onChange={changeRole}
               options={[
+                { value: 'partner' as const, label: ROLE_LABELS.partner },
                 { value: 'editor' as const, label: ROLE_LABELS.editor },
                 { value: 'viewer' as const, label: ROLE_LABELS.viewer },
               ]}

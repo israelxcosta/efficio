@@ -54,6 +54,13 @@ import {
 const userParams = z.object({ userId: idSchema });
 const tokenParams = z.object({ token: z.string().min(20).max(200) });
 
+/** The role as written in the invite e-mail. */
+const INVITE_ROLE_LABELS: Record<'partner' | 'editor' | 'viewer', string> = {
+  partner: 'Sócio(a)',
+  editor: 'Administrador(a)',
+  viewer: 'Colaborador(a)',
+};
+
 export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onRequest', app.authenticate);
 
@@ -179,7 +186,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
     await app.platform.mailer.send({
       to: invite.email,
       subject: oneLine(`Convite para a equipe ${req.access.workspaceName}`),
-      text: `${invite.name ? `Olá, ${invite.name}.\n\n` : ''}Você foi convidado(a) para fazer parte da equipe ${req.access.workspaceName}.\n\nPara aceitar, acesse (válido por 7 dias):\n${url}`,
+      text: `${invite.name ? `Olá, ${invite.name}.\n\n` : ''}Você foi convidado(a) para fazer parte da equipe ${req.access.workspaceName} como ${INVITE_ROLE_LABELS[invite.role]}.\n\nPara aceitar, acesse (válido por 7 dias):\n${url}`,
     });
     await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role } });
     // Without real e-mail delivery the owner shares the link by hand.

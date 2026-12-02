@@ -40,7 +40,7 @@ export const FINANCE_ONLY_REASON = 'O financeiro é restrito aos administradores
 export const ADMIN_ONLY_REASON = 'Somente administradores alteram este cadastro.';
 
 export function isAdminRole(role: MemberRole | null | undefined): boolean {
-  return role === 'owner' || role === 'editor';
+  return role === 'owner' || role === 'partner' || role === 'editor';
 }
 
 /**

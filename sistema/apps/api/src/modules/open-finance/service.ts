@@ -3,6 +3,7 @@
 // HTTP call while holding a transaction. Provider ids are bearer references to the user's bank data
 // at the aggregator: stored encrypted (FieldCipher) with blind indexes, never logged or exported.
 
+import type { MemberRole } from '@effinance/shared';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -115,7 +116,7 @@ async function call<T>(ctx: OpenFinanceContext, op: string, fn: () => Promise<T>
 /** Who asks to revoke or renew a connection. */
 export interface ConnectionManager {
   userId: string;
-  role: 'owner' | 'editor' | 'viewer';
+  role: MemberRole;
 }
 
 /**

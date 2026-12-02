@@ -58,7 +58,7 @@ describe('gateFor (WriteGate scopes)', () => {
   it('keeps the texts of the spec', () => {
     expect(FINANCE_ONLY_REASON).toBe('O financeiro é restrito aos administradores do espaço.');
     expect(ADMIN_ONLY_REASON).toBe('Somente administradores alteram este cadastro.');
-    expect(ROLE_LABELS).toEqual({ owner: 'Proprietário', editor: 'Administrador', viewer: 'Colaborador' });
+    expect(ROLE_LABELS).toEqual({ owner: 'Proprietário', partner: 'Sócio', editor: 'Administrador', viewer: 'Colaborador' });
   });
 });
 

@@ -48,6 +48,8 @@ const OPEN_MODULES = new Set([
   'invites',
   'billing',
   'clients',
+  // Address by CEP for the address fields (any member; no financial data).
+  'cep',
   'cnpj',
   'search',
   'tasks',

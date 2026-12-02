@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { COMMON_PASSWORD_MESSAGE, isCommonPassword } from './utils/common-passwords';
 import { isISODate } from './utils/dates';
-import type { PermissionMap, PermissionOverrides } from './permissions';
+import { sanitizePermissionOverrides, type PermissionMap, type PermissionOverrides } from './permissions';
 import type { User } from './types';
 
 // ---------------------------------------------------------------------------
@@ -25,7 +25,10 @@ export const WORKSPACE_KIND_LABELS: Record<WorkspaceKind, string> = {
   business: 'Empresa',
 };
 
-export const MEMBER_ROLES = ['owner', 'editor', 'viewer'] as const;
+/** `partner` = Sócio (02/12/2026); `editor` = Administrador; `viewer` = Colaborador. */
+export const MEMBER_ROLES = ['owner', 'partner', 'editor', 'viewer'] as const;
+/** Roles the owner gives (invite, role change). */
+export const ASSIGNABLE_ROLES = ['partner', 'editor', 'viewer'] as const;
 export type MemberRole = (typeof MEMBER_ROLES)[number];
 
 /**
@@ -35,12 +38,14 @@ export type MemberRole = (typeof MEMBER_ROLES)[number];
  */
 export const MEMBER_ROLE_LABELS: Record<MemberRole, string> = {
   owner: 'Proprietário',
+  partner: 'Sócio',
   editor: 'Administrador',
   viewer: 'Colaborador',
 };
 
 export const MEMBER_ROLE_HINTS: Record<MemberRole, string> = {
   owner: 'Administrador com controle da assinatura, dos membros e do espaço',
+  partner: 'Acessa tudo, menos membros e permissões',
   editor: 'Acessa o financeiro e mantém clientes e cadastros da gestão',
   viewer: 'Usa toda a gestão de tarefas; não vê o financeiro nem honorários',
 };
@@ -451,12 +456,18 @@ export const inviteInputSchema = z.object({
     .optional()
     .transform((v) => (v ? v : null)),
   email: z.email({ message: 'E-mail inválido' }).trim().toLowerCase().max(254, { message: 'E-mail inválido' }),
-  role: z.enum(['editor', 'viewer']),
+  role: z.enum(ASSIGNABLE_ROLES),
+  /** Access to the modules chosen in "Incluir pessoa" (only what differs from the role is kept). */
+  overrides: z
+    .record(z.string().max(60), z.unknown())
+    .refine((v) => Object.keys(v).length <= 100, { message: 'Ajustes demais' })
+    .transform((v): PermissionOverrides => sanitizePermissionOverrides(v))
+    .optional(),
 });
 export type InviteInput = z.infer<typeof inviteInputSchema>;
 
 export const memberRoleSchema = z.object({
-  role: z.enum(['editor', 'viewer']),
+  role: z.enum(ASSIGNABLE_ROLES),
 });
 
 /**

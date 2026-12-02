@@ -180,7 +180,7 @@ export const workspaceMembers = pgTable(
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId] }),
     index('workspace_members_user_idx').on(t.userId),
-    check('workspace_members_role_chk', sql`${t.role} in ('owner', 'editor', 'viewer')`),
+    check('workspace_members_role_chk', sql`${t.role} in ('owner', 'partner', 'editor', 'viewer')`),
     check(
       'workspace_members_permissions_chk',
       sql`jsonb_typeof(${t.permissions}) = 'object' and length(${t.permissions}::text) <= 2000 and (${t.role} <> 'owner' or ${t.permissions} = '{}'::jsonb)`,
@@ -200,6 +200,8 @@ export const workspaceInvites = pgTable(
       .references(() => workspaces.id, { onDelete: 'cascade' }),
     /** Name of the person invited (migration 0031; null on older invites). */
     name: text(),
+    /** Module access chosen in "Incluir pessoa" (only what differs from the role), applied on accept. */
+    permissionOverrides: jsonb().$type<PermissionOverrides>().notNull().default({}),
     email: text().notNull(),
     role: text().$type<Exclude<MemberRole, 'owner'>>().notNull(),
     /** SHA-256 of the token sent by e-mail (the token itself is never stored). */
@@ -218,7 +220,7 @@ export const workspaceInvites = pgTable(
     uniqueIndex('workspace_invites_pending_email_uq')
       .on(t.workspaceId, sql`lower(${t.email})`)
       .where(sql`${t.acceptedAt} is null`),
-    check('workspace_invites_role_chk', sql`${t.role} in ('editor', 'viewer')`),
+    check('workspace_invites_role_chk', sql`${t.role} in ('partner', 'editor', 'viewer')`),
     check('workspace_invites_name_chk', sql`length(${t.name}) <= 80`),
   ],
 );

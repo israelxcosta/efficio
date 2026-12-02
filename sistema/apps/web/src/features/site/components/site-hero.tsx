@@ -1,6 +1,6 @@
 import type { ComponentType, CSSProperties, SVGProps } from 'react';
 import { BadgeCheck, LockKeyhole, Mail, MessageCircle } from 'lucide-react';
-import { GUARANTEES, OFFICE, whatsappHref } from '../site-content';
+import { GUARANTEES, whatsappHref } from '../site-content';
 import { ExternalLink, SectionLink, wipe } from './site-ui';
 
 const GUARANTEE_ICON: Record<(typeof GUARANTEES)[number]['id'], ComponentType<SVGProps<SVGSVGElement>>> = {
@@ -86,9 +86,6 @@ export function SiteHero() {
       <div className="site-hero__top">
         <div className="site-hero__content">
           <div className="site-hero__text">
-            <p className="site-badge">
-              Escritório de contabilidade <span aria-hidden>·</span> Contador responsável {OFFICE.crc}
-            </p>
             <h1 id="hero-title" className="site-h1 site-hero__title" tabIndex={-1} data-section-heading>
               Sua empresa em dia com o fisco, sem papel na mesa
             </h1>

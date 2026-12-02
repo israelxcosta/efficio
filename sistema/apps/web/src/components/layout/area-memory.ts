@@ -126,6 +126,6 @@ export function railAreaFor(pathname: string, memory: AreaMemory, canAccessFinan
  */
 export function landingPath(from: string, access: string | boolean | null | undefined): string {
   // `access`: the `finance` key (phase 3) or, as before, the role's default.
-  const finance = typeof access === 'boolean' ? access : access === 'owner' || access === 'editor';
+  const finance = typeof access === 'boolean' ? access : access === 'owner' || access === 'partner' || access === 'editor';
   return areaOf(from) === 'financeiro' && !finance ? '/' : from;
 }

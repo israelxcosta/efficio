@@ -73,7 +73,7 @@ export async function listMembers(ctx: TaskContext): Promise<TaskMember[]> {
         id: m.id,
         name: m.name,
         role: m.role,
-        isAdmin: m.role === 'owner' || m.role === 'editor',
+        isAdmin: m.role === 'owner' || m.role === 'partner' || m.role === 'editor',
         department: departments.find((d) => d.id === departmentId) ?? null,
         isYou: m.id === ctx.userId,
         permissionOverrides: m.permissionOverrides ?? {},

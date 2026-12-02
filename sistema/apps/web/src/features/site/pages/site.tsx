@@ -16,6 +16,9 @@ import { WhyBento } from '../components/why-bento';
 import { OFFICE } from '../site-content';
 import '../site.css';
 
+/** The client portal sections (why-bento, comparison): off while the portal is not ready. */
+const SHOW_PORTAL = false;
+
 /** The office's public site: `/` for visitors who are not signed in, and `/site` for everyone. */
 export default function SitePage() {
   const root = useReveal<HTMLDivElement>();
@@ -47,8 +50,13 @@ export default function SitePage() {
             goToSection('contato');
           }}
         />
-        <WhyBento />
-        <CompareTable />
+        {/* Portal do cliente: hidden until it opens (owner, 02/12/2026). Turn on with SHOW_PORTAL. */}
+        {SHOW_PORTAL ? (
+          <>
+            <WhyBento />
+            <CompareTable />
+          </>
+        ) : null}
         <AudienceCards />
         <FaqSection />
         <ContactSection subject={subject} onSubjectChange={setSubject} />

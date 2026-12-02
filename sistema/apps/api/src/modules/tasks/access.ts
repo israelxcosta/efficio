@@ -67,7 +67,7 @@ export interface TaskContext {
 
 /** Administrator roles (owner and editor): labels only. An allowlist on purpose. */
 export function isTaskAdmin(access: Pick<Access, 'role'> | null | undefined): boolean {
-  return access?.role === 'owner' || access?.role === 'editor';
+  return access?.role === 'owner' || access?.role === 'partner' || access?.role === 'editor';
 }
 
 /** The 403 text of the module's administrator actions (unchanged since phase 1). */

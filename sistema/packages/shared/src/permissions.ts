@@ -111,6 +111,19 @@ export const ROLE_PERMISSION_DEFAULTS: Record<MemberRole, PermissionMap> = {
     members: true,
     ...allPages,
   },
+  // Sócio: everything but members and permissions, which only the owner manages (02/12/2026).
+  partner: {
+    finance: true,
+    clients: true,
+    registry: true,
+    deleteRegistry: true,
+    deleteTasks: true,
+    reopenOthers: true,
+    clientCredentials: true,
+    office: true,
+    members: false,
+    ...allPages,
+  },
   editor: {
     finance: true,
     clients: true,
@@ -173,6 +186,8 @@ export function normalizePermissionOverrides(role: MemberRole, overrides: unknow
   const defaults = rolePermissions(role);
   const out: PermissionOverrides = {};
   for (const [key, value] of Object.entries(sanitizePermissionOverrides(overrides)) as [PermissionKey, boolean][]) {
+    // Members and permissions belong to the owner alone (02/12/2026): never granted to anyone else.
+    if (key === 'members') continue;
     if (defaults[key] !== value) out[key] = value;
   }
   return out;
@@ -183,7 +198,8 @@ export function effectivePermissions(role: MemberRole | string | null | undefine
   if (role === 'owner') return rolePermissions('owner');
   const base = rolePermissions(role);
   if (!role || !(role in ROLE_PERMISSION_DEFAULTS)) return base;
-  return { ...base, ...sanitizePermissionOverrides(overrides) };
+  // Only the owner manages members and permissions, whatever an older row stored.
+  return { ...base, ...sanitizePermissionOverrides(overrides), members: false };
 }
 
 /** Keys whose effective value goes from false to true (what a change grants). */
@@ -209,7 +225,7 @@ export function permissionChanges(before: PermissionMap, after: PermissionMap): 
  * in the same operation (the sheet has the role selector).
  */
 export const memberPermissionsInputSchema = z.object({
-  role: z.enum(['editor', 'viewer']).optional(),
+  role: z.enum(['partner', 'editor', 'viewer']).optional(),
   overrides: z
     .record(z.string().max(60), z.unknown())
     .refine((v) => Object.keys(v).length <= 100, { message: 'Ajustes demais' })

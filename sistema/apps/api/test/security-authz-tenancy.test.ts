@@ -70,34 +70,16 @@ describe('BOPLA/BFLA: suppliers and client notes are financial on every route', 
   });
 });
 
-describe('BFLA: removing a member needs every key they hold', () => {
-  it('a manager without `finance` cannot remove someone who has it; the owner can', async () => {
+describe('BFLA: only the owner removes members (02/12/2026)', () => {
+  it('a member with every other key cannot remove anyone; the owner can', async () => {
     const ana = await registerUser(app, 'Ana Dona');
-    const bruno = await member(app, ana, 'viewer', 'Bruno Gestor');
+    const bruno = await member(app, ana, 'partner', 'Bruno Sócio');
     const carla = await member(app, ana, 'editor', 'Carla Financeiro');
-    const dani = await member(app, ana, 'viewer', 'Dani Colaboradora');
-    // Bruno manages members but has no finance.
     const granted = await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { members: true } });
     expect(granted.status, JSON.stringify(granted.body)).toBe(200);
-    expect(granted.body.effective).toMatchObject({ members: true, finance: false });
-
-    // He cannot take `finance` away by adjusting her permissions…
-    const demote = await bruno.put(`/workspaces/current/members/${carla.userId}/permissions`, { role: 'viewer', overrides: {} });
-    expect(demote.status).toBe(200);
-    expect(demote.body.effective.finance).toBe(true);
-    // …nor by removing her from the workspace.
-    const removal = await bruno.del(`/workspaces/current/members/${carla.userId}`);
-    expect(removal.status, JSON.stringify(removal.body)).toBe(403);
-    expect(removal.body.details.keys).toContain('finance');
-    expect(removal.body.message).toMatch(/não pode remover/);
-    expect((await carla.get('/accounts')).status).toBe(200);
-    const members = (await ana.get('/workspaces/current/members')).body as { userId: string }[];
-    expect(members.map((m) => m.userId)).toContain(carla.userId);
-
-    // A member whose keys he all holds can be removed; anyone can still leave; the owner removes anyone.
-    expect((await bruno.del(`/workspaces/current/members/${dani.userId}`)).status).toBe(204);
+    expect(granted.body.effective.members).toBe(false);
+    expect((await bruno.del(`/workspaces/current/members/${carla.userId}`)).status).toBe(403);
     expect((await ana.del(`/workspaces/current/members/${carla.userId}`)).status).toBe(204);
-    expect((await bruno.del(`/workspaces/current/members/${bruno.userId}`)).status).toBe(204);
   });
 });
 

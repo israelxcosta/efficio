@@ -3259,3 +3259,32 @@
   line-height: 26px;
   color: var(--s-on-dark-soft);
 }
+
+/* Footer line (replaces the navy panel, 02/12/2026). */
+.site-footer__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin: 0 auto;
+  padding: 28px clamp(20px, 4vw, 64px) 20px;
+  max-width: 1440px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--site-muted, #5b616b);
+  border-top: 1px solid rgba(15, 23, 42, 0.1);
+}
+.site-footer__line-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.site-footer__line-links a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.site-footer__line-links a:hover {
+  color: var(--site-ink, #0f172a);
+}
