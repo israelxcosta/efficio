@@ -509,6 +509,7 @@ export async function handOverBeforeAccountDeletion(db: DbExecutor, userId: stri
 function toInvite(row: typeof workspaceInvites.$inferSelect, inviteUrl?: string): Invite {
   return {
     id: row.id,
+    name: row.name,
     email: row.email,
     role: row.role,
     createdAt: row.createdAt.toISOString(),
@@ -589,6 +590,7 @@ export async function createInvite(
     .insert(workspaceInvites)
     .values({
       workspaceId: access.workspaceId,
+      name: input.name ?? null,
       email: input.email,
       role: input.role,
       tokenHash: await sha256Hex(token),
@@ -628,6 +630,7 @@ export async function previewInvite(db: DbExecutor, token: string): Promise<Invi
     workspaceName: row.workspace.name,
     workspaceKind: row.workspace.kind,
     invitedBy: row.invitedBy ?? 'Um membro',
+    name: row.invite.name,
     email: row.invite.email,
     role: row.invite.role,
     expired: row.invite.expiresAt <= new Date(),

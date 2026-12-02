@@ -198,6 +198,8 @@ export const workspaceInvites = pgTable(
     workspaceId: uuid()
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** Name of the person invited (migration 0031; null on older invites). */
+    name: text(),
     email: text().notNull(),
     role: text().$type<Exclude<MemberRole, 'owner'>>().notNull(),
     /** SHA-256 of the token sent by e-mail (the token itself is never stored). */
@@ -217,6 +219,7 @@ export const workspaceInvites = pgTable(
       .on(t.workspaceId, sql`lower(${t.email})`)
       .where(sql`${t.acceptedAt} is null`),
     check('workspace_invites_role_chk', sql`${t.role} in ('editor', 'viewer')`),
+    check('workspace_invites_name_chk', sql`length(${t.name}) <= 80`),
   ],
 );
 

@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router';
 import { MailWarning } from 'lucide-react';
 import { toast } from 'sonner';
-import { WORKSPACE_KIND_LABELS } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/features/auth/auth-context';
-import { ROLE_LABELS } from '@/features/auth/roles';
 import { AuthLayout } from '@/features/auth/pages/auth-layout';
 import { MFA_ENROLLMENT_PATH } from '@/features/auth/mfa-enrollment';
 import { acceptInvite, useInvitePreview } from '../api';
@@ -98,7 +96,7 @@ export default function InvitePage() {
 
   return (
     <AuthLayout
-      title={invite.expired ? 'Convite expirado' : `Você foi convidado(a) para fazer parte da equipe ${invite.workspaceName}`}
+      title={invite.expired ? 'Convite expirado' : 'Convite'}
       subtitle={invite.expired ? 'Este convite não é mais válido. Peça um novo a quem convidou você.' : undefined}
       footer={footer}
     >
@@ -108,10 +106,8 @@ export default function InvitePage() {
             <Icon className="size-5" />
           </span>
           <div className="min-w-0">
-            <p className="truncate font-semibold">{invite.workspaceName}</p>
-            <p className="text-mini text-muted">
-              {WORKSPACE_KIND_LABELS[invite.workspaceKind]} · como <strong className="font-semibold text-fg">{ROLE_LABELS[invite.role]}</strong>
-            </p>
+            <p className="font-semibold">{invite.name ? `Olá, ${invite.name}` : 'Olá!'}</p>
+            <p className="text-body-sm text-muted">Você foi convidado(a) para fazer parte da equipe {invite.workspaceName}.</p>
           </div>
         </div>
 
@@ -124,7 +120,7 @@ export default function InvitePage() {
               <Button size="lg" onClick={() => navigate('/login', { state: back })}>
                 Entrar
               </Button>
-              <Button size="lg" variant="outline" onClick={() => navigate('/cadastro', { state: { ...back, email: invite.email } })}>
+              <Button size="lg" variant="outline" onClick={() => navigate('/cadastro', { state: { ...back, email: invite.email, name: invite.name ?? undefined } })}>
                 Criar conta
               </Button>
             </div>

@@ -45,7 +45,7 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const location = useLocation();
   // Coming from an invite: return there afterwards, with the invited e-mail prefilled.
-  const state = location.state as { from?: unknown; email?: unknown } | null;
+  const state = location.state as { from?: unknown; email?: unknown; name?: unknown } | null;
   const from = safeInternalPath(state?.from);
   // From an invite: the account joins the office's workspace (no company is created).
   const inviteToken = inviteTokenFrom(from);
@@ -53,7 +53,7 @@ export default function RegisterPage() {
   const [closed, setClosed] = useState(false);
   const form = useForm<RegisterForm, unknown, z.output<typeof registerSchema>>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { name: '', companyName: '', email: typeof state?.email === 'string' ? state.email : '', password: '', acceptTerms: false as unknown as true },
+    defaultValues: { name: typeof state?.name === 'string' ? state.name : '', companyName: '', email: typeof state?.email === 'string' ? state.email : '', password: '', acceptTerms: false as unknown as true },
   });
 
   if (loading) return <FullPageLoader />;

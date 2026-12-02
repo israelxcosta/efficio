@@ -266,6 +266,7 @@ export interface Member {
 
 export interface Invite {
   id: string;
+  name: string | null;
   email: string;
   role: Exclude<MemberRole, 'owner'>;
   createdAt: string;
@@ -278,6 +279,8 @@ export interface InvitePreview {
   workspaceName: string;
   workspaceKind: WorkspaceKind;
   invitedBy: string;
+  /** Name given by whoever invited (null on older invites). */
+  name: string | null;
   email: string;
   role: Exclude<MemberRole, 'owner'>;
   expired: boolean;
@@ -439,6 +442,14 @@ export const deleteWorkspaceSchema = z.object({
 });
 
 export const inviteInputSchema = z.object({
+  /** Name of the person invited: the invite greets them ("Olá, Ana") and pre-fills the sign-up. */
+  name: z
+    .string()
+    .trim()
+    .max(80, { message: 'Máximo de 80 caracteres' })
+    .refine((v) => !/[\u0000-\u001f\u007f\u2028\u2029]/.test(v), { message: 'Nome inválido' })
+    .optional()
+    .transform((v) => (v ? v : null)),
   email: z.email({ message: 'E-mail inválido' }).trim().toLowerCase().max(254, { message: 'E-mail inválido' }),
   role: z.enum(['editor', 'viewer']),
 });

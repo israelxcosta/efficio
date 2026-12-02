@@ -1,0 +1,2 @@
+ALTER TABLE "workspace_invites" ADD COLUMN "name" text;--> statement-breakpoint
+ALTER TABLE "workspace_invites" ADD CONSTRAINT "workspace_invites_name_chk" CHECK (length("workspace_invites"."name") <= 80);

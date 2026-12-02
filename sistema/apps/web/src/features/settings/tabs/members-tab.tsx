@@ -343,8 +343,13 @@ function InvitesCard() {
   const revoke = useRevokeInvite();
   const [lastUrl, setLastUrl] = useState<string | null>(null);
   const form = useForm<InviteForm, unknown, z.output<typeof inviteInputSchema>>({
-    resolver: zodResolver(inviteInputSchema),
-    defaultValues: { email: '', role: 'editor' },
+    // The name is required here (the invite greets the person by it); the API keeps it optional.
+    resolver: zodResolver(
+      inviteInputSchema.superRefine((v, ctx) => {
+        if (!v.name) ctx.addIssue({ code: 'custom', path: ['name'], message: 'Informe o nome' });
+      }),
+    ),
+    defaultValues: { name: '', email: '', role: 'editor' },
   });
 
   const max = subscription.data?.maxMembers ?? null;
@@ -356,7 +361,7 @@ function InvitesCard() {
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       const invite = await create.mutateAsync(values);
-      form.reset({ email: '', role: values.role });
+      form.reset({ name: '', email: '', role: values.role });
       setLastUrl(invite.inviteUrl ?? null);
       toast.success(invite.inviteUrl ? 'Convite criado. Copie o link e envie para a pessoa.' : `Convite enviado para ${invite.email}`);
     } catch (error) {
@@ -373,7 +378,10 @@ function InvitesCard() {
           <p className="mt-0.5 text-muted">{limit.detail}</p>
         </div>
       ) : (
-        <form onSubmit={onSubmit} className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px_auto] sm:items-start" noValidate>
+        <form onSubmit={onSubmit} className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_160px_auto] sm:items-start" noValidate>
+          <Field label="Nome" error={form.formState.errors.name?.message}>
+            <Input autoComplete="off" placeholder="Nome da pessoa" {...form.register('name')} />
+          </Field>
           <Field label="E-mail" error={form.formState.errors.email?.message}>
             <Input type="email" autoComplete="off" placeholder="pessoa@email.com" {...form.register('email')} />
           </Field>
@@ -431,8 +439,9 @@ function InviteRow({ invite, onRevoke, revoking }: { invite: Invite; onRevoke: (
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-body-sm font-semibold">{invite.email}</p>
+        <p className="truncate text-body-sm font-semibold">{invite.name ?? invite.email}</p>
         <p className="text-mini text-muted">
+          {invite.name ? `${invite.email} · ` : ''}
           {ROLE_LABELS[invite.role]} · {expired ? 'expirou em' : 'expira em'} {formatDateTime(invite.expiresAt)}
         </p>
       </div>

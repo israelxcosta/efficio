@@ -218,6 +218,13 @@
       "when": 1796132126576,
       "tag": "0030_mfa_secret_format",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796174950718,
+      "tag": "0031_invite_name",
+      "breakpoints": true
     }
   ]
 }

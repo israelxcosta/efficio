@@ -14,7 +14,6 @@ import {
   memberRoleSchema,
   workspaceInputSchema,
   workspaceUpdateSchema,
-  WORKSPACE_KIND_LABELS,
 } from '@effinance/shared';
 import { audit } from '../../lib/audit';
 import { ForbiddenError, ValidationError } from '../../lib/errors';
@@ -177,11 +176,10 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
     assertSubscriptionAllowsWrite(req.access);
     const { invite, token } = await createInvite(app.db, req.access, req.body);
     const url = inviteUrl(app.platform.appUrl, token);
-    const kind = WORKSPACE_KIND_LABELS[req.access.workspaceKind].toLowerCase();
     await app.platform.mailer.send({
       to: invite.email,
-      subject: oneLine(`Convite para o espaço "${req.access.workspaceName}" no Efficio`),
-      text: `Você foi convidado(a) para participar do espaço ${kind} "${req.access.workspaceName}" no Efficio.\n\nPara aceitar, acesse (válido por 7 dias):\n${url}`,
+      subject: oneLine(`Convite para a equipe ${req.access.workspaceName}`),
+      text: `${invite.name ? `Olá, ${invite.name}.\n\n` : ''}Você foi convidado(a) para fazer parte da equipe ${req.access.workspaceName}.\n\nPara aceitar, acesse (válido por 7 dias):\n${url}`,
     });
     await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role } });
     // Without real e-mail delivery the owner shares the link by hand.
