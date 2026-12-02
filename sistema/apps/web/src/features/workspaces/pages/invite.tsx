@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/features/auth/auth-context';
-import { ROLE_HINTS, ROLE_LABELS } from '@/features/auth/roles';
+import { ROLE_LABELS } from '@/features/auth/roles';
 import { AuthLayout } from '@/features/auth/pages/auth-layout';
 import { MFA_ENROLLMENT_PATH } from '@/features/auth/mfa-enrollment';
 import { acceptInvite, useInvitePreview } from '../api';
@@ -98,12 +98,8 @@ export default function InvitePage() {
 
   return (
     <AuthLayout
-      title={invite.expired ? 'Convite expirado' : `Convite para ${invite.workspaceName}`}
-      subtitle={
-        invite.expired
-          ? 'Este convite não é mais válido. Peça um novo a quem convidou você.'
-          : `${invite.invitedBy} convidou você para participar deste espaço no Efficio.`
-      }
+      title={invite.expired ? 'Convite expirado' : `Você foi convidado(a) para fazer parte da equipe ${invite.workspaceName}`}
+      subtitle={invite.expired ? 'Este convite não é mais válido. Peça um novo a quem convidou você.' : undefined}
       footer={footer}
     >
       <div className="flex flex-col gap-4">
@@ -116,7 +112,6 @@ export default function InvitePage() {
             <p className="text-mini text-muted">
               {WORKSPACE_KIND_LABELS[invite.workspaceKind]} · como <strong className="font-semibold text-fg">{ROLE_LABELS[invite.role]}</strong>
             </p>
-            <p className="mt-0.5 text-mini text-subtle">{ROLE_HINTS[invite.role]}</p>
           </div>
         </div>
 
