@@ -40,6 +40,16 @@ main() {
   echo "==> Construindo o site + Caddy (alguns minutos)"
   dc build caddy
 
+  # Backup antes de migrar (o banco só existe a partir da segunda subida): se algo der errado, a
+  # restauração (./scripts/restaurar.sh) volta ao estado de minutos antes. Falhou? Nada é alterado.
+  if [[ -n "$(dc ps -q db 2>/dev/null)" ]]; then
+    echo "==> Backup antes da atualização"
+    if ! "$DEPLOY_DIR/scripts/backup.sh"; then
+      echo "ERRO: o backup falhou; a atualização foi interrompida e o sistema no ar não mudou." >&2
+      exit 1
+    fi
+  fi
+
   echo "==> Aplicando migrações e reiniciando"
   if ! dc up -d --remove-orphans; then
     echo "ERRO ao subir. Últimas linhas dos registros:" >&2

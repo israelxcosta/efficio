@@ -1,6 +1,7 @@
 import { Fragment, forwardRef, useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, cloneElement, isValidElement, type ReactElement } from 'react';
 import { cn } from '@/lib/utils';
 import { HelpTip } from './help-tip';
+import { DateInput } from './date-picker';
 
 export const inputClasses =
   'h-11 w-full rounded-md border border-border bg-surface px-3.5 text-body-sm text-fg shadow-xs outline-none transition-[border-color,box-shadow] placeholder:text-subtle hover:border-border-strong focus:border-brand-500 focus:ring-[3px] focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70 aria-[invalid=true]:border-danger aria-[invalid=true]:focus:ring-danger/15';
@@ -9,6 +10,8 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   { className, ...props },
   ref,
 ) {
+  // Dates open the system's rounded calendar (the browser's picker is square and unstyleable).
+  if (props.type === 'date') return <DateInput ref={ref} className={className} inputClassName={inputClasses} {...props} />;
   return <input ref={ref} className={cn(inputClasses, className)} {...props} />;
 });
 
