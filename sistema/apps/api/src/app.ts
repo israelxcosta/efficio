@@ -147,6 +147,7 @@ export async function buildApp(options: BuildAppOptions = {}) {
           auditLogRetentionMonths: auditLogRetentionMonths(app.platform),
           mailer: app.platform.mailer,
           appUrl: app.platform.appUrl,
+          drive: app.platform.drive,
         }),
     });
     // Pending tasks of each person by e-mail, 08:00 on business days (owner, 02/12/2026).

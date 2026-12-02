@@ -37,6 +37,8 @@ import {
   deliveryTemplates,
   taskDeliveries,
   taskDeliveryEvents,
+  driveConnections,
+  driveFolders,
   onboardingTemplates,
   unionClients,
   unionConventions,
@@ -167,6 +169,17 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
       tx.select().from(taskDeliveries).orderBy(asc(taskDeliveries.taskId), asc(taskDeliveries.createdAt)),
       tx.select().from(taskDeliveryEvents).orderBy(asc(taskDeliveryEvents.deliveryId), asc(taskDeliveryEvents.at)),
     ]);
+    // The Google Drive connection (never the refresh token) and the folders the app created.
+    const [driveRows, driveFolderRows] = await Promise.all([tx.select().from(driveConnections), tx.select().from(driveFolders).orderBy(asc(driveFolders.path))]);
+    const drive = {
+      driveConnection: driveRows[0]
+        ? await (async () => {
+            const { refreshToken: _token, ...r } = driveRows[0]!;
+            return { ...r, accountEmail: await decrypt('drive_connections', 'accountEmail', r.accountEmail) };
+          })()
+        : null,
+      driveFolders: driveFolderRows,
+    };
     const deliveries = {
       deliveryTemplates: deliveryTemplateRows[0] ?? null,
       taskDeliveries: await Promise.all(deliveryRows.map(({ tokenHash: _token, ...r }) => cipher.decryptFields('task_deliveries', r, DELIVERY_ENCRYPTED))),
@@ -280,6 +293,7 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
       ...phase3,
       ...onboarding,
       ...deliveries,
+      ...drive,
       taskNotes: await Promise.all(
         noteRows.map(async (r) => ({
           ...r,

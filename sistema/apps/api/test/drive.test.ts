@@ -1,0 +1,157 @@
+// The office's Google Drive (owner, 02/12/2026): only the owner connects; each attachment is copied to
+// EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - Mês>; failures are recorded and retried.
+
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { App } from '../src/app';
+import { runDailyJobs } from '../src/jobs/daily';
+import { FakeDriveProvider } from '../src/modules/drive/provider';
+import { attachmentPath, signState, verifyState } from '../src/modules/drive/service';
+import { settleOpenFinanceJobs } from '../src/modules/open-finance/webhooks';
+import { admin, createTestApp, registerUser, resetDb, type Client } from './helpers';
+import { cnpj, member, myTask, PDF_BASE64 } from './task-helpers';
+
+const SECRET = 'x'.repeat(40);
+const fake = new FakeDriveProvider();
+let app: App;
+beforeAll(async () => {
+  app = await createTestApp({ drive: { provider: fake, stateSecret: SECRET } });
+});
+afterAll(async () => {
+  await app.close();
+});
+beforeEach(async () => {
+  await resetDb(app);
+  fake.folders.clear();
+  fake.files.clear();
+  fake.failUploads = false;
+  fake.grantRevoked = false;
+});
+
+const silentLog = () => ({ info: () => {}, warn: () => {}, error: () => {} });
+
+async function connect(owner: Client) {
+  const { url } = (await owner.post('/drive/google/connect')).body;
+  const state = new URL(url).searchParams.get('state')!;
+  const res = await app.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=good-code&state=${encodeURIComponent(state)}` });
+  return res;
+}
+
+async function clientTask(owner: Client) {
+  const res = await owner.post('/clients', {
+    name: 'Padaria Aurora Ltda',
+    tradeName: 'Padaria Aurora',
+    document: cnpj(41_000_001),
+    taxRegime: 'simples_nacional',
+    simplesAnnex: 'I',
+    contractStartDate: '2025-01-10',
+  });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  const task = await myTask(owner, { title: 'Folha de outubro', clientId: res.body.id, dueDate: '2026-10-30' });
+  expect(task.status).toBe(201);
+  return task.body.id as string;
+}
+
+describe('Google Drive', () => {
+  it('only the owner connects; the callback trusts only a valid, fresh, signed state', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const bruno = await member(app, ana, 'partner', 'Bruno Sócio');
+    expect((await bruno.post('/drive/google/connect')).status).toBe(403);
+    expect((await bruno.get('/drive')).status).toBe(403);
+    expect((await ana.get('/drive')).body).toMatchObject({ available: true, connected: false });
+
+    const bad = await app.inject({ method: 'GET', url: '/api/public/drive/google/callback?code=good-code&state=forjado' });
+    expect(bad.statusCode).toBe(302);
+    expect(bad.headers.location).toContain('drive=erro');
+    const forged = await signState('y'.repeat(40), (await ana.get('/auth/me')).body.workspace.id, ana.userId);
+    expect((await app.inject({ method: 'GET', url: `/api/public/drive/google/callback?code=good-code&state=${encodeURIComponent(forged)}` })).headers.location).toContain('drive=erro');
+
+    const ok = await connect(ana);
+    expect(ok.statusCode).toBe(302);
+    expect(ok.headers.location).toMatch(/\/configuracoes\?aba=integracoes&drive=ok$/);
+    const status = (await ana.get('/drive')).body;
+    expect(status).toMatchObject({ connected: true, accountEmail: 'escritorio@efficio.com.br', connectedByName: 'Ana Dona' });
+    const stored = (await admin().execute(sql`select refresh_token from drive_connections`)) as unknown as { refresh_token: string }[];
+    expect(stored[0]!.refresh_token).not.toContain('fake-refresh-token');
+  });
+
+  it('a state expires in 10 minutes and names the workspace and the user', async () => {
+    const ws = '11111111-1111-4111-8111-111111111111';
+    const user = '22222222-2222-4222-8222-222222222222';
+    const state = await signState(SECRET, ws, user, 1_000_000);
+    expect(await verifyState(SECRET, state, 1_000_000 + 60_000)).toEqual({ workspaceId: ws, userId: user });
+    expect(await verifyState(SECRET, state, 1_000_000 + 11 * 60_000)).toBeNull();
+    expect(await verifyState(SECRET, state.replace(ws, user), 1_000_000)).toBeNull();
+  });
+
+  it('each attachment goes to EFFICIO CONTABILIDADE/Cliente/Departamento/Ano/MM - Mês', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    await connect(ana);
+    const taskId = await clientTask(ana);
+    const file = await ana.post(`/tasks/${taskId}/attachments`, { fileName: 'holerites.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    expect(file.status).toBe(201);
+    await settleOpenFinanceJobs();
+    const [id] = [...fake.files.keys()];
+    expect(fake.pathOf(id!)).toBe('EFFICIO CONTABILIDADE/Padaria Aurora/Geral/2026/10 - Outubro/holerites.pdf');
+    expect(Buffer.from(fake.files.get(id!)!.bytes).equals(Buffer.from(PDF_BASE64, 'base64'))).toBe(true);
+    const listed = (await ana.get(`/tasks/${taskId}/attachments`)).body;
+    expect(listed[0].inDrive).toBe(true);
+
+    // The same folders are reused (cached), never duplicated.
+    await ana.post(`/tasks/${taskId}/attachments`, { fileName: 'guia.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    await settleOpenFinanceJobs();
+    expect(fake.folders.size).toBe(5);
+    expect((await ana.get('/drive')).body.pending).toBe(0);
+  });
+
+  it('a failure is recorded and retried by the daily job; a revoked grant asks to reconnect', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    await connect(ana);
+    const taskId = await clientTask(ana);
+    fake.failUploads = true;
+    await ana.post(`/tasks/${taskId}/attachments`, { fileName: 'holerites.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    await settleOpenFinanceJobs();
+    expect(fake.files.size).toBe(0);
+    let status = (await ana.get('/drive')).body;
+    expect(status.pending).toBe(1);
+    expect(status.lastError).toContain('503');
+
+    fake.failUploads = false;
+    const jobs = await runDailyJobs({ db: app.db, maintenanceDb: admin(), billingEnabled: false, log: silentLog(), drive: { provider: fake, stateSecret: SECRET } });
+    expect(jobs.driveUploads).toBe(1);
+    status = (await ana.get('/drive')).body;
+    expect(status).toMatchObject({ pending: 0, lastError: null });
+
+    fake.grantRevoked = true;
+    await ana.post(`/tasks/${taskId}/attachments`, { fileName: 'outro.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    await settleOpenFinanceJobs();
+    expect((await ana.get('/drive')).body.lastError).toContain('Conecte de novo');
+    fake.grantRevoked = false;
+    expect((await ana.post('/drive/sync')).body).toEqual({ uploaded: 1, failed: 0 });
+  });
+
+  it('disconnecting revokes the grant and stops the copies; another workspace never sees the connection', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    await connect(ana);
+    const eve = await registerUser(app, 'Eve Outra');
+    expect((await eve.get('/drive')).body.connected).toBe(false);
+    expect((await ana.del('/drive')).status).toBe(204);
+    expect(fake.revoked).toContain('fake-refresh-token');
+    expect((await ana.get('/drive')).body.connected).toBe(false);
+    const taskId = await clientTask(ana);
+    await ana.post(`/tasks/${taskId}/attachments`, { fileName: 'a.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    await settleOpenFinanceJobs();
+    expect(fake.files.size).toBe(0);
+  });
+
+  it('folder names never carry separators or control characters', () => {
+    expect(attachmentPath({ office: 'Efficio Contabilidade', client: 'A/B\nC', department: null, month: '2026-01' })).toEqual([
+      'EFFICIO CONTABILIDADE',
+      'A B C',
+      'Geral',
+      '2026',
+      '01 - Janeiro',
+    ]);
+    expect(attachmentPath({ office: 'x', client: null, department: 'Fiscal', month: '2026-12' })[1]).toBe('ESCRITÓRIO');
+  });
+});

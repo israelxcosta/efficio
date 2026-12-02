@@ -13,6 +13,7 @@ import { purgeExpiredSecurityRows, type PurgeResult } from '../db/retention';
 import type { Mailer } from '../lib/mailer';
 import { notifyAuditRetention } from '../modules/workspaces/audit-retention';
 import { subscriptions, workspaces } from '../db/schema';
+import { syncPending, type DriveSetup } from '../modules/drive/service';
 import { inTenant } from '../lib/tenant-scope';
 import { summarizeSubscription } from '../modules/billing/entitlements';
 import { loadMembers } from '../modules/tasks/access';
@@ -45,6 +46,8 @@ export interface DailyJobsOptions {
   mailer?: Mailer;
   /** Public URL of the web app (link of the warning). */
   appUrl?: string;
+  /** The office's Google Drive: attachments whose copy failed are retried (absent: skipped). */
+  drive?: DriveSetup | null;
 }
 
 export interface DailyJobsResult {
@@ -61,6 +64,8 @@ export interface DailyJobsResult {
   onboardingAccesses: number | 'failed';
   /** Clients inactive past the fiscal retention whose accesses and responsible's data were erased. */
   inactiveClients: number | 'failed';
+  /** Attachments copied to the Google Drive on retry (`skipped`: no Drive configured). */
+  driveUploads: number | 'skipped' | 'failed';
 }
 
 const INSUFFICIENT_PRIVILEGE = '42501';
@@ -202,5 +207,23 @@ export async function runDailyJobs(o: DailyJobsOptions): Promise<DailyJobsResult
     o.log.error({ job: 'inactive-clients', err: error }, 'inactive clients clean-up failed');
     inactiveClients = 'failed';
   }
-  return { retention, competences, ...generation, auditNotices, onboardingAccesses, inactiveClients };
+  let driveUploads: DailyJobsResult['driveUploads'] = 'skipped';
+  if (o.drive) {
+    try {
+      driveUploads = 0;
+      // The connection is a tenant row (RLS): each workspace looks at its own (no connection: nothing).
+      const rows = await o.db.select({ id: workspaces.id }).from(workspaces);
+      for (const row of rows) {
+        try {
+          driveUploads += (await syncPending(o.db, o.drive, row.id, { log: o.log })).uploaded;
+        } catch (error) {
+          o.log.warn({ job: 'drive', workspaceId: row.id, err: error }, 'drive retry failed for a workspace');
+        }
+      }
+    } catch (error) {
+      o.log.error({ job: 'drive', err: error }, 'drive retry failed');
+      driveUploads = 'failed';
+    }
+  }
+  return { retention, competences, ...generation, auditNotices, onboardingAccesses, inactiveClients, driveUploads };
 }

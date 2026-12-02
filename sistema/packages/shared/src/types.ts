@@ -1502,6 +1502,8 @@ export interface TaskAttachment {
   uploadedBy: TaskPersonRef | null;
   /** The uploader or an administrator may remove it. */
   canDelete: boolean;
+  /** Copied to the office's Google Drive (optional: older clients of the API). */
+  inDrive?: boolean;
   createdAt: string;
 }
 

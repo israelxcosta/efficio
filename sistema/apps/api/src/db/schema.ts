@@ -2010,10 +2010,18 @@ export const taskAttachments = pgTable(
     content: bytea().notNull(),
     uploadedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     uploadedByName: text().notNull(),
+    /** Copy in the office's Google Drive (migration 0035): its file id once uploaded. */
+    driveFileId: text(),
+    driveSyncedAt: timestamptz(),
+    /** Failed uploads so far (retried by the daily job up to a limit) and the last reason. */
+    driveAttempts: integer().notNull().default(0),
+    driveError: text(),
     createdAt: createdAt(),
   },
   (t) => [
     tenantUnique('task_attachments', t),
+    index('task_attachments_drive_pending_idx').on(t.workspaceId, t.createdAt).where(sql`${t.driveFileId} is null`),
+    check('task_attachments_drive_chk', sql`length(${t.driveFileId}) <= 200 and length(${t.driveError}) <= 300 and ${t.driveAttempts} between 0 and 100`),
     index('task_attachments_task_idx').on(t.workspaceId, t.taskId, t.createdAt),
     index('task_attachments_uploaded_by_idx').on(t.uploadedBy).where(sql`${t.uploadedBy} is not null`),
     encryptedCheck('task_attachments_file_name_chk', t.fileName, 2000),
@@ -2597,6 +2605,49 @@ export const taskDeliveryEvents = pgTable(
       columns: [t.workspaceId, t.deliveryId],
       foreignColumns: [taskDeliveries.workspaceId, taskDeliveries.id],
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * The office's Google Drive (migration 0035): one connection per workspace, made by the owner. The refresh
+ * token and the account's e-mail are encrypted with the workspace key.
+ */
+export const driveConnections = pgTable(
+  'drive_connections',
+  {
+    workspaceId: workspaceRef().primaryKey(),
+    provider: text().$type<'google' | 'fake'>().notNull(),
+    /** Encrypted. */
+    accountEmail: text(),
+    /** Encrypted. */
+    refreshToken: text().notNull(),
+    connectedBy: uuid().references(() => users.id, { onDelete: 'set null' }),
+    connectedByName: text().notNull(),
+    connectedAt: timestamptz().notNull().defaultNow(),
+    lastError: text(),
+    lastErrorAt: timestamptz(),
+  },
+  (t) => [
+    index('drive_connections_connected_by_idx').on(t.connectedBy).where(sql`${t.connectedBy} is not null`),
+    check('drive_connections_provider_chk', sql`${t.provider} in ('google', 'fake')`),
+    check('drive_connections_lengths_chk', sql`length(${t.connectedByName}) between 1 and 120 and length(${t.lastError}) <= 300`),
+    encryptedCheck('drive_connections_account_email_chk', t.accountEmail, 2000),
+    encryptedCheck('drive_connections_refresh_token_chk', t.refreshToken, 4000),
+  ],
+);
+
+/** Folders the app created in the Drive, by path (`EFFICIO CONTABILIDADE/Cliente/Fiscal/2026/10 - Outubro`). */
+export const driveFolders = pgTable(
+  'drive_folders',
+  {
+    workspaceId: workspaceRef().notNull(),
+    path: text().notNull(),
+    folderId: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.path] }),
+    check('drive_folders_lengths_chk', sql`length(${t.path}) between 1 and 1000 and length(${t.folderId}) between 1 and 200`),
   ],
 );
 

@@ -56,6 +56,8 @@ import { requestContext } from '../../lib/request-context';
 import { idParams } from '../common/params';
 import { requireTaskPermission, runTasks, taskGuards } from './access';
 import { addAttachment, deleteAttachment, downloadAttachment, listAttachments } from './attachments';
+import { syncAttachment } from '../drive/service';
+import { runInBackground } from '../open-finance/webhooks';
 import { auditMatrix } from './audit';
 import { contentDisposition } from './file-check';
 import {
@@ -416,7 +418,13 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: { params: idParams, body: taskAttachmentInputSchema },
       config: rateLimited(app.platform, 60, '1 minute'),
     },
-    async (req, reply) => reply.code(201).send(await run(req, (ctx) => addAttachment(ctx, req.params.id, req.body))),
+    async (req, reply) => {
+      const attachment = await runTasks(app.db, req, (ctx) => addAttachment(ctx, req.params.id, req.body));
+      // A copy in the office's Google Drive, after the response (failures are retried by the daily job).
+      const drive = app.platform.drive;
+      if (drive) runInBackground(() => syncAttachment(app.db, drive, req.workspaceId, attachment.id, req.log).then(() => undefined));
+      return reply.code(201).send(attachment);
+    },
   );
   app.get('/:id/attachments/:attachmentId/download', { schema: { params: attachmentParams } }, async (req, reply) => {
     const file = await runTasks(app.db, req, (ctx) => downloadAttachment(ctx, req.params.id, req.params.attachmentId));

@@ -62,6 +62,8 @@ const OPEN_MODULES = new Set([
   'onboarding',
   // Deliveries to clients: templates (`office` to save); per task under /tasks; public page under /public.
   'deliveries',
+  // The office's Google Drive: owner only (the `members` key); the OAuth callback is under /public.
+  'drive',
   'public',
 ]);
 /** Financial routes inside open modules (the fee periods, the contract of a client and its issues). */

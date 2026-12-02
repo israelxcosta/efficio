@@ -56,6 +56,9 @@ x-api-env: &api-env
   AUDIT_LOG_RETENTION_MONTHS: ${AUDIT_LOG_RETENTION_MONTHS:-24}
   CNPJ_PROVIDER: brasilapi
   OPEN_FINANCE_PROVIDER: disabled
+  # Google Drive do escritório (opcional; docs/deploy-hostinger.md 6.1). Vazio = desligado.
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   LOG_LEVEL: ${LOG_LEVEL:-info}
 
 services:

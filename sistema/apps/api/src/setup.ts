@@ -5,6 +5,8 @@ import { BILLING_ENABLED } from '@effinance/shared';
 import { createAwsKmsKeyProvider } from './lib/crypto/aws-kms';
 import { fromBase64, sha256Hex, type Bytes } from './lib/crypto/encoding';
 import { LocalKeyProvider, type KeyProvider } from './lib/crypto/key-provider';
+import type { DriveSetup } from './modules/drive/service';
+import { GoogleDriveProvider } from './modules/drive/provider';
 import { ConsoleMailer, MemoryMailer, WebhookMailer, type Mailer } from './lib/mailer';
 import { createSesMailer } from './lib/mailer-ses';
 import { createSmtpMailer } from './lib/mailer-smtp';
@@ -107,8 +109,15 @@ export function createCepProvider(env: Env): CepProvider | null {
   return kind === 'fake' ? new FakeCepProvider() : new PublicCepProvider();
 }
 
+/** The office's Google Drive: with both credentials; the state of the OAuth flow is signed with JWT_SECRET. */
+export function createDrive(env: Env): DriveSetup | null {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return null;
+  return { provider: new GoogleDriveProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET), stateSecret: env.JWT_SECRET };
+}
+
 export async function createPlatform(env: Env): Promise<Platform> {
   return {
+    drive: createDrive(env),
     openFinance: createOpenFinance(env),
     cnpj: createCnpjProvider(env),
     cep: createCepProvider(env),

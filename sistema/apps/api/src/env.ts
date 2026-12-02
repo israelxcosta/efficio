@@ -147,6 +147,9 @@ const buildEnvSchema = ({ billingEnabled = BILLING_ENABLED }: EnvOptions = {}) =
        * production, disabled in production.
        */
       OPEN_FINANCE_PROVIDER: z.enum(['fake', 'pluggy', 'disabled']).optional(),
+      /** The office's Google Drive (OAuth client of type "Web application"; scope drive.file). Both or none. */
+      GOOGLE_CLIENT_ID: optional,
+      GOOGLE_CLIENT_SECRET: optional,
       PLUGGY_CLIENT_ID: optional,
       PLUGGY_CLIENT_SECRET: optional,
       /** Accept Pluggy sandbox connectors (non-Open-Finance test banks). Never in production. */

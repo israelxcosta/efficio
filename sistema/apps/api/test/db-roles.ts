@@ -88,4 +88,7 @@ export const TENANT_TABLES = [
   'delivery_templates',
   'task_deliveries',
   'task_delivery_events',
+  // The office's Google Drive (migration 0035).
+  'drive_connections',
+  'drive_folders',
 ] as const;

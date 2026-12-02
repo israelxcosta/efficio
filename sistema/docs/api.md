@@ -1554,6 +1554,27 @@ por e-mail ou WhatsApp, e cada abertura e download fica registrado (o protocolo 
   e download grava dispositivo, navegador, sistema e IP truncado (mesmo visitante em 30 min conta uma
   vez; até 1000 registros por envio). O Caddy tira o token do log (`/d/***`, `/api/public/deliveries/***`).
 
+## Google Drive do escritório (migração 0035)
+
+Cada anexo de tarefa é copiado para o Drive da conta Google que o **proprietário** conectar, em
+`EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - Mês>` (competência da tarefa; sem ela, o mês
+do vencimento; sem vencimento, o do envio). Tarefa sem cliente: pasta `ESCRITÓRIO`; sem departamento: `Geral`.
+O arquivo continua no sistema (os links de entrega servem dele): o Drive é o arquivo do escritório.
+
+- Servidor: `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` (cliente OAuth "Aplicativo da Web" no Google
+  Cloud, app interno do Workspace, API do Google Drive ativada, URI de redirecionamento
+  `https://<domínio>/api/public/drive/google/callback`). Sem eles, o cartão mostra "Indisponível".
+- Escopo mínimo `drive.file` (o app só enxerga o que ele mesmo criou) + `openid email`. O token de
+  renovação e o e-mail ficam cifrados (`drive_connections`); o `state` do OAuth é assinado (HMAC com
+  `JWT_SECRET`), vale 10 minutos e o callback confere de novo que o usuário ainda é o proprietário.
+- `GET/DELETE /drive`, `POST /drive/google/connect` (devolve a URL do Google) e `POST /drive/sync`
+  (reenvia pendentes): só o proprietário (chave `members`). Callback público
+  `GET /public/drive/google/callback` → volta para `/configuracoes?aba=integracoes&drive=ok|erro`.
+- O envio roda depois da resposta do upload (fora da transação); falha grava `drive_error` e soma
+  `drive_attempts`; o job diário (03:00) tenta de novo os anexos dos últimos 30 dias (até 5 tentativas;
+  "Enviar pendentes" ignora o limite). Acesso revogado no Google: o cartão pede "Conectar de novo".
+  Pastas criadas ficam em cache (`drive_folders`); trocar de conta limpa o cache.
+
 ## Anotações pessoais (fase 2)
 
 Porte de `UserNote` (`notes.ts`): título e texto (até 200 e 20 000 caracteres) **cifrados**; toda

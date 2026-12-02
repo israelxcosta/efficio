@@ -5,6 +5,7 @@ import { deadlineRoutes } from './modules/deadlines/routes';
 import { officeRoutes } from './modules/office/routes';
 import { clientOnboardingRoutes, onboardingTemplateRoutes, publicOnboardingRoutes } from './modules/onboarding/routes';
 import { deliveryTemplateRoutes, publicDeliveryRoutes, taskDeliveryRoutes } from './modules/deliveries/routes';
+import { driveRoutes, publicDriveRoutes } from './modules/drive/routes';
 import { profileRoutes } from './modules/profile/routes';
 import { unionRoutes } from './modules/unions/routes';
 import { categoryRoutes } from './modules/categories/routes';
@@ -72,6 +73,8 @@ export const scopedRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] =
   // Deliveries to clients: the templates (`office` to save) and, per task, send/list/revoke.
   { prefix: '/deliveries', plugin: deliveryTemplateRoutes },
   { prefix: '/tasks', plugin: taskDeliveryRoutes },
+  // The office's Google Drive (owner only).
+  { prefix: '/drive', plugin: driveRoutes },
 ];
 
 /**
@@ -81,4 +84,5 @@ export const scopedRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] =
 export const publicRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] = [
   { prefix: '/public/onboarding', plugin: publicOnboardingRoutes },
   { prefix: '/public/deliveries', plugin: publicDeliveryRoutes },
+  { prefix: '/public/drive', plugin: publicDriveRoutes },
 ];

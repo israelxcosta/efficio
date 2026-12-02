@@ -7,6 +7,7 @@ import type { BillingProvider } from '../modules/billing/providers/types';
 import type { CnpjProvider } from '../modules/clients/providers/types';
 import type { CepProvider } from '../modules/cep/provider';
 import type { OpenFinanceSetup } from '../modules/open-finance/providers/types';
+import type { DriveSetup } from '../modules/drive/service';
 import type { Mailer } from './mailer';
 
 export interface Platform {
@@ -39,6 +40,8 @@ export interface Platform {
   requireMfa?: boolean;
   /** Months the audit trail is kept (`AUDIT_LOG_RETENTION_MONTHS`). Absent = 24. */
   auditLogRetentionMonths?: number;
+  /** The office's Google Drive (GOOGLE_CLIENT_ID/SECRET); null/absent = feature disabled (demo, no credentials). */
+  drive?: DriveSetup | null;
 }
 
 /** Months the audit trail is kept before the clean-up deletes it. */

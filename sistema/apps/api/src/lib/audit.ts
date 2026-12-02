@@ -40,6 +40,8 @@ export const SECURITY_LOG_ACTIONS: ReadonlyMap<string, 'warn' | 'info'> = new Ma
   ['member.role_changed', 'info'],
   ['member.permissions_changed', 'info'],
   ['member.daily_digest_changed', 'info'],
+  ['drive.connected', 'info'],
+  ['drive.disconnected', 'info'],
   ['account.deleted', 'info'],
   ['workspace.deleted', 'info'],
 ]);

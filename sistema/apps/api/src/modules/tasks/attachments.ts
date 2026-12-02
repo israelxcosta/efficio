@@ -42,6 +42,7 @@ const META = {
   sizeBytes: taskAttachments.sizeBytes,
   uploadedBy: taskAttachments.uploadedBy,
   uploadedByName: taskAttachments.uploadedByName,
+  driveFileId: taskAttachments.driveFileId,
   createdAt: taskAttachments.createdAt,
 };
 
@@ -52,6 +53,7 @@ type MetaRow = {
   sizeBytes: number;
   uploadedBy: string | null;
   uploadedByName: string;
+  driveFileId?: string | null;
   createdAt: Date;
 };
 
@@ -75,6 +77,7 @@ async function toAttachment(ctx: TaskContext, row: MetaRow): Promise<TaskAttachm
     sizeBytes: row.sizeBytes,
     uploadedBy: personRef(ctx, row.uploadedBy, row.uploadedByName),
     canDelete: canDelete(ctx, row),
+    inDrive: Boolean(row.driveFileId),
     createdAt: row.createdAt.toISOString(),
   };
 }

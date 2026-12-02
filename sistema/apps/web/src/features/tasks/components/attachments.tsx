@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type DragEvent } from 'react';
-import { Download, FileArchive, FileCode, FileImage, FileSpreadsheet, FileText, Paperclip, RotateCcw, X } from 'lucide-react';
+import { Download, FileArchive, FileCode, FileImage, FileSpreadsheet, FileText, HardDrive, Paperclip, RotateCcw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { dateInTimeZone, type TaskAttachmentType, type TaskDetail } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
@@ -189,6 +189,11 @@ export function AttachmentList({ task, readOnly, today }: { task: TaskDetail; re
                   <span className="block truncate text-caption text-muted">
                     {formatBytes(a.sizeBytes)}
                     {a.uploadedBy ? ` · ${shortName(a.uploadedBy.name)}` : ''} · {shortDate(dateInTimeZone(new Date(a.createdAt)), today)}
+                    {a.inDrive ? (
+                      <span className="ml-1.5 inline-flex items-center gap-1 align-middle text-success" title="No Google Drive">
+                        <HardDrive className="size-3" aria-hidden /> Drive
+                      </span>
+                    ) : null}
                   </span>
                 </span>
                 <Button

@@ -232,6 +232,22 @@ accepted", a senha usada não é a senha de app, ou a verificação em duas etap
 Use `smtp.hostinger.com`, porta `465`, com a senha da própria caixa. O remetente precisa ser a mesma
 caixa (ou um alias dela), senão os e-mails caem no spam ou são recusados.
 
+## 6.1 Google Drive do escritório (opcional)
+
+Para copiar os anexos das tarefas para o Drive (`EFFICIO CONTABILIDADE/<cliente>/<departamento>/<ano>/<mês>`):
+
+1. https://console.cloud.google.com com a conta do Google Workspace do escritório → **Novo projeto**
+   ("Efficio").
+2. **APIs e serviços → Biblioteca** → "Google Drive API" → **Ativar**.
+3. **Tela de consentimento OAuth** → tipo **Interno** → nome "Efficio", e-mail de suporte → Salvar.
+4. **Credenciais → Criar credenciais → ID do cliente OAuth** → tipo **Aplicativo da Web** →
+   URI de redirecionamento autorizado: `https://efficio.com.br/api/public/drive/google/callback`.
+5. Copie o **ID do cliente** e a **chave secreta** para o `.env` do servidor (`nano .env`):
+   `GOOGLE_CLIENT_ID=...` e `GOOGLE_CLIENT_SECRET=...`, depois `./scripts/atualizar.sh`.
+6. No sistema, com o proprietário: **Configurações → Integrações → Conectar Google Drive**.
+
+A chave secreta é um segredo: não mande print dela nem a cole em conversas.
+
 ## 7. Subir o sistema
 
 ```bash
