@@ -397,6 +397,11 @@ export interface ClientListResponse extends Paginated<Client> {
     monthlyFees: number | null;
     /** Active clients without a registered fee period covering today (new or due for renewal). */
     withoutCurrentFee: number | null;
+    /**
+     * Active clients whose current period exempts them from the monthly fee (owner, 02/12/2026): active
+     * everywhere, out of the fee totals and the average.
+     */
+    feeExempt: number | null;
     /** Active clients per tax regime. */
     byRegime: Record<TaxRegime, number>;
     /** Average current monthly fee of the active clients that have one (cents; 0 when none). */

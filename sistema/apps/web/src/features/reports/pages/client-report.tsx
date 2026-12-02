@@ -39,6 +39,7 @@ import { CollectionMessageDialog } from '../components/collection-message-dialog
 import { SCORE_HELP } from '../components/delinquency-clients';
 import { RISK_TONE, RiskBadge, ScoreBar, ScoreComposition } from '../components/delinquency-gauges';
 import { formatChance, formatDays } from '../delinquency-view';
+import { employeeFeeLabel, monthlyFeeLabel } from '@/features/clients/fee-labels';
 
 /** Period of the delinquency report it came from (`?meses=6|24`): only for the way back (the score is always of 12 months). */
 function parseMonths(raw: string | null): 6 | 12 | 24 {
@@ -230,8 +231,8 @@ function ClientHeader({
               <Fact label="Honorário atual">
                 {fee ? (
                   <>
-                    {formatBRL(fee.amount)}
-                    {fee.employeeFee ? <span className="block text-caption font-normal text-muted">+ {formatBRL(fee.employeeFee)} por empregado</span> : null}
+                    {monthlyFeeLabel(fee)}
+                    {fee.employeeFee || fee.employeeFeeExempt ? <span className="block text-caption font-normal text-muted">{employeeFeeLabel(fee)}</span> : null}
                   </>
                 ) : (
                   <span className="font-normal text-muted">sem vigência atual</span>

@@ -57,7 +57,7 @@ describe('client schemas', () => {
   });
 
   it('accepts a zero employee fee but not a zero monthly fee', () => {
-    expect(clientFeeInputSchema.parse({ amount: 85000 })).toEqual({ amount: 85000, employeeFee: 0, discountBps: 0 });
+    expect(clientFeeInputSchema.parse({ amount: 85000 })).toEqual({ amount: 85000, employeeFee: 0, discountBps: 0, feeExempt: false, employeeFeeExempt: false });
     expect(clientFeeInputSchema.safeParse({ amount: 0, employeeFee: 3500 }).success).toBe(false);
   });
 

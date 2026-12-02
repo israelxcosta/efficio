@@ -106,7 +106,7 @@ export async function evolutionReport(db: DbExecutor, workspaceId: string, q: Ev
       .from(contacts)
       .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.kind, 'client'))),
     db
-      .select({ clientId: clientFees.clientId, periodIndex: clientFees.periodIndex, amount: clientFees.amount })
+      .select({ clientId: clientFees.clientId, periodIndex: clientFees.periodIndex, amount: clientFees.amount, feeExempt: clientFees.feeExempt })
       .from(clientFees)
       .where(eq(clientFees.workspaceId, workspaceId)),
     billedByMonth(db, workspaceId, from, to),

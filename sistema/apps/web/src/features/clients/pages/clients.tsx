@@ -52,6 +52,7 @@ import { ClientsSummary } from '../clients-summary';
 import { FeesDialog } from '../fees-dialog';
 import { InactivateDialog } from '../inactivate-dialog';
 import { useGenerateContract } from '@/features/office/components/contract-requirements-dialog';
+import { employeeFeeLabel, monthlyFeeLabel } from '../fee-labels';
 
 const PAGE_SIZE = 25;
 
@@ -95,9 +96,9 @@ function FeeCell({ client, today, onOpen, align = 'left' }: { client: Client; to
         className={align === 'right' ? 'ml-auto block text-right' : 'text-left'}
         aria-label={`Honorários de ${client.name}`}
       >
-        <span className="tabular block font-semibold whitespace-nowrap text-fg">{formatBRL(fee.amount)}</span>
+        <span className="tabular block font-semibold whitespace-nowrap text-fg">{monthlyFeeLabel(fee)}</span>
         <span className="tabular block text-micro whitespace-nowrap text-muted">
-          {formatBRL(fee.employeeFee)} / empregado
+          {employeeFeeLabel(fee)}
         </span>
       </button>
     );

@@ -175,7 +175,7 @@ describe('inactivation', () => {
     expect((await c.get('/clients?status=active')).body.total).toBe(0);
     const inactive = await c.get('/clients?status=inactive');
     expect(inactive.body.total).toBe(1);
-    expect(inactive.body.summary).toEqual({ active: 0, inactive: 1, monthlyFees: 0, withoutCurrentFee: 0, byRegime: NO_REGIMES, averageFee: 0 });
+    expect(inactive.body.summary).toEqual({ active: 0, inactive: 1, monthlyFees: 0, withoutCurrentFee: 0, feeExempt: 0, byRegime: NO_REGIMES, averageFee: 0 });
 
     const back = await c.post(`/clients/${id}/reactivate`);
     expect(back.status).toBe(200);
@@ -288,6 +288,7 @@ describe('fees', () => {
       inactive: 0,
       monthlyFees: 85000,
       withoutCurrentFee: 0,
+      feeExempt: 0,
       byRegime: { ...NO_REGIMES, simples_nacional: 1 },
       averageFee: 85000,
     });
@@ -337,6 +338,7 @@ describe('fees', () => {
       inactive: 1,
       monthlyFees: 315001,
       withoutCurrentFee: 1,
+      feeExempt: 0,
       byRegime: { ...NO_REGIMES, simples_nacional: 1, presumed_profit: 1, mei: 1 },
       averageFee: 157501, // 315001 / 2, rounded
     });

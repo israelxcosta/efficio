@@ -305,15 +305,15 @@ async function summarize(db: DbExecutor, workspaceId: string, view: ClientView):
       .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.kind, 'client'))),
     view.fees
       ? db
-          .select({ clientId: clientFees.clientId, periodIndex: clientFees.periodIndex, amount: clientFees.amount })
+          .select({ clientId: clientFees.clientId, periodIndex: clientFees.periodIndex, amount: clientFees.amount, feeExempt: clientFees.feeExempt })
           .from(clientFees)
           .where(eq(clientFees.workspaceId, workspaceId))
       : Promise.resolve([]),
   ]);
-  const byPeriod = new Map(fees.map((f) => [`${f.clientId}:${f.periodIndex}`, f.amount]));
+  const byPeriod = new Map(fees.map((f) => [`${f.clientId}:${f.periodIndex}`, f]));
   const now = today();
   const byRegime = Object.fromEntries(TAX_REGIMES.map((r) => [r, 0])) as Record<TaxRegime, number>;
-  const summary = { active: 0, inactive: 0, monthlyFees: 0, withoutCurrentFee: 0, byRegime, averageFee: 0 };
+  const summary = { active: 0, inactive: 0, monthlyFees: 0, withoutCurrentFee: 0, feeExempt: 0, byRegime, averageFee: 0 };
   for (const row of rows) {
     if (row.status === 'inactive') {
       summary.inactive += 1;
@@ -321,13 +321,14 @@ async function summarize(db: DbExecutor, workspaceId: string, view: ClientView):
     }
     summary.active += 1;
     if (row.taxRegime) byRegime[row.taxRegime] += 1;
-    const amount = byPeriod.get(`${row.id}:${feePeriodIndexAt(row.contractStartDate!, now)}`);
-    if (amount === undefined) summary.withoutCurrentFee += 1;
-    else summary.monthlyFees += amount;
+    const fee = byPeriod.get(`${row.id}:${feePeriodIndexAt(row.contractStartDate!, now)}`);
+    if (fee === undefined) summary.withoutCurrentFee += 1;
+    else if (fee.feeExempt) summary.feeExempt += 1;
+    else summary.monthlyFees += fee.amount;
   }
-  const withFee = summary.active - summary.withoutCurrentFee;
+  const withFee = summary.active - summary.withoutCurrentFee - summary.feeExempt;
   summary.averageFee = withFee > 0 ? Math.round(summary.monthlyFees / withFee) : 0;
-  if (!view.fees) return { ...summary, monthlyFees: null, withoutCurrentFee: null, averageFee: null };
+  if (!view.fees) return { ...summary, monthlyFees: null, withoutCurrentFee: null, feeExempt: null, averageFee: null };
   return summary;
 }
 

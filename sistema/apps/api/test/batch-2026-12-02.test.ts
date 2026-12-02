@@ -64,6 +64,12 @@ describe('fee exemption in a period', () => {
     expect(run.status, JSON.stringify(run.body)).toBe(201);
     expect(run.body.created.map((x: { name: string }) => x.name)).toEqual(['Aurora']);
     expect(run.body.skipped).toContainEqual({ clientId: free, name: 'Amigos', reason: 'exempt' });
+    // Active everywhere; out of the fee totals and the average only.
+    const summary = (await c.get('/clients')).body.summary;
+    expect(summary).toMatchObject({ active: 2, feeExempt: 1, withoutCurrentFee: 0, monthlyFees: 80000, averageFee: 80000 });
+    expect((await c.get('/clients?status=active')).body.items.map((x: { tradeName: string }) => x.tradeName).sort()).toEqual(['Amigos', 'Aurora']);
+    const evolution = (await c.get('/reports/evolution')).body;
+    expect(evolution.months.at(-1)).toMatchObject({ activeClients: 2, clientsWithFee: 1, recurringFees: 80000, averageFee: 80000 });
     const feeTx = run.body.created[0].transactionId as string;
     const employees = await c.post(`/fee-charges/${feeTx}/employees`, { employees: 3 });
     expect(employees.status).toBe(422);

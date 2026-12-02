@@ -155,7 +155,7 @@ export function ClientsSummary({ summary, items, filter, onFilter, onOpenFees }:
   if (summary && summary.active + summary.inactive === 0) return null;
 
   const regimes = regimeBreakdown(summary?.byRegime);
-  const withFee = summary ? summary.active - (summary.withoutCurrentFee ?? 0) : 0;
+  const withFee = summary ? summary.active - (summary.withoutCurrentFee ?? 0) - (summary.feeExempt ?? 0) : 0;
   const maxCount = Math.max(1, ...regimes.map((r) => r.count));
   const inactiveShown = filter.status === 'inactive';
 

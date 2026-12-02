@@ -158,20 +158,15 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
                   )}
                 </p>
                 <p className="mt-1 text-body-sm text-muted">
-                  Taxa por empregado:{' '}
+                  Por empregado{' '}
                   <span className="tabular font-semibold text-fg">
                     {current.employeeFeeExempt ? 'isento' : formatBRL(current.employeeFee)}
                   </span>
-                </p>
-                <p className="mt-0.5 text-body-sm text-muted">
                   {current.discountBps > 0 ? (
                     <>
-                      Desconto de <span className="tabular font-semibold text-fg">{formatBps(current.discountBps)}</span> para
-                      pagamento até o vencimento
+                      {' · '}Desconto <span className="tabular font-semibold text-fg">{formatBps(current.discountBps)}</span>
                     </>
-                  ) : (
-                    'Sem desconto por pontualidade'
-                  )}
+                  ) : null}
                 </p>
                 <p className="mt-2 flex items-center gap-1.5 text-mini text-muted">
                   <CalendarRange className="size-3.5" /> {ordinal(current.index)}:{' '}
@@ -213,58 +208,48 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
                   {periodLabel(editing.period)}
                 </span>
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Honorário mensal">
-                  <MoneyInput value={feeExempt ? 0 : amount} onChange={setAmount} disabled={feeExempt} autoFocus />
-                </Field>
-                <Field label="Taxa por empregado" hint="Por empregado, por mês">
-                  <MoneyInput value={employeeFeeExempt ? 0 : employeeFee} onChange={setEmployeeFee} disabled={employeeFeeExempt} />
-                </Field>
-                <label className="flex cursor-pointer items-center gap-2.5 text-body-sm text-fg">
-                  <Checkbox checked={feeExempt} onCheckedChange={setFeeExempt} aria-label="Isento de honorário" />
-                  Isento de honorário
-                </label>
-                <label className="flex cursor-pointer items-center gap-2.5 text-body-sm text-fg">
-                  <Checkbox checked={employeeFeeExempt} onCheckedChange={setEmployeeFeeExempt} aria-label="Isento da taxa por empregado" />
-                  Isento da taxa por empregado
-                </label>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
-                <label htmlFor={`${discountId}-check`} className="flex cursor-pointer items-start gap-2.5 pt-1 text-body-sm text-fg sm:pt-7">
-                  <Checkbox
-                    id={`${discountId}-check`}
+              <div className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3">
+                <div className="flex flex-col gap-1.5">
+                  <Field label="Honorário mensal">
+                    <MoneyInput value={feeExempt ? 0 : amount} onChange={setAmount} disabled={feeExempt} autoFocus />
+                  </Field>
+                  <SmallCheck checked={feeExempt} onChange={setFeeExempt} label="Isento" aria="Isento de honorário" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Field label="Por empregado">
+                    <MoneyInput value={employeeFeeExempt ? 0 : employeeFee} onChange={setEmployeeFee} disabled={employeeFeeExempt} />
+                  </Field>
+                  <SmallCheck checked={employeeFeeExempt} onChange={setEmployeeFeeExempt} label="Isento" aria="Isento da taxa por empregado" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Field label="Desconto" error={hasDiscount && !feeExempt && discountBps === null ? 'Entre 0 e 100' : undefined}>
+                    <div className="relative">
+                      <Input
+                        id={discountId}
+                        inputMode="decimal"
+                        placeholder="0"
+                        disabled={!hasDiscount || feeExempt}
+                        value={discountInput}
+                        onChange={(e) => setDiscountInput(e.target.value)}
+                        className="tabular pr-8"
+                        aria-label="Percentual do desconto"
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-body-sm text-muted" aria-hidden>
+                        %
+                      </span>
+                    </div>
+                  </Field>
+                  <SmallCheck
                     checked={hasDiscount && !feeExempt}
                     disabled={feeExempt}
-                    onCheckedChange={(checked) => {
+                    onChange={(checked) => {
                       setHasDiscount(checked);
                       if (checked && !discountInput) setDiscountInput('5');
                     }}
+                    label="Pontualidade"
+                    aria="Desconto para pagamento até o vencimento"
                   />
-                  <span>
-                    Cliente tem desconto
-                    <span className="block text-mini text-muted">Para pagamento até o vencimento</span>
-                  </span>
-                </label>
-                <Field
-                  label="Percentual do desconto"
-                  error={hasDiscount && discountBps === null ? 'Informe um percentual maior que 0 e menor que 100' : undefined}
-                  hint={hasDiscount && discountBps ? `${formatBRL(Math.round((amount * discountBps) / 10_000))} a menos no honorário pago em dia` : undefined}
-                >
-                  <div className="relative">
-                    <Input
-                      inputMode="decimal"
-                      placeholder="0"
-                      disabled={!hasDiscount || feeExempt}
-                      value={discountInput}
-                      onChange={(e) => setDiscountInput(e.target.value)}
-                      className="tabular pr-8"
-                      aria-label="Percentual do desconto"
-                    />
-                    <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-body-sm text-muted" aria-hidden>
-                      %
-                    </span>
-                  </div>
-                </Field>
+                </div>
               </div>
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>
@@ -366,5 +351,15 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
         }}
       />
     </Modal>
+  );
+}
+
+/** The small checkbox under a value of the period ("Isento"). */
+function SmallCheck({ checked, onChange, label, aria, disabled }: { checked: boolean; onChange: (checked: boolean) => void; label: string; aria: string; disabled?: boolean }) {
+  return (
+    <label className={cn('flex w-fit items-center gap-1.5 text-mini text-muted', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:text-fg')}>
+      <Checkbox checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={aria} className="size-3.5 rounded-[4px] [&_svg]:size-2.5" />
+      {label}
+    </label>
   );
 }

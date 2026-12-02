@@ -122,6 +122,7 @@ async function feesCard(ctx: TaskContext): Promise<NonNullable<TaskDashboardResp
       clientId: clientFees.clientId,
       periodIndex: clientFees.periodIndex,
       amount: clientFees.amount,
+      feeExempt: clientFees.feeExempt,
       name: contacts.name,
       tradeName: contacts.tradeName,
       taxRegime: contacts.taxRegime,
@@ -132,7 +133,8 @@ async function feesCard(ctx: TaskContext): Promise<NonNullable<TaskDashboardResp
     .where(and(eq(clientFees.workspaceId, ctx.workspaceId), eq(contacts.kind, 'client'), eq(contacts.status, 'active')))
     .orderBy(clientFees.clientId, desc(clientFees.periodIndex));
   const items: DashboardFeeItem[] = rows
-    .filter((r) => r.contractStartDate)
+    // An exempt client has no fee to adjust: active everywhere, out of the fee cards.
+    .filter((r) => r.contractStartDate && !r.feeExempt)
     .map((r) => {
       const periodEnd = feePeriod(r.contractStartDate!, r.periodIndex).endDate;
       return {

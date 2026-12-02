@@ -85,6 +85,7 @@ import { OnboardingCard } from '@/features/onboarding/components/onboarding-card
 import { OnboardingOverridesSheet } from '@/features/onboarding/components/onboarding-overrides-sheet';
 import { OnboardingPreviewSheet } from '@/features/onboarding/components/onboarding-preview-sheet';
 import { SendOnboardingDialog } from '@/features/onboarding/components/send-onboarding-dialog';
+import { employeeFeeLabel, perMonthLabel } from '../fee-labels';
 
 const SECTION_ICONS: Record<ClientSection, ReactNode> = {
   dados: <IdCard />,
@@ -552,7 +553,7 @@ function FinanceSection({ client: c, onFees, onContract }: { client: Client; onF
           <ProfileItem label="Honorário vigente" wide>
             {fee ? (
               <span>
-                <span className="tabular font-semibold">{formatBRL(fee.amount)}</span>/mês · <span className="tabular">{formatBRL(fee.employeeFee)}</span> por empregado
+                <span className="tabular font-semibold">{perMonthLabel(fee)}</span> · <span className="tabular">{employeeFeeLabel(fee)}</span>
                 {fee.discountBps > 0 ? (
                   <span className="block text-mini text-muted">{formatBps(fee.discountBps)} de desconto para pagamento até o vencimento</span>
                 ) : null}

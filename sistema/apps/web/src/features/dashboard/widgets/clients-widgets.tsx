@@ -47,6 +47,7 @@ import {
 } from './clients-math';
 import { useOfficeClients } from './data';
 import { BodyEmpty, ListSkeleton } from './shared';
+import { perMonthLabel } from '@/features/clients/fee-labels';
 
 const clientHref = (id: string) => `/clientes?consultar=${id}`;
 const headerLink = 'text-caption font-medium whitespace-nowrap text-brand-text hover:underline';
@@ -200,7 +201,7 @@ export function ClientsPortfolioWidget({ size, alert }: WidgetProps) {
   } else if (!data || !summary || summary.active + summary.inactive === 0) {
     body = <NoClients />;
   } else {
-    const withFee = summary.active - (summary.withoutCurrentFee ?? 0);
+    const withFee = summary.active - (summary.withoutCurrentFee ?? 0) - (summary.feeExempt ?? 0);
     // Hint lines only when the card has the height and the tiles the width for them.
     const hint = (text: string) => (compact ? undefined : <span className="hidden @md:inline">{text}</span>);
     body = (
@@ -327,7 +328,7 @@ function alertMeta(a: FeePeriodAlert): ReactNode {
   if (a.kind === 'ending') {
     return (
       <>
-        <span className="@2xl:hidden">{formatBRL(a.client.currentFee?.amount ?? 0)}/mês · </span>
+        <span className="@2xl:hidden">{perMonthLabel(a.client.currentFee)} · </span>
         {a.days <= 0 ? 'termina hoje' : `faltam ${pluralize(a.days, 'dia', 'dias')}`}
       </>
     );
@@ -398,7 +399,7 @@ export function FeePeriodsWidget({ alert }: WidgetProps) {
                     </span>
                     <span className="mt-0.5 block truncate text-mini text-muted">vigência até {formatDateBR(a.date)}</span>
                   </span>
-                  <span className="shrink-0 text-right text-caption text-muted tabular">{formatBRL(a.client.currentFee?.amount ?? 0)}/mês</span>
+                  <span className="shrink-0 text-right text-caption text-muted tabular">{perMonthLabel(a.client.currentFee)}</span>
                 </Link>
               </div>
             );
@@ -420,7 +421,7 @@ export function FeePeriodsWidget({ alert }: WidgetProps) {
                 className={cn('hidden w-28 shrink-0 text-right text-caption tabular @2xl:block', a.kind === 'ending' ? 'font-medium text-fg' : 'text-subtle')}
                 title={a.kind === 'missing' && a.client.latestFee ? 'Último honorário cadastrado' : undefined}
               >
-                {a.kind === 'ending' ? `${formatBRL(a.client.currentFee?.amount ?? 0)}/mês` : a.client.latestFee ? `${formatBRL(a.client.latestFee.amount)}/mês` : '—'}
+                {a.kind === 'ending' ? perMonthLabel(a.client.currentFee) : perMonthLabel(a.client.latestFee)}
               </span>
               {a.kind === 'missing' ? (
                 <Badge tone="danger" className="shrink-0">
@@ -615,7 +616,7 @@ export function FeesMonthWidget({ month, d, loading, alert }: WidgetProps) {
     body = <NoClients />;
   } else {
     const { summary } = data;
-    const withFee = summary.active - (summary.withoutCurrentFee ?? 0);
+    const withFee = summary.active - (summary.withoutCurrentFee ?? 0) - (summary.feeExempt ?? 0);
     const planned = summary.monthlyFees ?? 0;
     // Generated against planned (mark on 100% when it went past it); received against generated.
     const genScale = Math.max(planned, view.billed, 1);

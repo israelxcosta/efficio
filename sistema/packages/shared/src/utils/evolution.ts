@@ -24,6 +24,8 @@ export interface EvolutionFee {
   periodIndex: number;
   /** Monthly fee of the period, cents. */
   amount: number;
+  /** Exempt from the monthly fee in the period: in the base, out of the fees and the average. */
+  feeExempt?: boolean;
 }
 
 /** Active on `day`: the contract started and the client was not inactivated on or before it. */
@@ -51,7 +53,7 @@ export function clientBaseEvolution(input: {
   today: ISODate;
 }): ClientBaseMonth[] {
   const { clients, today } = input;
-  const feeOf = new Map(input.fees.map((f) => [`${f.clientId}:${f.periodIndex}`, f.amount]));
+  const feeOf = new Map(input.fees.filter((f) => !f.feeExempt).map((f) => [`${f.clientId}:${f.periodIndex}`, f.amount]));
   /** The fee in the base of `day` (undefined: not active, or active without a registered period). */
   const feeOn = (client: EvolutionClient, day: ISODate) =>
     activeOn(client, day) ? feeOf.get(`${client.id}:${feePeriodIndexAt(client.contractStartDate, day)}`) : undefined;
