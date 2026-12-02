@@ -253,7 +253,7 @@ export default function TaskClientsPage() {
               className="m-3"
               icon={<Building2 />}
               title={all.length === 0 ? 'Nenhum cliente cadastrado' : 'Nenhum cliente com esses filtros'}
-              description={all.length === 0 ? 'Os clientes são cadastrados pelos administradores no financeiro.' : undefined}
+              description={all.length === 0 && !canFinance ? 'Solicite o cadastro ao responsável pelo setor.' : undefined}
               action={
                 all.length > 0 ? (
                   <Button
@@ -267,7 +267,7 @@ export default function TaskClientsPage() {
                   </Button>
                 ) : canFinance ? (
                   <Button variant="outline" asChild>
-                    <Link to="/clientes">Cadastrar no financeiro</Link>
+                    <Link to="/clientes">Cadastrar cliente</Link>
                   </Button>
                 ) : null
               }
