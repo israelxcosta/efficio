@@ -1541,6 +1541,11 @@ export interface TaskDetail extends Task {
    */
   lockedFields: TaskLockedField[];
   /**
+   * May the requester change it (fields, situation, subtasks)? Theirs (responsible or author); anyone
+   * else's task only the owner changes (02/12/2026). Comments and attachments stay open to everyone.
+   */
+  canEdit: boolean;
+  /**
    * May the requester reopen it? A concluded occurrence of the registry (an audit record): who
    * concluded it or `reopenOthers`. Occurrences of a task's recurrence reopen like any task.
    */

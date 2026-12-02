@@ -487,7 +487,7 @@ function TeamTab() {
                       {email ?? ROLE_LABELS[m.role]}
                       <span className="@2xl:hidden">{email ? ` · ${ROLE_LABELS[m.role]}` : ''}</span>
                     </span>
-                    {isAdmin && o.departments.length ? (
+                    {isOwner && o.departments.length ? (
                       <span className="mt-1.5 block max-w-56 @xl:hidden">
                         <DepartmentSelect member={m} departments={o.departments} onChange={(v) => void changeDepartment(m, v)} />
                       </span>
@@ -504,7 +504,7 @@ function TeamTab() {
                     </span>
                   </Tooltip>
                   <span className="hidden w-48 min-w-0 @xl:block">
-                    {isAdmin && o.departments.length ? (
+                    {isOwner && o.departments.length ? (
                       <DepartmentSelect member={m} departments={o.departments} onChange={(v) => void changeDepartment(m, v)} />
                     ) : (
                       <span className={cn('block truncate text-body-sm', m.department ? 'text-fg' : 'text-subtle')}>{m.department?.name ?? 'Sem departamento'}</span>

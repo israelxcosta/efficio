@@ -6,6 +6,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
+import { PERMISSION_FORBIDDEN_MESSAGES } from '../src/lib/permissions';
 import { TASK_ADMIN_MESSAGE } from '../src/modules/tasks/access';
 import { createTestApp, registerUser, resetDb } from './helpers';
 import { createClient, office } from './task-helpers';
@@ -132,7 +133,9 @@ describe('process templates and processes', () => {
     expect(history.items[0]).toMatchObject({ flow: { position: 1, event: 'completed' } });
     expect(history.items.at(-1)).toMatchObject({ origin: 'flow', originName: flow.title });
     // Once step 2 started, step 1 can no longer be reopened (the process never runs two steps at once).
-    await bruno.patch(`/tasks/${again.body.activated.id}/status`, { status: 'in_progress' });
+    // (Step 2 is Carla's: someone else's task only the owner changes, 02/12/2026.)
+    expect((await bruno.patch(`/tasks/${again.body.activated.id}/status`, { status: 'in_progress' })).status).toBe(403);
+    await carla.patch(`/tasks/${again.body.activated.id}/status`, { status: 'in_progress' });
     const refused = await carla.patch(`/tasks/${applied.body.task.id}/status`, { status: 'todo' });
     expect(refused.status).toBe(409);
     expect(refused.body.message).toBe('Não é possível reabrir esta etapa: a etapa seguinte, “Contrato social”, já foi iniciada. Corrija pela etapa seguinte.');
@@ -140,7 +143,7 @@ describe('process templates and processes', () => {
     done.body.activated = again.body.activated;
 
     // Last steps: the process completes.
-    await bruno.patch(`/tasks/${done.body.activated.id}/status`, { status: 'done' });
+    await carla.patch(`/tasks/${done.body.activated.id}/status`, { status: 'done' });
     const third = (await carla.get(`/tasks/flows/${flow.id}`)).body.currentStep;
     expect(third).toMatchObject({ position: 3, dueDate: '2026-10-28', assignee: { id: bruno.userId } });
     await bruno.patch(`/tasks/${third.task.id}/status`, { status: 'done' });
@@ -157,8 +160,8 @@ describe('process templates and processes', () => {
     expect((await carla.del(`/tasks/flow-templates/${template.id}`)).status).toBe(403);
     expect((await ana.del(`/tasks/flow-templates/${template.id}`)).status).toBe(204);
     expect((await carla.get(`/tasks/flows/${flow.id}?`)).body.template).toBeNull();
-    // Deleting a process (administrators) keeps its tasks.
-    expect((await carla.del(`/tasks/flows/${flow.id}`)).body.message).toBe(TASK_ADMIN_MESSAGE);
+    // Deleting a process (the owner's alone) keeps its tasks.
+    expect((await carla.del(`/tasks/flows/${flow.id}`)).body.message).toBe(PERMISSION_FORBIDDEN_MESSAGES.deleteTasks);
     expect((await ana.del(`/tasks/flows/${flow.id}`)).status).toBe(204);
     const kept = (await carla.get(`/tasks/${applied.body.task.id}`)).body;
     expect(kept).toMatchObject({ kind: 'standalone', flow: null, flowProgress: null });

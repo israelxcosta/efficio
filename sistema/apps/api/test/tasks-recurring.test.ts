@@ -163,8 +163,11 @@ describe('recurring tasks: registry and generation', () => {
       occurrence: { recurringTaskId: r.id, period: 'monthly', periodKey: '2026-10', competence: '2026-10', referenceMonth: '2026-09', targetDate: '2026-10-16', targetMissed: true, assigneeSource: 'default', situation: 'target_missed' },
       lockedFields: ['title', 'clientId', 'categoryId', 'departmentId', 'startDate', 'dueDate', 'startTime', 'endTime'],
     });
-    expect((await carla.patch(`/tasks/${padaria.taskId}`, { dueDate: '2026-10-30' })).status).toBe(422);
-    expect((await carla.patch(`/tasks/${padaria.taskId}`, { priority: 'high', description: 'Faltam as notas' })).status).toBe(200);
+    // Ana's occurrence: Carla does not change it (someone else's task, 02/12/2026); Ana takes the
+    // description and the priority, never the registry's fields.
+    expect((await carla.patch(`/tasks/${padaria.taskId}`, { priority: 'high' })).status).toBe(403);
+    expect((await ana.patch(`/tasks/${padaria.taskId}`, { dueDate: '2026-10-30' })).status).toBe(422);
+    expect((await ana.patch(`/tasks/${padaria.taskId}`, { priority: 'high', description: 'Faltam as notas' })).status).toBe(200);
     // Occurrences are canceled, not deleted (the generation would bring them back).
     expect((await ana.del(`/tasks/${padaria.taskId}`)).status).toBe(409);
   });
@@ -384,7 +387,7 @@ describe('recurring tasks: editing and deleting', () => {
       note: 'A tarefa recorrente voltou a se aplicar',
     });
     // A cancellation by a person is never undone by a sync.
-    await carla.patch(`/tasks/${bOct}/status`, { status: 'canceled' });
+    await ana.patch(`/tasks/${bOct}/status`, { status: 'canceled' });
     await ana.put(`/tasks/recurring/${id}`, das(fiscal, { name: 'DAS do Simples', dueDay: 24, assigneeId: ana.userId }));
     expect(byId(await state(), bOct).status).toBe('canceled');
 

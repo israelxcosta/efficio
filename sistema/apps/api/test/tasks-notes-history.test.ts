@@ -72,9 +72,11 @@ describe('task history', () => {
     // Later: a separate entry.
     process.env.EFFINANCE_NOW = '2026-10-20T16:00:00Z';
     await ana.patch(`/tasks/${task.id}`, { clientId: null });
-    // Assignee: Carla takes it; status; reopening with a reason.
+    // Assignee: Ana hands it to Carla (taking someone else's task is the owner's alone); status;
+    // reopening with a reason.
     process.env.EFFINANCE_NOW = '2026-10-20T16:10:00Z';
-    await carla.patch(`/tasks/${task.id}`, { assigneeId: carla.userId });
+    expect((await carla.patch(`/tasks/${task.id}`, { assigneeId: carla.userId })).status).toBe(403);
+    await ana.patch(`/tasks/${task.id}`, { assigneeId: carla.userId });
     await carla.patch(`/tasks/${task.id}/status`, { status: 'in_progress' });
     await carla.patch(`/tasks/${task.id}/status`, { status: 'done' });
     await carla.patch(`/tasks/${task.id}/status`, { status: 'in_progress', reason: 'Faltou a certidão estadual' });
@@ -106,7 +108,7 @@ describe('task history', () => {
     expect(reopened).toMatchObject({ actor: { id: carla.userId }, fromStatus: 'done', toStatus: 'in_progress', note: 'Faltou a certidão estadual' });
     expect(done).toMatchObject({ fromStatus: 'in_progress', toStatus: 'done' });
     expect(started).toMatchObject({ fromStatus: 'todo', toStatus: 'in_progress' });
-    expect(assigned).toMatchObject({ actor: { id: carla.userId }, fromAssignee: { id: ana.userId }, toAssignee: { id: carla.userId, name: 'Carla Souza' } });
+    expect(assigned).toMatchObject({ actor: { id: ana.userId }, fromAssignee: { id: ana.userId }, toAssignee: { id: carla.userId, name: 'Carla Souza' } });
     expect(later).toMatchObject({ fields: ['clientId'], changes: [{ field: 'clientId', from: 'Padaria', to: null }] });
     expect(merged.fields.sort()).toEqual(['categoryId', 'clientId', 'description', 'dueDate', 'priority', 'title']);
     expect(merged.changes).toEqual([

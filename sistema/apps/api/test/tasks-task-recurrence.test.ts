@@ -290,9 +290,11 @@ describe('task recurrence: changing and ending it from the task', () => {
 
     // A comment makes it history: deleting is refused; without it the whole series goes.
     const comment = await carla.post(`/tasks/${list[1]!.id}/comments`, { text: 'Cliente pediu o PDF' });
-    expect((await bruno.del(`/tasks/${standalone.id}`)).status).toBe(409);
+    // (Deleting tasks is the owner's alone, 02/12/2026.)
+    expect((await bruno.del(`/tasks/${standalone.id}`)).status).toBe(403);
+    expect((await ana.del(`/tasks/${standalone.id}`)).status).toBe(409);
     expect((await carla.del(`/tasks/${list[1]!.id}/comments/${comment.body.id}`)).status).toBe(204);
-    expect((await bruno.del(`/tasks/${standalone.id}`)).status).toBe(204);
+    expect((await ana.del(`/tasks/${standalone.id}`)).status).toBe(204);
     expect(await seriesRows(seriesId)).toEqual([]);
     expect(await rows(sql`select id from recurring_tasks where id = ${seriesId}`)).toEqual([]);
 
@@ -317,12 +319,16 @@ describe('task recurrence: who may repeat what', () => {
     expect(byEditor.recurrence.canEdit).toBe(true);
     const ofBruno = await create(ana, { title: 'Folha do Pessoal', assigneeId: bruno.userId, dueDate: '2026-10-21', recurrence: { frequency: 'weekly', weekdays: [3] } });
 
-    // Someone else's series in another department: Carla works on the occurrence, not on the series.
+    // Someone else's task (Bruno's, created by Ana): Carla changes neither the series nor the occurrence
+    // (only the owner changes someone else's task, 02/12/2026).
+    const others = 'Só o proprietário do escritório altera tarefas de outras pessoas.';
     const seen = await carla.get(`/tasks/${ofBruno.id}`);
-    expect(seen.body.recurrence.canEdit).toBe(false);
-    expect(await carla.patch(`/tasks/${ofBruno.id}`, { title: 'Outra', applyTo: 'series' })).toMatchObject({ status: 403, body: { message: forbidden } });
+    expect(seen.body).toMatchObject({ canEdit: false, recurrence: { canEdit: false } });
+    expect(await carla.patch(`/tasks/${ofBruno.id}`, { title: 'Outra', applyTo: 'series' })).toMatchObject({ status: 403, body: { message: others } });
     expect(await carla.patch(`/tasks/${ofBruno.id}`, { recurrence: null })).toMatchObject({ status: 403 });
-    expect((await carla.patch(`/tasks/${ofBruno.id}`, { priority: 'high' })).status).toBe(200);
+    expect(await carla.patch(`/tasks/${ofBruno.id}`, { priority: 'high' })).toMatchObject({ status: 403, body: { message: others } });
+    expect((await bruno.get(`/tasks/${ofBruno.id}`)).body.canEdit).toBe(true);
+    expect((await bruno.patch(`/tasks/${ofBruno.id}`, { priority: 'high' })).status).toBe(200);
     // Nor may she hand her own series to another department.
     const own = await create(carla, { title: 'Minha', assigneeId: carla.userId, recurrence: daily });
     expect(await carla.patch(`/tasks/${own.id}`, { assigneeId: bruno.userId, applyTo: 'series' })).toMatchObject({ status: 403, body: { message: forbidden } });

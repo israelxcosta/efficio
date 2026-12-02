@@ -19,7 +19,7 @@ import { IconPicker } from '@/components/ui/icon-picker';
 import { Field, Input } from '@/components/ui/input';
 import { MemberAvatar } from '@/components/ui/member-avatar';
 import { Sheet } from '@/components/ui/sheet';
-import { WriteGate } from '@/features/auth/permissions';
+import { usePermissions, WriteGate } from '@/features/auth/permissions';
 import { ApiRequestError } from '@/lib/api';
 import { toastError } from '@/lib/notify';
 import { cn } from '@/lib/utils';
@@ -49,6 +49,8 @@ export function DepartmentSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const save = useSaveDepartment();
+  // Who is in each department: the owner's alone (02/12/2026); the others only rename it.
+  const isOwner = usePermissions().can('members');
   const [name, setName] = useState('');
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
@@ -70,7 +72,7 @@ export function DepartmentSheet({
   }, [members, query]);
 
   async function submit() {
-    const parsed = taskDepartmentInputSchema.safeParse({ name, memberIds: [...chosen] });
+    const parsed = taskDepartmentInputSchema.safeParse(isOwner ? { name, memberIds: [...chosen] } : { name });
     if (!parsed.success) {
       setError(firstIssue(parsed.error.issues, 'name') ?? 'Informe o nome');
       return;
@@ -107,53 +109,55 @@ export function DepartmentSheet({
         <Field label="Nome" error={error}>
           <Input data-autofocus value={name} maxLength={80} placeholder="Ex.: Fiscal" onChange={(e) => setName(e.target.value)} />
         </Field>
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-caption font-medium text-fg">
-              Membros
-              <HelpTip>Cada pessoa fica em um departamento: marcar aqui tira a pessoa do departamento atual.</HelpTip>
-            </span>
-            <span className="tabular text-mini text-muted">{chosen.size} marcados</span>
+        {isOwner ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-caption font-medium text-fg">
+                Membros
+                <HelpTip>Cada pessoa fica em um departamento: marcar aqui tira a pessoa do departamento atual.</HelpTip>
+              </span>
+              <span className="tabular text-mini text-muted">{chosen.size} marcados</span>
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar pessoa" aria-label="Buscar pessoa" className="h-10 pl-9" />
+            </div>
+            <ul className="flex flex-col rounded-lg border border-border p-1">
+              {list.map((m) => {
+                const checked = chosen.has(m.id);
+                const elsewhere = m.department && m.department.id !== department?.id ? m.department.name : null;
+                return (
+                  <li key={m.id}>
+                    <label className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 hover:bg-surface-muted')}>
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(on) =>
+                          setChosen((s) => {
+                            const next = new Set(s);
+                            if (on) next.add(m.id);
+                            else next.delete(m.id);
+                            return next;
+                          })
+                        }
+                        aria-label={m.name}
+                      />
+                      <MemberAvatar name={m.name} userId={m.id} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-body-sm text-fg">{m.name}</span>
+                        {elsewhere ? (
+                          <span className={cn('block text-mini', checked ? 'text-warning' : 'text-muted')}>
+                            {checked ? `sai de ${elsewhere}` : `está em ${elsewhere}`}
+                          </span>
+                        ) : null}
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+              {list.length === 0 ? <li className="px-3 py-4 text-center text-body-sm text-muted">Ninguém com esse nome</li> : null}
+            </ul>
           </div>
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar pessoa" aria-label="Buscar pessoa" className="h-10 pl-9" />
-          </div>
-          <ul className="flex flex-col rounded-lg border border-border p-1">
-            {list.map((m) => {
-              const checked = chosen.has(m.id);
-              const elsewhere = m.department && m.department.id !== department?.id ? m.department.name : null;
-              return (
-                <li key={m.id}>
-                  <label className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 hover:bg-surface-muted')}>
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={(on) =>
-                        setChosen((s) => {
-                          const next = new Set(s);
-                          if (on) next.add(m.id);
-                          else next.delete(m.id);
-                          return next;
-                        })
-                      }
-                      aria-label={m.name}
-                    />
-                    <MemberAvatar name={m.name} userId={m.id} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-body-sm text-fg">{m.name}</span>
-                      {elsewhere ? (
-                        <span className={cn('block text-mini', checked ? 'text-warning' : 'text-muted')}>
-                          {checked ? `sai de ${elsewhere}` : `está em ${elsewhere}`}
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
-                </li>
-              );
-            })}
-            {list.length === 0 ? <li className="px-3 py-4 text-center text-body-sm text-muted">Ninguém com esse nome</li> : null}
-          </ul>
-        </div>
+        ) : null}
       </div>
     </Sheet>
   );

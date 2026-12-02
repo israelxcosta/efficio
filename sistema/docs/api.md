@@ -539,6 +539,18 @@ Uma instância da API com PostgreSQL e Caddy na mesma máquina (kit em `deploy/`
   `deleteTasks` no módulo de tarefas — com **padrões idênticos** ao comportamento anterior. Assinatura,
   renomear/excluir o espaço, exportação LGPD e o log de auditoria continuam só do `owner`. Ver
   "Fase 3 → Permissões por pessoa".
+- **Só do proprietário ("usuário master", 02/12/2026)** — `OWNER_ONLY_PERMISSION_KEYS` em
+  `packages/shared/src/permissions.ts`: `office` (dados do escritório, logo, contrato, onboarding e
+  mensagens padrão dos envios — leitura e gravação), `deleteTasks` (excluir tarefas e processos,
+  comentários e anexos de outras pessoas) e `members` (membros, papéis, permissões, foto, e-mail diário).
+  Nenhum outro papel tem essas chaves e nenhum ajuste as concede (descartadas ao gravar e forçadas a
+  `false` no mapa efetivo). Também só do proprietário: mover pessoas entre departamentos
+  (`PUT /tasks/members/:userId/department`; `memberIds` em `POST/PUT /tasks/departments` quando muda
+  alguém — renomear segue `registry`) e **alterar tarefa de outra pessoa**: campos, situação e
+  subtarefas só para o responsável, o autor ou o proprietário (`canEditTask`, `TaskDetail.canEdit`;
+  403 "Só o proprietário do escritório altera tarefas de outras pessoas."). Comentários e anexos
+  seguem abertos a todos. Toda alteração da própria tarefa entra no histórico (subtarefas incluídas:
+  `updated` com `fields: ['subtasks']`).
 - **Financeiro só para administradores** (provisório, sem migração de papéis): administrador =
   `owner` ou `editor`; `viewer` (na interface, "Colaborador") **não lê nem grava nada financeiro**:
   `403 forbidden` com a mensagem "O financeiro é restrito aos administradores do espaço." — inclusive

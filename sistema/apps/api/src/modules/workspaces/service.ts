@@ -28,6 +28,7 @@ import {
   type Paginated,
   type WorkspaceKind,
   type WorkspaceSummary,
+  isOwnerOnlyPermission,
 } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
 import {
@@ -359,7 +360,7 @@ function toMemberPermissions(access: Access, row: MembershipRow): MemberPermissi
     defaults: rolePermissions(row.role),
     effective: effectivePermissions(row.role, row.permissions),
     editable,
-    grantable: editable ? PERMISSION_KEYS.filter((k) => access.permissions[k]) : [],
+    grantable: editable ? PERMISSION_KEYS.filter((k) => access.permissions[k] && !isOwnerOnlyPermission(k)) : [],
   };
 }
 
@@ -452,7 +453,7 @@ export async function removeMember(
   if (leaving && access.role === 'owner') {
     throw new ValidationError('O proprietário não pode sair do espaço. Exclua o espaço se não for mais usá-lo.');
   }
-  if (!leaving && !access.permissions.members) throw new ForbiddenError('Somente quem gerencia os membros do espaço pode remover membros');
+  if (!leaving && !access.permissions.members) throw new ForbiddenError('Somente o proprietário do escritório pode remover membros');
   const members = await loadMembers(db, access.workspaceId);
   const target = members.get(userId);
   if (!target || target.role === 'owner') throw new NotFoundError('Membro não encontrado');

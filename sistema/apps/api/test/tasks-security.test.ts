@@ -10,7 +10,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
 import { getCipher } from '../src/lib/crypto/keyring';
 import { executeRows } from '../src/lib/sql';
-import { TASK_ADMIN_MESSAGE } from '../src/modules/tasks/access';
+import { PERMISSION_FORBIDDEN_MESSAGES } from '../src/lib/permissions';
+import { OWNER_ONLY_MESSAGE, TASK_ADMIN_MESSAGE } from '../src/modules/tasks/access';
 import { encryptTaskText, TASK_COMMENT_TEXT } from '../src/modules/tasks/encrypted-text';
 import { MAX_COMMENTS_PER_TASK, MAX_SUBTASKS_PER_TASK } from '../src/modules/tasks/service';
 import { admin, createTestApp, registerUser, resetDb, type Client } from './helpers';
@@ -124,6 +125,9 @@ const ADMIN_ROUTES = new Set([
   'DELETE /api/tasks/flow-templates/:id',
 ]);
 
+/** The owner's alone (02/12/2026): deleting tasks/processes and moving people between departments. */
+const OWNER_ROUTES = new Set(['DELETE /api/tasks/:id', 'DELETE /api/tasks/flows/:id', 'PUT /api/tasks/members/:userId/department']);
+
 /** Every member, `viewer` included (tasks, subtasks, comments and the reads). */
 const MEMBER_ROUTES = new Set([
   'GET /api/tasks/options',
@@ -206,7 +210,9 @@ describe('tasks security: who may call each route', () => {
       const [method, path] = key.split(' ') as [string, string];
       const res = await call(carla, method, concrete(path));
       expect(res.status, key).toBe(403);
-      expect(res.body.message, key).toBe(TASK_ADMIN_MESSAGE);
+      const expected =
+        ROUTE_KEYS[key] === 'deleteTasks' ? PERMISSION_FORBIDDEN_MESSAGES.deleteTasks : OWNER_ROUTES.has(key) ? OWNER_ONLY_MESSAGE : TASK_ADMIN_MESSAGE;
+      expect(res.body.message, key).toBe(expected);
     }
     // Members are never refused by role (unknown ids / empty bodies: 404/400, reads: 200).
     for (const key of MEMBER_ROUTES) {
@@ -215,15 +221,17 @@ describe('tasks security: who may call each route', () => {
       expect(res.status, key).not.toBe(403);
       expect(res.status, key).toBeLessThan(500);
     }
-    // Administrators (owner and editor) are never refused.
+    // The owner is never refused; an administrator only on the owner's routes.
     for (const c of [ana, bruno]) {
       for (const key of [...ADMIN_ROUTES, ...MEMBER_ROUTES]) {
         const [method, path] = key.split(' ') as [string, string];
         const res = await call(c, method, concrete(path));
-        expect(res.status, key).not.toBe(403);
+        if (c === bruno && OWNER_ROUTES.has(key)) expect(res.status, key).toBe(403);
+        else expect(res.status, key).not.toBe(403);
         expect(res.status, key).toBeLessThan(500);
       }
     }
+    expect((await call(bruno, 'PUT', concrete('/api/tasks/members/:userId/department'))).body.message).toBe(OWNER_ONLY_MESSAGE);
   });
 });
 
@@ -255,22 +263,23 @@ describe('tasks security: permission keys (phase 3)', () => {
   it('each administrator route needs exactly its key: a collaborator with only that key passes', async () => {
     expect(Object.keys(ROUTE_KEYS).sort()).toEqual([...ADMIN_ROUTES].sort());
     const { ana, carla, bruno } = await office();
+    // `deleteTasks` is the owner's: the adjustment is dropped, so it opens nothing (02/12/2026).
     for (const key of ['registry', 'deleteRegistry', 'deleteTasks'] as const) {
       const set = await ana.put(`/workspaces/current/members/${carla.userId}/permissions`, { overrides: { [key]: true } });
       expect(set.status).toBe(200);
       for (const [route, needed] of Object.entries(ROUTE_KEYS)) {
         const [method, path] = route.split(' ') as [string, string];
         const res = await call(carla, method, concrete(path));
-        if (needed === key) expect(res.status, `${route} with ${key}`).not.toBe(403);
+        if (needed === key && !OWNER_ROUTES.has(route)) expect(res.status, `${route} with ${key}`).not.toBe(403);
         else expect(res.status, `${route} with ${key}`).toBe(403);
       }
     }
-    // And an administrator without a key is refused on its routes only.
-    expect((await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { deleteTasks: false } })).status).toBe(200);
+    // And an administrator without a key is refused on its routes (and the owner's) only.
+    expect((await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { deleteRegistry: false } })).status).toBe(200);
     for (const [route, needed] of Object.entries(ROUTE_KEYS)) {
       const [method, path] = route.split(' ') as [string, string];
       const res = await call(bruno, method, concrete(path));
-      if (needed === 'deleteTasks') expect(res.status, route).toBe(403);
+      if (needed === 'deleteRegistry' || OWNER_ROUTES.has(route)) expect(res.status, route).toBe(403);
       else expect(res.status, route).not.toBe(403);
     }
   });
@@ -504,8 +513,10 @@ describe('tasks security: input limits', () => {
           select ${ws}::uuid, ${id}::uuid, ${ana.userId}::uuid, 'Ana', ${text}
           from generate_series(1, ${MAX_COMMENTS_PER_TASK - 1}::int) g`,
     );
-    expect((await carla.post(`/tasks/${id}/subtasks`, { title: 'Última' })).status).toBe(201);
-    const overSub = await carla.post(`/tasks/${id}/subtasks`, { title: 'Uma a mais' });
+    // Subtasks: the task's people (here its author); comments: any member.
+    expect((await carla.post(`/tasks/${id}/subtasks`, { title: 'Última' })).status).toBe(403);
+    expect((await ana.post(`/tasks/${id}/subtasks`, { title: 'Última' })).status).toBe(201);
+    const overSub = await ana.post(`/tasks/${id}/subtasks`, { title: 'Uma a mais' });
     expect(overSub.status).toBe(422);
     expect(overSub.body.message).toMatch(new RegExp(`até ${MAX_SUBTASKS_PER_TASK} subtarefas`));
     expect((await carla.post(`/tasks/${id}/comments`, { text: 'Último' })).status).toBe(201);
@@ -518,8 +529,9 @@ describe('tasks security: input limits', () => {
     expect(detail.comments).toHaveLength(MAX_COMMENTS_PER_TASK);
     // Removing one frees a slot.
     const first = detail.subtasks[0].id as string;
-    expect((await carla.del(`/tasks/${id}/subtasks/${first}`)).status).toBe(204);
-    expect((await carla.post(`/tasks/${id}/subtasks`, { title: 'Cabe de novo' })).status).toBe(201);
+    expect((await carla.del(`/tasks/${id}/subtasks/${first}`)).status).toBe(403);
+    expect((await ana.del(`/tasks/${id}/subtasks/${first}`)).status).toBe(204);
+    expect((await ana.post(`/tasks/${id}/subtasks`, { title: 'Cabe de novo' })).status).toBe(201);
   });
 
   it('the start page loads only the first of my open tasks and counts all of them in SQL', async () => {

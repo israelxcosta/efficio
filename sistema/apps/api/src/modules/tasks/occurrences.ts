@@ -25,7 +25,7 @@ import {
 import { contacts, recurringTasks, taskCategories, tasks } from '../../db/schema';
 import { appendTo } from '../../lib/collections';
 import { inChunks } from '../../lib/sql';
-import type { TaskContext } from './access';
+import { canEditTask, type TaskContext } from './access';
 import { clientDisplayName, departmentNames, memberRef, personRef, requiredMemberRef } from './shared';
 import { AGGREGATED_SQL, asOfSql, COMPLETED_DAY } from './task-rows';
 
@@ -199,7 +199,15 @@ export function canReopenOccurrence(ctx: Pick<TaskContext, 'permissions' | 'user
   return row.status === 'done' && (ctx.permissions.reopenOthers || row.completedBy === ctx.userId);
 }
 
-export function toOccurrenceCell(ctx: Pick<TaskContext, 'members' | 'today' | 'permissions' | 'userId'>, row: CellRow): OccurrenceCell {
+/**
+ * The cell's button: the occurrence must also be yours (its responsible; generated ones have no author)
+ * — anyone else's task only the owner changes (02/12/2026).
+ */
+function canReopenCell(ctx: Pick<TaskContext, 'permissions' | 'userId' | 'role'>, row: CellRow): boolean {
+  return canEditTask(ctx, { assigneeId: row.assigneeId, createdBy: null }) && canReopenOccurrence(ctx, row);
+}
+
+export function toOccurrenceCell(ctx: Pick<TaskContext, 'members' | 'today' | 'permissions' | 'userId' | 'role'>, row: CellRow): OccurrenceCell {
   const legal = row.dueDate!;
   const target = row.targetDate!;
   const done = row.status === 'done' && row.completedAt !== null;
@@ -220,7 +228,7 @@ export function toOccurrenceCell(ctx: Pick<TaskContext, 'members' | 'today' | 'p
     concludedBy: done ? personRef(ctx, row.completedBy, row.completedByName) : null,
     concludedAt: done ? row.completedAt!.toISOString() : null,
     concludedOnTime: done ? dateInTimeZone(row.completedAt!, TASK_TIME_ZONE) <= legal : null,
-    canReopen: canReopenOccurrence(ctx, row),
+    canReopen: canReopenCell(ctx, row),
   };
 }
 

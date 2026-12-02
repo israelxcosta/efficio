@@ -23,7 +23,7 @@ import {
   tasks,
 } from '../../db/schema';
 import { ConflictError, NotFoundError } from '../../lib/errors';
-import type { TaskContext } from './access';
+import { assertOwner, type TaskContext } from './access';
 import {
   assertClients,
   assertMember,
@@ -94,6 +94,8 @@ export async function setMemberDepartment(
   userId: string,
   departmentId: string | null,
 ): Promise<TaskMember> {
+  // The department of each person: the owner's alone (02/12/2026).
+  assertOwner(ctx);
   if (!ctx.members.has(userId)) throw new NotFoundError('Membro não encontrado');
   if (departmentId) await getDepartmentOrThrow(ctx.db, ctx.workspaceId, departmentId);
   await moveMembers(ctx, [userId], departmentId);
@@ -200,10 +202,14 @@ async function applyMembers(
 ) {
   if (memberIds === undefined) return;
   for (const id of memberIds) assertMember(ctx, id, 'O membro');
-  const current = [...(await membership(ctx)).entries()]
+  const before = await membership(ctx);
+  const current = [...before.entries()]
     .filter(([, d]) => d === departmentId)
     .map(([u]) => u);
   const leaving = current.filter((u) => !memberIds.includes(u));
+  // Moving people in or out of a department: the owner's alone (02/12/2026). Resending the same list
+  // (renaming the department) changes nobody.
+  if (leaving.length || memberIds.some((u) => before.get(u) !== departmentId)) assertOwner(ctx);
   if (leaving.length) {
     await ctx.db
       .delete(taskDepartmentMembers)

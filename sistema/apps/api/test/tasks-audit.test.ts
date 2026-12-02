@@ -140,10 +140,10 @@ describe('monthly audit', () => {
 
     process.env.EFFINANCE_NOW = '2026-10-20T15:10:00Z';
     await carla.patch(`/tasks/${cell.taskId}/status`, { status: 'done' });
-    // Another collaborator cannot reopen it (and is told so), not even with a reason.
+    // Another collaborator cannot reopen it (and is told so), not even with a reason: it is Carla's.
     expect((await dani.get(`/tasks/${cell.taskId}`)).body.canReopen).toBe(false);
     const refused = await dani.patch(`/tasks/${cell.taskId}/status`, { status: 'todo', reason: 'Errado' });
-    expect(refused).toMatchObject({ status: 403, body: { message: 'Só quem concluiu ou um administrador pode reabrir esta tarefa.' } });
+    expect(refused).toMatchObject({ status: 403, body: { message: 'Só o proprietário do escritório altera tarefas de outras pessoas.' } });
     expect((await dani.get('/tasks/audit?competence=2026-10')).body.cells[0].canReopen).toBe(false);
     // After the window, the author needs a reason.
     process.env.EFFINANCE_NOW = '2026-10-20T16:00:00Z';
@@ -166,9 +166,11 @@ describe('monthly audit', () => {
     });
     expect(history.items[2]).toMatchObject({ actor: { id: carla.userId }, note: null });
     expect(history.items[4]).toMatchObject({ kind: 'created', actor: null, origin: 'recurring' });
-    // Standalone tasks reopen freely (the reason is optional and kept).
+    // Standalone tasks reopen freely by their people (the reason is optional and kept); someone else's
+    // only the owner changes (02/12/2026).
     const plain = await myTask(carla, { title: 'Avulsa', status: 'done' });
-    const freely = await dani.patch(`/tasks/${plain.body.id}/status`, { status: 'todo', reason: 'Faltou anexar' });
+    expect((await dani.patch(`/tasks/${plain.body.id}/status`, { status: 'todo', reason: 'Faltou anexar' })).status).toBe(403);
+    const freely = await carla.patch(`/tasks/${plain.body.id}/status`, { status: 'todo', reason: 'Faltou anexar' });
     expect(freely.status).toBe(200);
     void das;
   });

@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { PERMISSION_LABELS, type PermissionKey } from '@effinance/shared';
+import { PERMISSION_LABELS, isOwnerOnlyPermission, type PermissionKey } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -14,7 +14,7 @@ import { useCreateInvite } from '@/features/workspaces/api';
 import { toastError } from '@/lib/notify';
 import { draftEffective, setDraftKey, setDraftRole, type AdjustableRole, type PermissionDraft } from './member-access';
 
-/** The modules in the order of the office's work. `members` is shown locked: only the owner has it. */
+/** The modules in the order of the office's work. The owner's keys are shown locked. */
 export const MODULE_GROUPS: { title: string; keys: PermissionKey[] }[] = [
   { title: 'Gestão', keys: ['page.recurring', 'page.processes', 'page.audit', 'page.reports', 'page.registry', 'registry', 'reopenOthers', 'deleteTasks', 'deleteRegistry'] },
   { title: 'Clientes', keys: ['page.clients', 'clients', 'clientCredentials'] },
@@ -106,7 +106,7 @@ export function IncludePersonSheet({ open, onClose, onLink }: { open: boolean; o
             <p className="text-mini font-semibold tracking-wide text-subtle uppercase">{group.title}</p>
             <ul className="mt-1 flex flex-col divide-y divide-border">
               {group.keys.map((key) => {
-                const locked = key === 'members';
+                const locked = isOwnerOnlyPermission(key);
                 const id = `include-${key.replace('.', '-')}`;
                 return (
                   <li key={key} className="flex min-h-11 items-center justify-between gap-3 py-2">

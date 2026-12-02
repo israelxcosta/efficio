@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import {
   ACTION_PERMISSION_KEYS,
+  isOwnerOnlyPermission,
   PAGE_PERMISSION_KEYS,
   PERMISSION_DESCRIPTIONS,
   PERMISSION_LABELS,
@@ -240,7 +241,7 @@ function PermissionGroup({
                   {adjusted.has(key) ? <Badge tone="neutral">Ajustado</Badge> : null}
                 </label>
                 {description ? <p className="mt-0.5 text-caption text-muted">{description}</p> : null}
-                {!canGrant ? <p className="mt-0.5 text-caption text-subtle">Você não tem esta permissão para conceder.</p> : null}
+                {!canGrant ? <p className="mt-0.5 text-caption text-subtle">{isOwnerOnlyPermission(key) ? 'Só o proprietário.' : 'Você não tem esta permissão para conceder.'}</p> : null}
                 {adjusted.has(key) && canGrant ? (
                   <button
                     type="button"

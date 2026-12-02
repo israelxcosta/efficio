@@ -69,7 +69,8 @@ describe('can(key) and per-person adjustments (phase 3)', () => {
     const viewer = permissionsFor('viewer', true);
     expect(owner.can('members')).toBe(true);
     expect(editor.can('members')).toBe(false);
-    expect(editor.can('office')).toBe(true);
+    expect(editor.can('office')).toBe(false);
+    expect(owner.can('office')).toBe(true);
     expect(viewer.can('finance')).toBe(false);
     expect(viewer.can('page.audit')).toBe(true);
   });
@@ -90,7 +91,8 @@ describe('can(key) and per-person adjustments (phase 3)', () => {
   it('hides a gated control by an explicit permission key', () => {
     const editor = permissionsFor('editor', true);
     expect(gateFor(editor, 'tasks', 'members')).toEqual({ hidden: true, reason: null });
-    expect(gateFor(editor, 'tasks', 'office')).toEqual({ hidden: false, reason: null });
+    expect(gateFor(editor, 'tasks', 'office')).toEqual({ hidden: true, reason: null });
+    expect(gateFor(permissionsFor('owner', true), 'tasks', 'office')).toEqual({ hidden: false, reason: null });
     expect(gateFor(permissionsFor('owner', false), 'tasks', 'office')).toEqual({ hidden: false, reason: SUBSCRIPTION_REASON });
     // `admin` is a shortcut of `registry`.
     const noRegistry = permissionsFor('editor', true, true, { ...rolePermissions('editor'), registry: false });

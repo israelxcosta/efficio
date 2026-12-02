@@ -59,12 +59,14 @@ const CLIENT = {
 };
 
 describe('office: registry, branding and logo', () => {
-  it('every member reads name and logo; the rest needs `office`; personal data is encrypted', async () => {
+  it('every member reads name and logo; the rest is the owner\'s alone (`office`); personal data is encrypted', async () => {
     const { ana, bruno, carla } = await office(app);
     expect((await carla.get('/office/branding')).body).toEqual({ name: null, legalName: null, logo: null, registered: false });
     const empty = await ana.get('/office');
     expect(empty.body).toMatchObject({ registered: false, missingForContract: ['Cadastro do escritório'], contract: { source: 'factory', watermark: { enabled: true, source: 'factory' } } });
 
+    // The office is the owner's alone (02/12/2026): an administrator (Bruno) is refused like Carla.
+    for (const who of [carla, bruno])
     for (const [method, url, body] of [
       ['get', '/office', undefined],
       ['put', '/office', OFFICE],
@@ -74,12 +76,12 @@ describe('office: registry, branding and logo', () => {
       ['put', '/office/contract-template', { watermarkEnabled: false }],
       ['post', '/office/contract-template/reset', {}],
     ] as const) {
-      const res = await (carla[method] as (u: string, b?: unknown) => Promise<{ status: number; body: { message: string } }>)(url, body);
+      const res = await (who[method] as (u: string, b?: unknown) => Promise<{ status: number; body: { message: string } }>)(url, body);
       expect(res.status, `${method} ${url}`).toBe(403);
-      expect(res.body.message).toBe('O modelo de contrato e os dados do escritório são restritos aos administradores do espaço.');
+      expect(res.body.message).toBe('Os dados do escritório, o contrato, o onboarding e as mensagens padrão são restritos ao proprietário do escritório.');
     }
 
-    const saved = await bruno.put('/office', OFFICE);
+    const saved = await ana.put('/office', OFFICE);
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     expect(saved.body).toMatchObject({
       registered: true,
@@ -88,7 +90,7 @@ describe('office: registry, branding and logo', () => {
       pixKeyType: 'email',
       pixKey: 'financeiro@efficio.app',
       missingForContract: [],
-      updatedBy: { id: bruno.userId, name: 'Bruno Carvalho' },
+      updatedBy: { id: ana.userId, name: 'Ana Paula Ribeiro' },
     });
     const [row] = await executeRows<{ responsible_document: string; pix_key: string; legal_name: string }>(
       admin(),
@@ -98,14 +100,17 @@ describe('office: registry, branding and logo', () => {
     expect(row!.pix_key).toMatch(/^v1\./);
     expect(row!.legal_name).toBe('Efficio Contabilidade Ltda');
 
-    expect((await bruno.put('/office/logo', { logo: PNG })).body).toEqual({ name: 'Efficio Contabilidade', legalName: 'Efficio Contabilidade Ltda', logo: PNG, registered: true });
+    expect((await ana.put('/office/logo', { logo: PNG })).body).toEqual({ name: 'Efficio Contabilidade', legalName: 'Efficio Contabilidade Ltda', logo: PNG, registered: true });
     expect((await carla.get('/office/branding')).body.logo).toBe(PNG);
     expect((await ana.get('/office')).body.logo).toBe(PNG);
-    expect((await bruno.del('/office/logo')).status).toBe(204);
+    expect((await ana.del('/office/logo')).status).toBe(204);
     expect((await carla.get('/office/branding')).body.logo).toBeNull();
 
-    // Without the key (an adjustment), even an administrator is refused; the branding stays open.
-    expect((await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { office: false } })).status).toBe(200);
+    // No adjustment grants it (it is not stored); the branding stays open.
+    const granted = await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { office: true } });
+    expect(granted.status).toBe(200);
+    expect(granted.body.overrides).toEqual({});
+    expect(granted.body.effective.office).toBe(false);
     expect((await bruno.get('/office')).status).toBe(403);
     expect((await bruno.get('/office/branding')).status).toBe(200);
 
@@ -162,9 +167,10 @@ describe('office: contract template', () => {
       { type: 'paragraph', rule: 'discount', text: 'Desconto de [DESCONTO PCT]%.' },
       { type: 'spacer' },
     ];
-    const saved = await bruno.put('/office/contract-template', { blocks, watermark: PNG, watermarkEnabled: false });
+    expect((await bruno.put('/office/contract-template', { blocks })).status).toBe(403);
+    const saved = await ana.put('/office/contract-template', { blocks, watermark: PNG, watermarkEnabled: false });
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    expect(saved.body).toMatchObject({ source: 'custom', blocks, watermark: { enabled: false, source: 'custom' }, watermarkImage: PNG, updatedBy: { name: 'Bruno Carvalho' } });
+    expect(saved.body).toMatchObject({ source: 'custom', blocks, watermark: { enabled: false, source: 'custom' }, watermarkImage: PNG, updatedBy: { name: 'Ana Paula Ribeiro' } });
     // Absent keeps.
     const kept = await ana.put('/office/contract-template', { watermarkEnabled: true });
     expect(kept.body).toMatchObject({ source: 'custom', blocks, watermark: { enabled: true, source: 'custom' }, updatedBy: { name: 'Ana Paula Ribeiro' } });

@@ -45,6 +45,7 @@ export function makeDetail(patch: Partial<TaskDetail> = {}): TaskDetail {
     attachments: [],
     flowProgress: null,
     lockedFields: [],
+    canEdit: true,
     canReopen: false,
     recurrence: null,
     ...patch,

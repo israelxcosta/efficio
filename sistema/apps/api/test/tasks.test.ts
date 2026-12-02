@@ -268,7 +268,7 @@ describe('tasks: department, conclusion and overdue', () => {
     const { ana, carla } = await office();
     const task = await ana.post('/tasks', {
       title: 'Balancete de setembro',
-      assigneeId: ana.userId,
+      assigneeId: carla.userId,
       dueDate: '2026-10-15',
     });
     expect(task.body).toMatchObject({
@@ -278,10 +278,11 @@ describe('tasks: department, conclusion and overdue', () => {
       completedAt: null,
       completedBy: null,
     });
-    await ana.patch(`/tasks/${task.body.id}/status`, { status: 'waiting_client' });
+    await carla.patch(`/tasks/${task.body.id}/status`, { status: 'waiting_client' });
 
+    // Carla's task concluded by the owner (someone else's task: only the owner changes it).
     process.env.EFFINANCE_NOW = '2026-10-20T14:32:00Z';
-    const done = await carla.patch(`/tasks/${task.body.id}/status`, { status: 'done' });
+    const done = await ana.patch(`/tasks/${task.body.id}/status`, { status: 'done' });
     expect(done.status).toBe(200);
     expect(done.body.activated).toBeNull();
     expect(done.body.task).toMatchObject({
@@ -290,16 +291,16 @@ describe('tasks: department, conclusion and overdue', () => {
       daysOverdue: 0,
       reopenStatus: 'waiting_client',
       completedAt: '2026-10-20T14:32:00.000Z',
-      completedBy: { id: carla.userId, name: 'Carla Souza' },
-      assignee: { id: ana.userId },
+      completedBy: { id: ana.userId, name: 'Ana Paula Ribeiro' },
+      assignee: { id: carla.userId },
     });
 
     // Concluding again (double click, retry) keeps the original record.
     process.env.EFFINANCE_NOW = '2026-10-21T09:00:00Z';
-    const again = await ana.patch(`/tasks/${task.body.id}/status`, { status: 'done' });
+    const again = await carla.patch(`/tasks/${task.body.id}/status`, { status: 'done' });
     expect(again.body.task).toMatchObject({
       completedAt: '2026-10-20T14:32:00.000Z',
-      completedBy: { id: carla.userId },
+      completedBy: { id: ana.userId },
     });
 
     // Reopening clears it and goes back to where it was.
@@ -368,7 +369,8 @@ describe('tasks: department, conclusion and overdue', () => {
 describe('tasks: subtasks, comments and activity', () => {
   it('counts subtasks and comments, the author is the session member and the name survives them leaving', async () => {
     const { ana, carla } = await office();
-    const task = await ana.post('/tasks', { title: 'Admissão', assigneeId: ana.userId });
+    // Ana (owner) creates it for Carla: both change it (the author and the responsible).
+    const task = await ana.post('/tasks', { title: 'Admissão', assigneeId: carla.userId });
     const id = task.body.id;
     const s1 = await ana.post(`/tasks/${id}/subtasks`, { title: 'Exame admissional' });
     await ana.post(`/tasks/${id}/subtasks`, { title: 'Contrato de trabalho' });

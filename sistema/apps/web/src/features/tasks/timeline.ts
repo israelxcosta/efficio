@@ -26,6 +26,7 @@ const FIELD_NAMES: Record<string, string> = {
   endTime: 'o horário',
   departmentId: 'o departamento',
   assigneeId: 'o responsável',
+  subtasks: 'as subtarefas',
 };
 
 /** "o vencimento", "o vencimento e a prioridade", "o nome, o cliente e a categoria". */

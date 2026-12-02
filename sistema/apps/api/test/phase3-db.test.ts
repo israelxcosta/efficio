@@ -161,8 +161,13 @@ describe('phase 3 tables: integrity', () => {
     const a = await seed();
     const editor = await member(app, a.ana, 'editor', 'Editora Passageira');
     expect((await editor.patch(`/unions/${a.union}/conventions/2026`, { published: true })).status).toBe(200);
-    expect((await editor.put('/office/contract-template', { watermarkEnabled: false })).status).toBe(200);
-    expect((await editor.put('/office/logo', { logo: PNG })).status).toBe(200);
+    // The office is the owner's alone now (02/12/2026); rows written by an administrator before that
+    // still carry their name.
+    expect((await a.ana.put('/office/contract-template', { watermarkEnabled: false })).status).toBe(200);
+    expect((await a.ana.put('/office/logo', { logo: PNG })).status).toBe(200);
+    await admin().execute(
+      sql`update offices set updated_by = ${editor.userId}, updated_by_name = 'Editora Passageira', contract_updated_by = ${editor.userId}, contract_updated_by_name = 'Editora Passageira' where workspace_id = ${a.ws}`,
+    );
     await admin().execute(sql`delete from users where id = ${editor.userId}`);
     const [cycle] = await rows<{ by: string | null; name: string }>(
       sql`select published_by as by, published_by_name as name from union_conventions where workspace_id = ${a.ws} and year = 2026`,

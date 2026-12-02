@@ -29,7 +29,7 @@ import { todayIn } from '../../lib/clock';
 import { getCipher } from '../../lib/crypto/keyring';
 import type { FieldCipher } from '../../lib/crypto/field-cipher';
 import { ForbiddenError, SubscriptionRequiredError } from '../../lib/errors';
-import { ADMIN_FORBIDDEN_MESSAGE, can } from '../../lib/permissions';
+import { ADMIN_FORBIDDEN_MESSAGE, PERMISSION_FORBIDDEN_MESSAGES, can } from '../../lib/permissions';
 import { inTenant } from '../../lib/tenant-scope';
 import { isMutation, type Access } from '../workspaces/access';
 
@@ -79,7 +79,7 @@ export type TaskPermissionKey = Extract<PermissionKey, 'registry' | 'deleteRegis
 /** Route-level `onRequest` hook (runs after authentication). */
 export function requireTaskPermission(key: TaskPermissionKey) {
   return async function taskPermissionGuard(req: FastifyRequest): Promise<void> {
-    if (!can(req.access, key)) throw new ForbiddenError(TASK_ADMIN_MESSAGE);
+    if (!can(req.access, key)) throw new ForbiddenError(key === 'deleteTasks' ? PERMISSION_FORBIDDEN_MESSAGES.deleteTasks : TASK_ADMIN_MESSAGE);
   };
 }
 
@@ -143,6 +143,35 @@ export async function runTasks<T>(
 
 export function assertTaskPermission(ctx: Pick<TaskContext, 'permissions'>, key: PermissionKey): void {
   if (!ctx.permissions[key]) throw new ForbiddenError(TASK_ADMIN_MESSAGE);
+}
+
+// The owner ("usuário master", 02/12/2026): nobody else moves people between departments nor changes
+// someone else's task, whatever the role or the adjustments.
+export const OWNER_ONLY_MESSAGE = 'Só o proprietário do escritório pode fazer isso.';
+export const OTHERS_TASK_MESSAGE = 'Só o proprietário do escritório altera tarefas de outras pessoas.';
+
+export function assertOwner(ctx: Pick<TaskContext, 'role'>): void {
+  if (ctx.role !== 'owner') throw new ForbiddenError(OWNER_ONLY_MESSAGE);
+}
+
+/** Route-level `onRequest` hook: the owner's alone (refused before the body is read). */
+export async function requireOwner(req: FastifyRequest): Promise<void> {
+  if (req.access?.role !== 'owner') throw new ForbiddenError(OWNER_ONLY_MESSAGE);
+}
+
+/** Yours when you are its responsible or created it; anyone else's task only the owner changes. */
+export function canEditTask(
+  ctx: Pick<TaskContext, 'role' | 'userId'>,
+  row: { assigneeId: string | null; createdBy: string | null },
+): boolean {
+  return ctx.role === 'owner' || row.assigneeId === ctx.userId || row.createdBy === ctx.userId;
+}
+
+export function assertCanEditTask(
+  ctx: Pick<TaskContext, 'role' | 'userId'>,
+  row: { assigneeId: string | null; createdBy: string | null },
+): void {
+  if (!canEditTask(ctx, row)) throw new ForbiddenError(OTHERS_TASK_MESSAGE);
 }
 
 /**

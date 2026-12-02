@@ -912,22 +912,23 @@ describe('auditoria 02/12/2026 — membros, entregas ao cliente e Google Drive',
     expect(await asApp(hash, sql`select id from task_deliveries`)).toHaveLength(0);
   });
 
-  it('BFLA: salvar os modelos de envio exige `office` (Sócio sim; colaboradora e Administrador sem a chave, não) e grava só no próprio escritório', async () => {
+  it('BFLA: salvar os modelos de envio (mensagens padrão) é só do proprietário (Sócio, Administrador e colaboradora não, nem com ajuste) e grava só no próprio escritório', async () => {
     const ana = await registerUser(app, 'Ana Dona');
     const eve = await registerUser(app, 'Eve Outra');
     const socio = await member(app, ana, 'partner', 'Paulo Sócio');
     const carla = await member(app, ana, 'viewer', 'Carla');
     const bruno = await member(app, ana, 'editor', 'Bruno');
-    ok(await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { office: false } }));
+    ok(await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { office: true } }));
     const input = { emailSubject: `Docs ${MARK}`, emailBody: `Olá {cliente} ${MARK}`, whatsappText: `Oi {link} ${MARK}`, signature: '' };
     expect((await carla.put('/deliveries/templates', input)).status).toBe(403);
     expect((await bruno.put('/deliveries/templates', input)).status).toBe(403);
-    ok(await socio.put('/deliveries/templates', { ...input, workspaceId: await workspaceOf(eve), updatedBy: eve.userId }));
+    expect((await socio.put('/deliveries/templates', input)).status).toBe(403);
+    ok(await ana.put('/deliveries/templates', { ...input, workspaceId: await workspaceOf(eve), updatedBy: eve.userId }));
     const eveTemplates = ok(await eve.get('/deliveries/templates'));
     expect(eveTemplates.saved).toBe(false);
     expect(JSON.stringify(eveTemplates)).not.toContain(MARK);
     const rows = (await admin().execute(sql`select workspace_id, updated_by from delivery_templates`)) as unknown as { workspace_id: string; updated_by: string }[];
-    expect(rows).toEqual([{ workspace_id: await workspaceOf(ana), updated_by: socio.userId }]);
+    expect(rows).toEqual([{ workspace_id: await workspaceOf(ana), updated_by: ana.userId }]);
   });
 
   // Achado (Média): o log de acesso do site no Caddy (bloco `{$DOMAIN}`) não mascara os tokens das entregas.

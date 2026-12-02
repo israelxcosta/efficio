@@ -91,7 +91,7 @@ describe('permissions per person (spec §13.10)', () => {
     expect(memberAccessLine({ role: 'viewer', permissionOverrides: {} })).toBe('Colaborador');
     expect(memberAccessLine({ role: 'viewer', permissionOverrides: { registry: true, 'page.reports': false } })).toBe('Colaborador · 2 ajustes');
     expect(memberAccessLine({ role: 'editor', permissionOverrides: { finance: false } })).toBe('Administrador · sem financeiro');
-    expect(memberAccessLine({ role: 'editor', permissionOverrides: { finance: false, deleteTasks: false } })).toBe('Administrador · sem financeiro · 1 ajuste');
+    expect(memberAccessLine({ role: 'editor', permissionOverrides: { finance: false, reopenOthers: false } })).toBe('Administrador · sem financeiro · 1 ajuste');
     expect(adjustmentSummary({ role: 'viewer', permissionOverrides: { registry: true, 'page.reports': false } })).toBe('Cadastros da gestão: ligado · Relatórios de tarefas: oculto');
     expect(defaultHint('viewer', 'finance')).toBe('Padrão de Colaborador: desligado');
     // The owner is never adjusted.
@@ -133,7 +133,9 @@ describe('permissions per person (spec §13.10)', () => {
     expect(settingsTabsFor(true, true).filter((t) => t !== 'assinatura')).toEqual(['perfil', 'seguranca', 'membros', 'escritorio', 'onboarding', 'envios', 'integracoes', 'privacidade']);
     expect(settingsTabsFor(true, false)).not.toContain('escritorio');
     expect(settingsTabsFor(false, true)).toContain('escritorio');
-    expect(rolePermissions('editor').office).toBe(true);
+    // The office is the owner's alone (02/12/2026).
+    expect(rolePermissions('editor').office).toBe(false);
+    expect(rolePermissions('owner').office).toBe(true);
   });
 });
 

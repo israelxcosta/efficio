@@ -6,10 +6,11 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { PERMISSION_KEYS, rolePermissions } from '@effinance/shared';
+import { isOwnerOnlyPermission, PERMISSION_KEYS, rolePermissions } from '@effinance/shared';
 import type { App } from '../src/app';
 import { auditLogs } from '../src/db/schema';
 import { FINANCE_FORBIDDEN_MESSAGE } from '../src/lib/finance-access';
+import { PERMISSION_FORBIDDEN_MESSAGES } from '../src/lib/permissions';
 import { TASK_ADMIN_MESSAGE } from '../src/modules/tasks/access';
 import { admin, createTestApp, registerUser, resetDb, type Client } from './helpers';
 import { createClient, member, office } from './task-helpers';
@@ -71,7 +72,8 @@ describe('permissions: defaults are the behavior of phases 1 and 2', () => {
       defaults: rolePermissions('viewer'),
       effective: rolePermissions('viewer'),
       editable: true,
-      grantable: [...PERMISSION_KEYS],
+      // The owner's keys (office, deleteTasks, members) are never granted.
+      grantable: PERMISSION_KEYS.filter((k) => !isOwnerOnlyPermission(k)),
     });
     const own = await ana.get(`/workspaces/current/members/${ana.userId}/permissions`);
     expect(own.body).toMatchObject({ role: 'owner', editable: false, grantable: [] });
@@ -130,11 +132,16 @@ describe('permissions: adjustments change what the API accepts', () => {
     const comment = await ana.post(`/tasks/${task.body.id}/comments`, { text: 'Comentário da Ana' });
     expect((await carla.del(`/tasks/${task.body.id}/comments/${comment.body.id}`)).status).toBe(403);
     expect((await carla.del(`/tasks/${task.body.id}`)).status).toBe(403);
-    expect((await put(ana, carla.userId, { overrides: { registry: true, deleteRegistry: true, deleteTasks: true } })).status).toBe(200);
-    expect((await carla.get(`/tasks/${task.body.id}`)).body.comments[0].canDelete).toBe(true);
-    expect((await carla.del(`/tasks/${task.body.id}/comments/${comment.body.id}`)).status).toBe(204);
+    // `deleteTasks` is the owner's alone (02/12/2026): the adjustment is dropped.
+    const adjusted = await put(ana, carla.userId, { overrides: { registry: true, deleteRegistry: true, deleteTasks: true } });
+    expect(adjusted.status).toBe(200);
+    expect(adjusted.body.effective).toMatchObject({ deleteRegistry: true, deleteTasks: false });
+    expect((await carla.get(`/tasks/${task.body.id}`)).body.comments[0].canDelete).toBe(false);
+    expect((await carla.del(`/tasks/${task.body.id}/comments/${comment.body.id}`)).status).toBe(403);
     expect((await carla.del(`/tasks/categories/${category.body.id}`)).status).toBe(204);
-    expect((await carla.del(`/tasks/${task.body.id}`)).status).toBe(204);
+    expect(await carla.del(`/tasks/${task.body.id}`)).toMatchObject({ status: 403, body: { message: PERMISSION_FORBIDDEN_MESSAGES.deleteTasks } });
+    expect((await ana.del(`/tasks/${task.body.id}/comments/${comment.body.id}`)).status).toBe(204);
+    expect((await ana.del(`/tasks/${task.body.id}`)).status).toBe(204);
   });
 
   it('reopenOthers: who may reopen an occurrence someone else concluded', async () => {
@@ -146,16 +153,14 @@ describe('permissions: adjustments change what the API accepts', () => {
       const cell = (await ana.get('/tasks/audit?competence=2026-10')).body.cells[0];
       expect((await ana.patch(`/tasks/${cell.taskId}/status`, { status: 'done' })).status).toBe(200);
       process.env.EFFINANCE_NOW = '2026-10-20T17:00:00Z';
-      // Default: the collaborator cannot; the administrator can.
+      // Default: the responsible (Carla) cannot reopen what the owner concluded.
       expect((await carla.get(`/tasks/${cell.taskId}`)).body.canReopen).toBe(false);
       expect((await carla.patch(`/tasks/${cell.taskId}/status`, { status: 'todo', reason: 'Errado' })).status).toBe(403);
-      expect((await bruno.get(`/tasks/${cell.taskId}`)).body.canReopen).toBe(true);
-      // Adjusted: the collaborator can, the administrator cannot.
-      expect((await put(ana, carla.userId, { overrides: { reopenOthers: true } })).status).toBe(200);
-      expect((await put(ana, bruno.userId, { overrides: { reopenOthers: false } })).status).toBe(200);
+      // Carla's task is not Bruno's: even with `reopenOthers`, only the owner changes someone else's task.
       expect((await bruno.get(`/tasks/${cell.taskId}`)).body.canReopen).toBe(false);
-      expect((await bruno.get('/tasks/audit?competence=2026-10')).body.cells[0].canReopen).toBe(false);
       expect((await bruno.patch(`/tasks/${cell.taskId}/status`, { status: 'todo', reason: 'Errado' })).status).toBe(403);
+      // Adjusted: the responsible can.
+      expect((await put(ana, carla.userId, { overrides: { reopenOthers: true } })).status).toBe(200);
       expect((await carla.get(`/tasks/${cell.taskId}`)).body.canReopen).toBe(true);
       expect((await carla.patch(`/tasks/${cell.taskId}/status`, { status: 'todo', reason: 'Guia errada' })).status).toBe(200);
     } finally {
@@ -165,17 +170,18 @@ describe('permissions: adjustments change what the API accepts', () => {
 
   it('a change takes effect on the next request; a role change keeps the adjustments', async () => {
     const { ana, carla } = await office(app);
-    expect((await put(ana, carla.userId, { overrides: { office: true } })).status).toBe(200);
-    expect((await carla.get('/office')).status).toBe(200);
+    const range = 'from=2026-10-01&to=2026-10-31';
+    expect((await put(ana, carla.userId, { overrides: { 'page.reports': false } })).status).toBe(200);
+    expect((await carla.get(`/tasks/reports?${range}`)).status).toBe(403);
     expect((await ana.patch(`/workspaces/current/members/${carla.userId}`, { role: 'editor' })).status).toBe(200);
     const after = (await ana.get(`/workspaces/current/members/${carla.userId}/permissions`)).body;
-    expect(after).toMatchObject({ role: 'editor', overrides: { office: true } });
+    expect(after).toMatchObject({ role: 'editor', overrides: { 'page.reports': false } });
     expect(after.effective.finance).toBe(true);
     const roleAudit = await lastAudit('member.role_changed', carla.userId);
     expect(roleAudit!.metadata).toMatchObject({ role: 'editor', from: 'viewer', changes: { finance: { from: false, to: true } } });
     // Going back to the defaults removes the adjustments.
     expect((await put(ana, carla.userId, { role: 'viewer', overrides: {} })).body).toMatchObject({ role: 'viewer', overrides: {} });
-    expect((await carla.get('/office')).status).toBe(403);
+    expect((await carla.get(`/tasks/reports?${range}`)).status).toBe(200);
   });
 });
 
@@ -204,7 +210,7 @@ describe('permissions: only the owner manages members (02/12/2026)', () => {
     expect((await guest.post(`/invites/${invite.body.inviteUrl.split('/convite/')[1]}/accept`)).status).toBe(200);
     const perms = (await ana.get(`/workspaces/current/members/${guest.userId}/permissions`)).body;
     expect(perms).toMatchObject({ role: 'partner', overrides: { clientCredentials: false } });
-    expect(perms.effective).toMatchObject({ finance: true, office: true, clientCredentials: false, members: false });
+    expect(perms.effective).toMatchObject({ finance: true, office: false, deleteTasks: false, clientCredentials: false, members: false });
   });
 
   it('the owner is never adjusted, nobody adjusts themselves, and other workspaces are not found', async () => {

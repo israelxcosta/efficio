@@ -32,6 +32,8 @@ import {
   normalizePixKey,
   numberToWords,
   officeInputSchema,
+  isOwnerOnlyPermission,
+  OWNER_ONLY_PERMISSION_KEYS,
   PERMISSION_KEYS,
   percentBpsToWords,
   placeholdersIn,
@@ -47,15 +49,24 @@ import {
 
 describe('permissions per person (spec §13.10)', () => {
   it('role defaults are the behavior of phases 1 and 2', () => {
-    const actions = ['finance', 'registry', 'deleteRegistry', 'deleteTasks', 'reopenOthers', 'clientCredentials', 'office'] as const;
+    const actions = ['finance', 'registry', 'deleteRegistry', 'reopenOthers', 'clientCredentials'] as const;
     for (const k of actions) {
       expect(rolePermissions('owner')[k], k).toBe(true);
       expect(rolePermissions('editor')[k], k).toBe(true);
       expect(rolePermissions('viewer')[k], k).toBe(false);
     }
-    expect(rolePermissions('owner').members).toBe(true);
-    expect(rolePermissions('editor').members).toBe(false);
-    expect(rolePermissions('viewer').members).toBe(false);
+    // The owner's keys (02/12/2026): no other role has them, and no adjustment grants them.
+    expect(OWNER_ONLY_PERMISSION_KEYS).toEqual(['office', 'deleteTasks', 'members']);
+    for (const k of OWNER_ONLY_PERMISSION_KEYS) {
+      expect(isOwnerOnlyPermission(k)).toBe(true);
+      expect(rolePermissions('owner')[k], k).toBe(true);
+      for (const role of ['partner', 'editor', 'viewer'] as const) {
+        expect(rolePermissions(role)[k], `${role} ${k}`).toBe(false);
+        expect(effectivePermissions(role, { [k]: true })[k], `${role} ${k}`).toBe(false);
+        expect(normalizePermissionOverrides(role, { [k]: true }), `${role} ${k}`).toEqual({});
+      }
+    }
+    expect(isOwnerOnlyPermission('finance')).toBe(false);
     for (const role of ['owner', 'editor', 'viewer'] as const) {
       for (const k of PERMISSION_KEYS.filter((key) => key.startsWith('page.'))) expect(rolePermissions(role)[k]).toBe(true);
     }
@@ -98,7 +109,8 @@ describe('permissions per person (spec §13.10)', () => {
   });
 
   it('lists what a change grants', () => {
-    expect(grantedPermissions(rolePermissions('viewer'), effectivePermissions('viewer', { office: true }))).toEqual(['office']);
+    expect(grantedPermissions(rolePermissions('viewer'), effectivePermissions('viewer', { finance: true }))).toEqual(['finance']);
+    expect(grantedPermissions(rolePermissions('viewer'), effectivePermissions('viewer', { office: true }))).toEqual([]);
     expect(grantedPermissions(rolePermissions('editor'), rolePermissions('viewer'))).toEqual([]);
   });
 

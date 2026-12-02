@@ -56,7 +56,7 @@ import { contacts, taskCategories, taskComments, taskEvents, taskFlowSteps, task
 import { now } from '../../lib/clock';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../lib/errors';
 import { likePattern } from '../../lib/sql';
-import type { TaskContext } from './access';
+import { assertCanEditTask, canEditTask, type TaskContext } from './access';
 import { listAttachments } from './attachments';
 import {
   decryptTaskText,
@@ -162,7 +162,13 @@ export async function getTaskDetail(ctx: TaskContext, id: string): Promise<TaskD
   const task = await selectTask(ctx, id);
   if (!task) throw new NotFoundError('Tarefa não encontrada');
   const [row] = await ctx.db
-    .select({ description: tasks.description, completedBy: tasks.completedBy, occurrenceOrigin: tasks.occurrenceOrigin })
+    .select({
+      description: tasks.description,
+      completedBy: tasks.completedBy,
+      occurrenceOrigin: tasks.occurrenceOrigin,
+      assigneeId: tasks.assigneeId,
+      createdBy: tasks.createdBy,
+    })
     .from(tasks)
     .where(taskKey(ctx, id));
   const series = task.occurrence?.origin === 'task' ? await loadTaskSeries(ctx, task.occurrence.recurringTaskId) : null;
@@ -181,6 +187,7 @@ export async function getTaskDetail(ctx: TaskContext, id: string): Promise<TaskD
     task.flow ? flowOfTask(ctx, id) : Promise.resolve(null),
     series ? toTaskRecurrence(ctx, series) : Promise.resolve(null),
   ]);
+  const canEdit = canEditTask(ctx, { assigneeId: row?.assigneeId ?? null, createdBy: row?.createdBy ?? null });
   const [description, texts] = await Promise.all([
     decryptTaskText(ctx.cipher, TASK_DESCRIPTION, row?.description ?? null),
     Promise.all(comments.map((c) => decryptTaskText(ctx.cipher, TASK_COMMENT_TEXT, c.text))),
@@ -193,11 +200,14 @@ export async function getTaskDetail(ctx: TaskContext, id: string): Promise<TaskD
     attachments,
     flowProgress,
     lockedFields: task.occurrence ? OCCURRENCE_LOCKED : [],
-    canReopen: canReopen(ctx, {
-      status: task.status,
-      completedBy: row?.completedBy ?? null,
-      occurrenceOrigin: row?.occurrenceOrigin ?? null,
-    }),
+    canEdit,
+    canReopen:
+      canEdit &&
+      canReopen(ctx, {
+        status: task.status,
+        completedBy: row?.completedBy ?? null,
+        occurrenceOrigin: row?.occurrenceOrigin ?? null,
+      }),
     recurrence,
   };
 }
@@ -767,6 +777,7 @@ export async function updateTask(
   { recurrence, applyTo, ...patch }: TaskPatch,
 ): Promise<TaskDetail> {
   const current = await getTaskRowOrThrow(ctx, id);
+  assertCanEditTask(ctx, current);
   if (current.occurrenceOrigin === 'registry' && (recurrence !== undefined || applyTo === 'series'))
     throw new ValidationError(REGISTRY_SERIES_MESSAGE);
   if (current.occurrenceOrigin === 'task' && (applyTo === 'series' || recurrence !== undefined))
@@ -838,6 +849,7 @@ export async function changeTaskStatus(
   // (no second event, no overwriting who concluded it and when).
   await ctx.db.select({ id: tasks.id }).from(tasks).where(taskKey(ctx, id)).for('update');
   const current = await getTaskRowOrThrow(ctx, id);
+  assertCanEditTask(ctx, current);
   let activated: string | null = null;
   if (current.status !== status) {
     const leavingConclusion = current.status === 'done';
@@ -911,8 +923,10 @@ export async function taskHistory(ctx: TaskContext, id: string): Promise<TaskHis
 // Subtasks and comments (any member)
 // ---------------------------------------------------------------------------
 
-async function touch(ctx: TaskContext, id: string) {
+/** `subtasks`: the change goes to the history too (every edit of a task leaves a trace, 02/12/2026). */
+async function touch(ctx: TaskContext, id: string, subtasks = false) {
   await ctx.db.update(tasks).set({ updatedAt: now() }).where(taskKey(ctx, id));
+  if (subtasks) await recordEvent(ctx, { taskId: id, kind: 'updated', data: { fields: ['subtasks'], changes: [] } });
 }
 
 /**
@@ -929,7 +943,7 @@ export async function addSubtask(
   taskId: string,
   input: SubtaskInput,
 ): Promise<TaskSubtask> {
-  await getTaskRowOrThrow(ctx, taskId);
+  assertCanEditTask(ctx, await getTaskRowOrThrow(ctx, taskId));
   const [existing] = await ctx.db
     .select({ n: childCount })
     .from(taskSubtasks)
@@ -942,7 +956,7 @@ export async function addSubtask(
     .insert(taskSubtasks)
     .values({ workspaceId: ctx.workspaceId, taskId, title: input.title })
     .returning();
-  await touch(ctx, taskId);
+  await touch(ctx, taskId, true);
   return toSubtask(row!);
 }
 
@@ -970,13 +984,14 @@ export async function updateSubtask(
   subtaskId: string,
   patch: SubtaskPatch,
 ): Promise<TaskSubtask> {
+  assertCanEditTask(ctx, await getTaskRowOrThrow(ctx, taskId));
   await getSubtaskOrThrow(ctx, taskId, subtaskId);
   const [row] = await ctx.db
     .update(taskSubtasks)
     .set(patch)
     .where(subtaskKey(ctx, taskId, subtaskId))
     .returning();
-  await touch(ctx, taskId);
+  await touch(ctx, taskId, true);
   return toSubtask(row!);
 }
 
@@ -985,9 +1000,10 @@ export async function deleteSubtask(
   taskId: string,
   subtaskId: string,
 ): Promise<void> {
+  assertCanEditTask(ctx, await getTaskRowOrThrow(ctx, taskId));
   await getSubtaskOrThrow(ctx, taskId, subtaskId);
   await ctx.db.delete(taskSubtasks).where(subtaskKey(ctx, taskId, subtaskId));
-  await touch(ctx, taskId);
+  await touch(ctx, taskId, true);
 }
 
 /** The author is always the member of the session (never taken from the request). */

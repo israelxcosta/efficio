@@ -190,8 +190,9 @@ function TaskSheet({ open, taskId, isNew, params, onClose, onCreated }: TaskShee
   } else if (!task || !options.data) {
     body = <DetailSkeleton />;
   } else {
-    const edit = editScopeOf(task, readOnly, scope);
-    title = <TaskTitle task={task} readOnly={readOnly} onStamp={setStamp} scope={edit.scope} locked={edit.locked.has('title')} />;
+    // Someone else's task: only the owner changes it (comments and attachments stay open).
+    const edit = editScopeOf(task, readOnly || !task.canEdit, scope);
+    title = <TaskTitle task={task} readOnly={readOnly || !task.canEdit} onStamp={setStamp} scope={edit.scope} locked={edit.locked.has('title')} />;
     body = <TaskDetailBody task={task} options={options.data} readOnly={readOnly} onStamp={setStamp} scope={scope} onScope={setScope} />;
     footer = <DetailFooter task={task} stamp={stamp} readOnly={readOnly} onClose={onClose} />;
   }
@@ -374,7 +375,9 @@ function TaskDetailBody({
   scope: ApplyScope;
   onScope: (scope: ApplyScope) => void;
 }) {
-  const edit = editScopeOf(task, readOnly, chosenScope);
+  // Fields, situation and subtasks: theirs only (`canEdit`); comments and attachments: any member.
+  const fixed = readOnly || !task.canEdit;
+  const edit = editScopeOf(task, fixed, chosenScope);
   const save = useAutosave(task, options, onStamp, edit.scope);
   const { can } = usePermissions();
   const mode = repeatModeOf(task);
@@ -407,14 +410,14 @@ function TaskDetailBody({
           endTime: task.endTime ?? '',
         }}
         options={options}
-        readOnly={readOnly}
+        readOnly={fixed}
         locked={locked}
         occurrence={registryOccurrence ? { targetDate: registryOccurrence.targetDate, legalDueDate: task.dueDate, task } : undefined}
         assigneeHint={assigneeSourceHint(task)}
         statusLockedReason={auditRecord && !task.canReopen ? 'Só quem concluiu ou um administrador pode reabrir.' : undefined}
         onOpenRecurring={registryOccurrence ? () => navigate(`/tarefas/recorrentes?recorrente=${registryOccurrence.recurringTaskId}`) : undefined}
         lockHint={mode === 'series' || mode === 'ended' ? (f) => (f === 'startDate' || f === 'dueDate' ? 'Vem da repetição.' : 'Mude em Esta e as próximas.') : undefined}
-        repeat={<TaskRepeatField task={task} today={options.today} readOnly={readOnly} canRegistry={can('registry') && can('page.recurring')} onSeriesSaved={() => onStamp('saved-series')} />}
+        repeat={<TaskRepeatField task={task} today={options.today} readOnly={fixed} canRegistry={can('registry') && can('page.recurring')} onSeriesSaved={() => onStamp('saved-series')} />}
         onStatus={(s) => {
           if (auditRecord && s !== 'done' && s !== 'canceled') setReopenTo(s as OpenTaskStatus);
           else void status.change(task, s, 'menu');
@@ -427,7 +430,7 @@ function TaskDetailBody({
       <Field label="Descrição">
         <Textarea
           value={description}
-          disabled={readOnly}
+          disabled={fixed}
           rows={3}
           maxLength={5000}
           placeholder="Descreva o que precisa ser feito…"
@@ -439,9 +442,9 @@ function TaskDetailBody({
           className="field-sizing-content min-h-20"
         />
       </Field>
-      <SubtaskList task={task} readOnly={readOnly} />
+      <SubtaskList task={task} readOnly={fixed} />
       <AttachmentList task={task} readOnly={readOnly} today={options.today} />
-      <DeliveryHistory taskId={task.id} readOnly={readOnly} />
+      <DeliveryHistory taskId={task.id} readOnly={fixed} />
       <CommentThread task={task} me={options.me} readOnly={readOnly} />
       <TaskTimeline task={task} />
       <ReopenDialog
@@ -978,6 +981,7 @@ function DetailFooter({ task, stamp, readOnly, onClose }: { task: TaskDetail; st
     // Only an inactive subscription (billing on) makes a task read-only for a member.
     return subscriptionReason ? <p className="mr-auto text-caption text-muted">{subscriptionReason}</p> : null;
   }
+  if (!task.canEdit) return <p className="mr-auto text-caption text-muted">Só o proprietário altera tarefas de outras pessoas.</p>;
   return (
     <>
       <SavedStamp state={stamp} />

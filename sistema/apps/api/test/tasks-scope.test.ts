@@ -468,9 +468,9 @@ describe('tasks: every query filters by the workspace', () => {
     const detail = await run(carlaCtx, (c) => recurring.occurrenceDetail(c, das.id, '2026-10'));
     expect(detail.cells).toHaveLength(1);
     const occurrence = detail.cells[0]!.taskId;
-    await run(carlaCtx, (c) => service.updateTask(c, occurrence, taskUpdateSchema.parse({ assigneeId: ana.userId })));
     await run(carlaCtx, (c) => service.changeTaskStatus(c, occurrence, 'done'));
     await run(anaCtx, (c) => service.changeTaskStatus(c, occurrence, 'todo', 'Guia emitida com valor errado'));
+    await run(carlaCtx, (c) => service.updateTask(c, occurrence, taskUpdateSchema.parse({ assigneeId: ana.userId })));
     for (const query of [
       { competence: '2026-10' },
       { competence: '2026-10', taxRegime: 'simples_nacional', departmentId: fiscal.id, assigneeId: ana.userId, recurringTaskId: das.id },

@@ -54,7 +54,7 @@ import { requirePermission } from '../../lib/permissions';
 import { rateLimited } from '../../lib/platform';
 import { requestContext } from '../../lib/request-context';
 import { idParams } from '../common/params';
-import { requireTaskPermission, runTasks, taskGuards } from './access';
+import { requireOwner, requireTaskPermission, runTasks, taskGuards } from './access';
 import { addAttachment, deleteAttachment, downloadAttachment, listAttachments } from './attachments';
 import { syncAttachment } from '../drive/service';
 import { runInBackground } from '../open-finance/webhooks';
@@ -157,7 +157,8 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/members', async (req) => run(req, (ctx) => listMembers(ctx)));
   app.put(
     '/members/:userId/department',
-    { ...registry, schema: { params: memberParams, body: memberDepartmentSchema } },
+    // The department of each person: the owner's alone (02/12/2026).
+    { onRequest: requireOwner, schema: { params: memberParams, body: memberDepartmentSchema } },
     async (req) =>
       run(req, (ctx) => setMemberDepartment(ctx, req.params.userId, req.body.departmentId)),
   );

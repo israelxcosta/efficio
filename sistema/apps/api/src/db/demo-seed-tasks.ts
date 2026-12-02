@@ -354,13 +354,14 @@ export async function seedTasks(
     await task('owner', { title: 'Treinamento da equipe: novo leiaute do eSocial' });
     await task('owner', { title: 'Organizar o arquivo físico de 2024', priority: 'low' });
 
-    // Concluded by someone other than the assignee: Ana closes one of Israel's.
-    const nota = await task('owner', {
+    // Concluded by someone other than the assignee: Israel closes one of Ana's (someone else's task:
+    // only the owner changes it, 02/12/2026).
+    const nota = await task('ana', {
       title: 'Enviar notas fiscais de serviço ao cliente',
       clientId: client('Ju Prado Design'),
       dueDate: day(-1),
     });
-    await changeTaskStatus(as('ana'), nota.id, 'done');
+    await changeTaskStatus(as('owner'), nota.id, 'done');
 
     // --- rework (migration 0020): corrections redone for three clients, opened on past days so they fall
     // in the score's windows (90 days and 12 months): Rota Sul 2 + 1, Pão Quente 1 + 1, Ju Prado 1.

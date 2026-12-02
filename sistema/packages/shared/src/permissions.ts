@@ -47,6 +47,19 @@ export type PermissionMap = Record<PermissionKey, boolean>;
 /** The adjustments of a member: only the keys that differ from the role's default. */
 export type PermissionOverrides = Partial<Record<PermissionKey, boolean>>;
 
+/**
+ * Keys of the owner ("usuário master") alone (02/12/2026): the office's registry, contract, onboarding
+ * and standard messages (`office`), deleting tasks and other people's content (`deleteTasks`), and the
+ * members with their data and departments (`members`). No role has them and no adjustment grants them.
+ */
+export const OWNER_ONLY_PERMISSION_KEYS = ['office', 'deleteTasks', 'members'] as const satisfies readonly PermissionKey[];
+const OWNER_ONLY: ReadonlySet<PermissionKey> = new Set(OWNER_ONLY_PERMISSION_KEYS);
+const ownerOnlyOff = Object.fromEntries(OWNER_ONLY_PERMISSION_KEYS.map((k) => [k, false])) as Record<(typeof OWNER_ONLY_PERMISSION_KEYS)[number], false>;
+
+export function isOwnerOnlyPermission(key: PermissionKey): boolean {
+  return OWNER_ONLY.has(key);
+}
+
 export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   finance: 'Financeiro',
   clients: 'Cadastro dos clientes',
@@ -74,12 +87,12 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string | null> = {
   registry:
     'Cria e edita departamentos, categorias, tarefas recorrentes, modelos de processo e sindicatos; define os responsáveis dos clientes e o departamento de cada pessoa.',
   deleteRegistry: 'Exclui departamentos, categorias, tarefas recorrentes sem histórico, modelos de processo e sindicatos.',
-  deleteTasks: 'Exclui tarefas, processos e anexos de outras pessoas. Sem esta permissão, a pessoa cancela a tarefa.',
+  deleteTasks: 'Exclui tarefas, processos e comentários ou anexos de outras pessoas. Só o dono.',
   reopenOthers:
     'Reabre, com motivo, tarefas recorrentes concluídas por outra pessoa (na auditoria, nas listas e no detalhe). As próprias conclusões, todos reabrem.',
   clientCredentials:
     'Revela o código de acesso do Simples Nacional e a senha do contador na ficha do cliente. Cada visualização fica registrada.',
-  office: 'Edita os dados do escritório, a logo e o modelo de contrato.',
+  office: 'Edita os dados do escritório, a logo, o contrato, o onboarding e as mensagens padrão. Só o dono.',
   members: 'Convida, muda o papel, remove pessoas e ajusta permissões. Ninguém concede o que não tem.',
   'page.audit': null,
   'page.recurring': null,
@@ -92,10 +105,10 @@ export const PERMISSION_DESCRIPTIONS: Record<PermissionKey, string | null> = {
 const allPages = { 'page.audit': true, 'page.recurring': true, 'page.processes': true, 'page.clients': true, 'page.reports': true, 'page.registry': true } as const;
 
 /**
- * Defaults of each role: the behavior of phases 1 and 2. Administrators (owner and editor) keep the
- * finances, the registries, the deletions, the clients' accesses and the office; only the owner manages
- * members. The collaborator (`viewer`) uses the whole task area. Everyone edits the clients' registry
- * (`clients`: registration and fiscal data, documents; the office's team works on the clients), which
+ * Defaults of each role: the behavior of phases 1 and 2. Administrators keep the finances, the
+ * registries and the clients' accesses; the office, deleting tasks and the members are the owner's
+ * alone (OWNER_ONLY_PERMISSION_KEYS). The collaborator (`viewer`) uses the whole task area. Everyone
+ * edits the clients' registry (`clients`: registration and fiscal data, documents; the office's team works on the clients), which
  * the owner may turn off per person.
  */
 export const ROLE_PERMISSION_DEFAULTS: Record<MemberRole, PermissionMap> = {
@@ -111,16 +124,16 @@ export const ROLE_PERMISSION_DEFAULTS: Record<MemberRole, PermissionMap> = {
     members: true,
     ...allPages,
   },
-  // Sócio: everything but members and permissions, which only the owner manages (02/12/2026).
+  // Sócio: everything but the owner's keys (OWNER_ONLY_PERMISSION_KEYS, 02/12/2026).
   partner: {
     finance: true,
     clients: true,
     registry: true,
     deleteRegistry: true,
-    deleteTasks: true,
+    deleteTasks: false,
     reopenOthers: true,
     clientCredentials: true,
-    office: true,
+    office: false,
     members: false,
     ...allPages,
   },
@@ -129,10 +142,10 @@ export const ROLE_PERMISSION_DEFAULTS: Record<MemberRole, PermissionMap> = {
     clients: true,
     registry: true,
     deleteRegistry: true,
-    deleteTasks: true,
+    deleteTasks: false,
     reopenOthers: true,
     clientCredentials: true,
-    office: true,
+    office: false,
     members: false,
     ...allPages,
   },
@@ -186,8 +199,8 @@ export function normalizePermissionOverrides(role: MemberRole, overrides: unknow
   const defaults = rolePermissions(role);
   const out: PermissionOverrides = {};
   for (const [key, value] of Object.entries(sanitizePermissionOverrides(overrides)) as [PermissionKey, boolean][]) {
-    // Members and permissions belong to the owner alone (02/12/2026): never granted to anyone else.
-    if (key === 'members') continue;
+    // The owner's keys (02/12/2026): never granted to anyone else.
+    if (OWNER_ONLY.has(key)) continue;
     if (defaults[key] !== value) out[key] = value;
   }
   return out;
@@ -198,8 +211,8 @@ export function effectivePermissions(role: MemberRole | string | null | undefine
   if (role === 'owner') return rolePermissions('owner');
   const base = rolePermissions(role);
   if (!role || !(role in ROLE_PERMISSION_DEFAULTS)) return base;
-  // Only the owner manages members and permissions, whatever an older row stored.
-  return { ...base, ...sanitizePermissionOverrides(overrides), members: false };
+  // The owner's keys stay off, whatever an older row stored.
+  return { ...base, ...sanitizePermissionOverrides(overrides), ...ownerOnlyOff };
 }
 
 /** Keys whose effective value goes from false to true (what a change grants). */

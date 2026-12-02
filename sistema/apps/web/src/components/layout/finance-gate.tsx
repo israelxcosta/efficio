@@ -35,7 +35,7 @@ export function adminsToAsk(members: Pick<TaskMember, 'name' | 'role' | 'isAdmin
 /** Text of a Gestão page hidden by a `page.*` key (spec §13.10). */
 export const HIDDEN_PAGE_REASON = 'Esta página foi ocultada para você pelos administradores do espaço.';
 /** Text of the contract template editor without the `office` key. */
-export const OFFICE_ONLY_REASON = 'Os dados do escritório e o modelo de contrato são restritos aos administradores do espaço.';
+export const OFFICE_ONLY_REASON = 'Os dados do escritório, o contrato, o onboarding e as mensagens padrão são restritos ao proprietário do escritório.';
 
 /**
  * "Acesso restrito" at the same URL (no redirect). Finance pages by default; also the Gestão pages a
