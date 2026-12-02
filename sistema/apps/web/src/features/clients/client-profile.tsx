@@ -78,7 +78,15 @@ export function ClientProfile({ client: c, contractExtra, showContacts = true, s
         <ProfileItem label="Atividade principal (CNAE)">{c.mainActivity}</ProfileItem>
         {showContacts ? (
           <>
-            <ProfileItem label="E-mail">{c.email}</ProfileItem>
+            <ProfileItem label="E-mail">
+              {c.email || c.extraEmails.length ? (
+                <span className="flex flex-col">
+                  {[c.email, ...c.extraEmails].filter(Boolean).map((m) => (
+                    <span key={m} className="break-all">{m}</span>
+                  ))}
+                </span>
+              ) : null}
+            </ProfileItem>
             <ProfileItem label="Telefone">{c.phone ? formatPhone(c.phone) : null}</ProfileItem>
           </>
         ) : null}

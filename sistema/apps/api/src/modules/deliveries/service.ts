@@ -14,6 +14,7 @@ import {
   formatMonthKey,
   TASK_TIME_ZONE,
   dateInTimeZone,
+  splitExtraEmails,
   whatsappGroupLink,
   type deliveryInputSchema,
   type DeliveryCreated,
@@ -177,9 +178,11 @@ async function destination(cipher: FieldCipher, client: Awaited<ReturnType<typeo
   const name = company ? clientName : await cipher.decrypt(CONTACTS, 'responsibleName', client.responsibleName);
   if (channel === 'email') {
     const raw = await cipher.decrypt(CONTACTS, company ? 'email' : 'responsibleEmail', company ? client.email : client.responsibleEmail);
-    const to = raw?.trim().toLowerCase();
-    if (!to) throw new ValidationError(`O cadastro do cliente não tem e-mail ${company ? 'da empresa' : 'do responsável'}.`);
-    return { to, name };
+    // The company's e-mail goes with its extra ones (owner, 02/12/2026): one message per address.
+    const extra = company ? splitExtraEmails(await cipher.decrypt(CONTACTS, 'extraEmails', client.extraEmails)) : [];
+    const list = [...new Set([raw, ...extra].map((e) => e?.trim().toLowerCase()).filter((e): e is string => Boolean(e)))];
+    if (list.length === 0) throw new ValidationError(`O cadastro do cliente não tem e-mail ${company ? 'da empresa' : 'do responsável'}.`);
+    return { to: list.join(', '), emails: list, name };
   }
   const raw = await cipher.decrypt(CONTACTS, company ? 'phone' : 'responsiblePhone', company ? client.phone : client.responsiblePhone);
   const to = raw ? whatsappNumber(raw) : null;
@@ -273,7 +276,10 @@ export async function createDelivery(
     };
     message = deliveryEmailText(email);
     // Inside the transaction: if the e-mail cannot go, nothing is recorded (nor the task concluded).
-    await options.mailer.send({ to: dest.to, subject: messages.subject, text: message, html: deliveryEmailHtml(email), replyTo: office?.email ?? undefined });
+    const html = deliveryEmailHtml(email);
+    for (const to of dest.emails ?? [dest.to]) {
+      await options.mailer.send({ to, subject: messages.subject, text: message, html, replyTo: office?.email ?? undefined });
+    }
   } else {
     message = messages.whatsapp;
     openUrl = input.recipient === 'group' ? dest.to : `https://wa.me/${dest.to}?text=${encodeURIComponent(message)}`;

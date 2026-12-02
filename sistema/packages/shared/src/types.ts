@@ -276,6 +276,8 @@ export interface Client {
   responsiblePhone: string | null;
   /** Invite link of the client's WhatsApp group (deliveries by WhatsApp). */
   whatsappGroup: string | null;
+  /** Extra recipients of the deliveries by e-mail (besides `email`). */
+  extraEmails: string[];
   taxRegime: TaxRegime;
   /** Only for the Simples Nacional. */
   simplesAnnex: SimplesAnnex | null;

@@ -8,12 +8,15 @@ import {
   FileClock,
   Info,
   KeyRound,
+  Plus,
   TriangleAlert,
   UserRound,
+  X,
 } from 'lucide-react';
 import type { z } from 'zod';
 import {
   BR_STATES,
+  MAX_EXTRA_EMAILS,
   SIMPLES_ACCESS_REGIMES,
   SIMPLES_ANNEXES,
   SIMPLES_ANNEX_LABELS,
@@ -95,6 +98,7 @@ function defaults(c?: Client | null): FormIn {
     openedAt: c?.openedAt ?? '',
     mainActivity: c?.mainActivity ?? '',
     email: c?.email ?? '',
+    extraEmails: c?.extraEmails ?? [],
     phone: c?.phone ? formatPhone(c.phone) : '',
     responsibleName: c?.responsibleName ?? '',
     responsibleEmail: c?.responsibleEmail ?? '',
@@ -417,22 +421,35 @@ export function ClientSheet({
             })}
           />
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="E-mail da empresa" error={e.email?.message}>
+        <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
+          <div className="flex flex-col gap-2">
+            <Field label="E-mail da empresa" error={e.email?.message}>
+              <Controller
+                control={control}
+                name="email"
+                render={({ field }) => (
+                  <Input
+                    type="email"
+                    placeholder="contato@empresa.com.br"
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+            </Field>
             <Controller
               control={control}
-              name="email"
+              name="extraEmails"
               render={({ field }) => (
-                <Input
-                  type="email"
-                  placeholder="contato@empresa.com.br"
-                  value={field.value ?? ''}
+                <ExtraEmails
+                  value={field.value ?? []}
                   onChange={field.onChange}
-                  onBlur={field.onBlur}
+                  errors={e.extraEmails as unknown as ({ message?: string } | undefined)[] | { message?: string } | undefined}
                 />
               )}
             />
-          </Field>
+          </div>
           <Field label="Telefone da empresa" error={e.phone?.message}>
             {masked('phone', formatPhone, { placeholder: '(00) 0000-0000', inputMode: 'tel' })}
           </Field>
@@ -751,5 +768,57 @@ export function ClientSheet({
         <button type="submit" hidden />
       </form>
     </Sheet>
+  );
+}
+
+/** Extra e-mails of the company (the deliveries by e-mail go to all of them), each with its remove button. */
+function ExtraEmails({
+  value,
+  onChange,
+  errors,
+}: {
+  value: string[];
+  onChange: (next: string[]) => void;
+  errors: ({ message?: string } | undefined)[] | { message?: string } | undefined;
+}) {
+  const itemError = (i: number) => (Array.isArray(errors) ? errors[i]?.message : undefined);
+  const listError = !Array.isArray(errors) ? errors?.message : undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      {value.map((email, i) => (
+        <div key={i} className="flex flex-col gap-1">
+          <div className="flex items-center gap-1.5">
+            <Input
+              type="email"
+              placeholder="outro@empresa.com.br"
+              aria-label={`E-mail adicional ${i + 1}`}
+              value={email}
+              autoFocus={email === '' && i === value.length - 1}
+              onChange={(ev) => onChange(value.map((v, j) => (j === i ? ev.target.value : v)))}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Remover e-mail adicional ${i + 1}`}
+              onClick={() => onChange(value.filter((_, j) => j !== i))}
+            >
+              <X />
+            </Button>
+          </div>
+          {itemError(i) ? <p className="text-mini text-danger">{itemError(i)}</p> : null}
+        </div>
+      ))}
+      {listError ? <p className="text-mini text-danger">{listError}</p> : null}
+      {value.length < MAX_EXTRA_EMAILS ? (
+        <button
+          type="button"
+          onClick={() => onChange([...value, ''])}
+          className="flex w-fit items-center gap-1 text-mini font-medium text-brand-text hover:underline"
+        >
+          <Plus className="size-3.5" /> Adicionar e-mail
+        </button>
+      ) : null}
+    </div>
   );
 }

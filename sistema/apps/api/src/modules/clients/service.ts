@@ -23,6 +23,8 @@ import {
   type clientRegistrationInputSchema,
   type ClientUnionRef,
   type TaxRegime,
+  joinExtraEmails,
+  splitExtraEmails,
 } from '@effinance/shared';
 import type { z } from 'zod';
 import type { DbExecutor } from '../../db/client';
@@ -82,7 +84,14 @@ const CLIENT_INPUT_ENCRYPTED_FIELDS = [
   'responsibleEmail',
   'responsiblePhone',
   'whatsappGroup',
+  'extraEmails',
 ] as const satisfies readonly (keyof ClientInput)[];
+
+/** `extraEmails` of an input in its stored form: absent stays absent (keep). */
+function storedExtraEmails<T extends { extraEmails?: string[] | undefined }>(input: T): Omit<T, 'extraEmails'> & { extraEmails?: string | null } {
+  const { extraEmails, ...rest } = input;
+  return extraEmails === undefined ? rest : { ...rest, extraEmails: joinExtraEmails(extraEmails) };
+}
 
 function toFee(row: ClientFeeRow, contractStart: string): ClientFee {
   return {
@@ -136,6 +145,7 @@ async function toClient(
     responsibleEmail: plain.responsibleEmail,
     responsiblePhone: plain.responsiblePhone,
     whatsappGroup: plain.whatsappGroup,
+    extraEmails: splitExtraEmails(plain.extraEmails),
     taxRegime: plain.taxRegime!,
     simplesAnnex: plain.simplesAnnex,
     contractStartDate: contractStart,
@@ -256,7 +266,8 @@ async function encryptClientInput(cipher: FieldCipher, input: ClientInput) {
     documents: _documents,
     ...base
   } = input;
-  const encrypted = await cipher.encryptFields(TABLE, base, CLIENT_INPUT_ENCRYPTED_FIELDS);
+  const stored = storedExtraEmails(base);
+  const encrypted = await cipher.encryptFields(TABLE, stored, CLIENT_INPUT_ENCRYPTED_FIELDS as readonly (keyof typeof stored & string)[]);
   const fiscal = await fiscalColumns(cipher, {
     stateRegistration,
     stateRegistrationExempt,
@@ -447,7 +458,8 @@ export async function updateClientRegistration(
   }
 
   const cipher = await getCipher(workspaceId);
-  const { stateRegistration, stateRegistrationExempt, municipalRegistration, ...base } = patch;
+  const { stateRegistration, stateRegistrationExempt, municipalRegistration, ...withList } = patch;
+  const base = storedExtraEmails(withList);
   const encrypted = await cipher.encryptFields(
     TABLE,
     base as Record<string, unknown>,

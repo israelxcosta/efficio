@@ -522,6 +522,8 @@ export const contacts = pgTable(
     responsiblePhone: text(),
     /** Invite link of the client's WhatsApp group (migration 0034), encrypted. */
     whatsappGroup: text(),
+    /** Extra e-mails for the deliveries, one per line (encrypted; migration 0038). */
+    extraEmails: text(),
     taxRegime: text().$type<TaxRegime>(),
     simplesAnnex: text().$type<SimplesAnnex>(),
     contractStartDate: calendarDate(),
@@ -602,7 +604,7 @@ export const contacts = pgTable(
     check(
       'contacts_encrypted_fields_chk',
       sql.join(
-        [t.document, t.email, t.phone, t.zipCode, t.street, t.number, t.complement, t.district, t.notes, t.responsibleName, t.responsibleEmail, t.responsiblePhone, t.inactivationNotes, t.whatsappGroup].map(
+        [t.document, t.email, t.phone, t.zipCode, t.street, t.number, t.complement, t.district, t.notes, t.responsibleName, t.responsibleEmail, t.responsiblePhone, t.inactivationNotes, t.whatsappGroup, t.extraEmails].map(
           (c) => sql`(${c} = '' or ${c} ~ ${sql.raw(`'${ENCRYPTED_FIELD_PATTERN}'`)})`,
         ),
         sql` and `,

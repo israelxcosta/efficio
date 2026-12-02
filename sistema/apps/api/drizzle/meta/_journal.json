@@ -267,6 +267,13 @@
       "when": 1796233800106,
       "tag": "0037_task_category_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796240741622,
+      "tag": "0038_client_extra_emails",
+      "breakpoints": true
     }
   ]
 }

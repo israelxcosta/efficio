@@ -229,3 +229,35 @@ describe('delivery e-mail HTML', () => {
     expect(html).toContain('2 KB');
   });
 });
+
+describe('extra e-mails of the company (owner, 02/12/2026)', () => {
+  it('the delivery by e-mail goes to the company e-mail and every extra one, one message each; stored encrypted', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const clientId = await clientWithContacts(ana, { extraEmails: ['Contabil@Aurora.com.br', '', 'financeiro@aurora.com.br', 'contabil@aurora.com.br'] });
+    const client = (await ana.get(`/clients/${clientId}`)).body;
+    expect(client.extraEmails).toEqual(['contabil@aurora.com.br', 'financeiro@aurora.com.br']);
+    const [row] = (await admin().execute(sql`select extra_emails from contacts where id = ${clientId}`)) as unknown as { extra_emails: string }[];
+    expect(row!.extra_emails).toMatch(/^v1\./);
+
+    // Wrong address or more than five: refused. The registration PATCH changes the list; absent keeps it.
+    expect((await ana.patch(`/clients/${clientId}/registration`, { extraEmails: ['nao-e-email'] })).status).toBe(400);
+    const six = Array.from({ length: 6 }, (_, i) => `p${i}@aurora.com.br`);
+    expect((await ana.patch(`/clients/${clientId}/registration`, { extraEmails: six })).status).toBe(400);
+    expect((await ana.patch(`/clients/${clientId}/registration`, { extraEmails: ['contabil@aurora.com.br', 'dono@aurora.com.br'] })).status).toBe(200);
+    expect((await ana.patch(`/clients/${clientId}/registration`, { phone: '(19) 3232-1010' })).status).toBe(200);
+    expect((await ana.get(`/clients/${clientId}`)).body.extraEmails).toEqual(['contabil@aurora.com.br', 'dono@aurora.com.br']);
+
+    const { taskId, fileId } = await taskWithFile(ana, clientId);
+    const res = await ana.post(`/tasks/${taskId}/deliveries`, { channel: 'email', recipient: 'company', attachmentIds: [fileId], conclude: false });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.delivery.to).toBe('financeiro@aurora.com.br, contabil@aurora.com.br, dono@aurora.com.br');
+    expect(outbox().map((m) => m.to)).toEqual(['financeiro@aurora.com.br', 'contabil@aurora.com.br', 'dono@aurora.com.br']);
+    expect(new Set(outbox().map((m) => m.text)).size).toBe(1);
+
+    // Without the company e-mail, the extra ones still receive.
+    outbox().length = 0;
+    expect((await ana.patch(`/clients/${clientId}/registration`, { email: null })).status).toBe(200);
+    expect((await ana.post(`/tasks/${taskId}/deliveries`, { channel: 'email', recipient: 'company', attachmentIds: [fileId], conclude: false })).status).toBe(201);
+    expect(outbox().map((m) => m.to)).toEqual(['contabil@aurora.com.br', 'dono@aurora.com.br']);
+  });
+});

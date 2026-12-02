@@ -286,6 +286,30 @@ const optionalPhone = () =>
     .transform((v) => (v ? onlyDigits(v) : null))
     .refine((v) => v === null || isValidPhone(v), { message: 'Telefone inválido' });
 
+/** Most extra recipients of the deliveries by e-mail. */
+export const MAX_EXTRA_EMAILS = 5;
+
+/**
+ * Extra e-mails of the company (owner, 02/12/2026): the deliveries by e-mail go to the company's e-mail
+ * and to these. Blank items are dropped, repeated ones merged; absent keeps what is stored.
+ */
+const extraEmails = () =>
+  z
+    .array(z.union([z.email({ message: 'E-mail inválido' }).max(254, { message: 'E-mail inválido' }), z.literal('')]))
+    .nullish()
+    .transform((v) => (v === undefined ? undefined : [...new Set((v ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean))]))
+    .refine((v) => v === undefined || v.length <= MAX_EXTRA_EMAILS, { message: `Até ${MAX_EXTRA_EMAILS} e-mails adicionais` });
+
+/** The extra e-mails as stored (one per line, encrypted as a single field); null when none. */
+export function joinExtraEmails(list: readonly string[]): string | null {
+  return list.length ? list.join('\n') : null;
+}
+
+/** The stored extra e-mails as a list. */
+export function splitExtraEmails(value: string | null | undefined): string[] {
+  return (value ?? '').split('\n').map((e) => e.trim()).filter(Boolean);
+}
+
 /** The client's WhatsApp group: its invite link (`chat.whatsapp.com/…`), the only address that opens a group. */
 const optionalWhatsappGroup = () =>
   z
@@ -448,6 +472,7 @@ const clientFields = {
     /** CNAE principal, e.g. "6920-6/01 — Atividades de contabilidade". */
     mainActivity: optionalText(200),
     email: optionalEmail(),
+    extraEmails: extraEmails(),
     phone: optionalPhone(),
     responsibleName: optionalText(120),
     responsibleEmail: optionalEmail(),
@@ -516,6 +541,7 @@ export const CLIENT_REGISTRATION_FIELDS = [
   'openedAt',
   'mainActivity',
   'email',
+  'extraEmails',
   'phone',
   'responsibleName',
   'responsibleEmail',
