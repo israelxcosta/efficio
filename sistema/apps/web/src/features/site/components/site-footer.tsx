@@ -22,9 +22,9 @@ const BIG_LINKS: { id: string; label: string }[][] = [
 function Wordmark() {
   const group = (
     <span className="site-mark__group">
-      <span>efficio</span>
-      <span>efficio</span>
-      <span>efficio</span>
+      <span>efficio<sup className="site-reg">®</sup></span>
+      <span>efficio<sup className="site-reg">®</sup></span>
+      <span>efficio<sup className="site-reg">®</sup></span>
     </span>
   );
   return (
@@ -83,7 +83,8 @@ export function SiteFooter() {
 
         <div className="site-footer__base">
           <p className="site-footer__fine">
-            {OFFICE.name} · Registro {OFFICE.crc}. Telas do portal do cliente (em preparação) com dados de exemplo.
+            {OFFICE.name} · CNPJ {OFFICE.cnpj} · Contador responsável {OFFICE.crc}. Efficio® é marca registrada no INPI. Telas do
+            portal do cliente (em preparação) com dados de exemplo.
           </p>
           <p className="site-footer__fine">
             © {year} {OFFICE.name}. Todos os direitos reservados.

@@ -1,26 +1,20 @@
 // Conteúdo do site público do escritório (rota `/` para visitantes e `/site` para todos).
 //
-// ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
-// │ DADOS DO ESCRITÓRIO — PREENCHER ANTES DE PUBLICAR                                            │
-// │ Todos os campos de OFFICE abaixo são EXEMPLOS fictícios. Troque pelos dados reais: eles      │
-// │ aparecem no contato, no rodapé e nos links de WhatsApp e e-mail. Nada mais na página traz    │
-// │ telefone, endereço, CRC ou e-mail.                                                           │
-// └──────────────────────────────────────────────────────────────────────────────────────────────┘
+// Dados do escritório (informados pelo dono em 02/12/2026). Aparecem no contato, no rodapé e nos links
+// de WhatsApp e e-mail; nada mais na página traz telefone, endereço, CNPJ, CRC ou e-mail.
 
 export const OFFICE = {
   name: 'Efficio Contabilidade',
-  /** EXEMPLO — registro do escritório no Conselho Regional de Contabilidade (ex.: "CRC-SP 000000/O-0"). */
-  crc: 'CRC-UF 000000/O-0',
-  /** EXEMPLO — WhatsApp só com dígitos: 55 + DDD + número (ex.: "5511912345678"). */
-  whatsapp: '5500000000000',
-  /** EXEMPLO — o mesmo número como aparece na página. */
-  whatsappLabel: '(00) 00000-0000',
-  /** EXEMPLO — e-mail de atendimento. */
-  email: 'contato@seudominio.com.br',
-  /** EXEMPLO — endereço do escritório. */
-  address: 'Rua Exemplo, 000, Bairro, Cidade – UF',
-  /** EXEMPLO — horário de atendimento. */
-  hours: 'Segunda a sexta, das 8h às 18h',
+  cnpj: '60.020.568/0001-04',
+  /** Registro do contador responsável no Conselho Regional de Contabilidade. */
+  crc: 'CRC SP-325904/O-0',
+  /** WhatsApp só com dígitos: 55 + DDD + número. */
+  whatsapp: '5519996859637',
+  /** O mesmo número como aparece na página. */
+  whatsappLabel: '(19) 99685-9637',
+  email: 'contato@efficio.com.br',
+  address: 'Av. Padre Jaime, 1865, Sala 12, Mogi Guaçu – SP, CEP 13844-070',
+  hours: 'Segunda a sexta, das 08h00 às 18h00',
 } as const;
 
 /** Link do WhatsApp com a mensagem já escrita (abre o app; nada é enviado sem a pessoa confirmar). */
@@ -57,7 +51,7 @@ export const GUARANTEES = [
   { id: 'entregas', title: 'Guias por e-mail e WhatsApp', caption: 'Cada uma com o seu prazo' },
   { id: 'lgpd', title: 'Seus dados protegidos', caption: 'Tratamento conforme a LGPD' },
   { id: 'whatsapp', title: 'Atendimento pelo WhatsApp', caption: OFFICE.hours },
-  { id: 'crc', title: 'Registro no CRC', caption: OFFICE.crc },
+  { id: 'crc', title: 'Contador responsável', caption: OFFICE.crc },
 ] as const;
 
 /** Os dois prazos que organizam o mês (os mesmos da rotina em STEPS), em números grandes. */

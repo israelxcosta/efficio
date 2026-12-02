@@ -87,7 +87,7 @@ export function SiteHero() {
         <div className="site-hero__content">
           <div className="site-hero__text">
             <p className="site-badge">
-              Escritório de contabilidade <span aria-hidden>·</span> {OFFICE.crc}
+              Escritório de contabilidade <span aria-hidden>·</span> Contador responsável {OFFICE.crc}
             </p>
             <h1 id="hero-title" className="site-h1 site-hero__title" tabIndex={-1} data-section-heading>
               Sua empresa em dia com o fisco, sem papel na mesa

@@ -80,6 +80,10 @@ export function ContactSection({ subject, onSubjectChange }: { subject: string; 
               <dt>Endereço</dt>
               <dd>{OFFICE.address}</dd>
             </div>
+            <div>
+              <dt>CNPJ</dt>
+              <dd>{OFFICE.cnpj}</dd>
+            </div>
           </dl>
           <div className="site-contact__client">
             <p>

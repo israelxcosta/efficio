@@ -95,7 +95,7 @@ export function SiteHeader() {
             window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
           }}
         >
-          efficio
+          efficio<sup className="site-reg">®</sup>
         </a>
 
         <nav className="site-nav" aria-label="Seções do site">

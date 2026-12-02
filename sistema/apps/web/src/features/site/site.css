@@ -476,6 +476,16 @@
   height: var(--header-h);
   padding-inline: var(--page-pad);
 }
+/* Registered trademark (INPI): small, raised, not counted in the wordmark's letter spacing. */
+.site-reg {
+  font-size: 0.38em;
+  letter-spacing: 0;
+  vertical-align: super;
+  line-height: 0;
+  margin-left: 0.08em;
+  font-weight: 500;
+}
+
 .site-logo {
   justify-self: start;
   padding: 6px 0;
