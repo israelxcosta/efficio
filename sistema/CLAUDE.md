@@ -39,6 +39,8 @@ Mapa detalhado (módulos, fluxo de uma requisição, armadilhas e onde mexer par
   SIEG, Veri): o que falta na operação do escritório (só analisa).
 - `especialista-bpo-financeiro` — sênior em BPO financeiro (pagar/receber do cliente, conciliação, DRE, bancos
   com API de boleto/Pix): o Efficio como plataforma de BPO (só analisa).
+- `especialista-portal-cliente-contabil` — sênior em sistemas contábeis e portais do cliente (Onvio, Gestta,
+  Acessórias): projeta o portal do Efficio (acesso, documentos, calendário, pendências, solicitações, admissão).
 - `especialista-gestao-escritorio-receita` — sênior em gestão do negócio contábil: precificação, rentabilidade,
   CRM comercial, retenção e NPS (só analisa).
 
