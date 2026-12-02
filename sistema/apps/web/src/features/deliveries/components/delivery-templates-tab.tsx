@@ -94,8 +94,8 @@ export function DeliveryTemplatesTab() {
             <Field label="Assunto" error={errors.emailSubject}>
               <Input maxLength={200} {...bind('emailSubject')} />
             </Field>
-            <Field label="Texto" error={errors.emailBody}>
-              <Textarea rows={9} maxLength={5000} className="field-sizing-content min-h-40" {...bind('emailBody')} />
+            <Field label="Mensagem" error={errors.emailBody}>
+              <Textarea rows={5} maxLength={5000} className="field-sizing-content min-h-28" {...bind('emailBody')} />
             </Field>
             <Field label="Assinatura" error={errors.signature}>
               <Textarea rows={3} maxLength={1000} className="field-sizing-content min-h-20" {...bind('signature')} />

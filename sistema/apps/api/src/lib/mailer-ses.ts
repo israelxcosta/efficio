@@ -15,7 +15,7 @@ export async function createSesMailer(options: { from: string; region?: string }
           Content: {
             Simple: {
               Subject: { Data: oneLine(message.subject), Charset: 'UTF-8' },
-              Body: { Text: { Data: message.text, Charset: 'UTF-8' } },
+              Body: { Text: { Data: message.text, Charset: 'UTF-8' }, ...(message.html ? { Html: { Data: message.html, Charset: 'UTF-8' } } : {}) },
             },
           },
         }),

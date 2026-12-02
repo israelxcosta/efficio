@@ -43,8 +43,9 @@ export interface DeliveryTemplates {
 
 export const DEFAULT_DELIVERY_TEMPLATES: DeliveryTemplates = {
   emailSubject: '{tarefa} · {competencia}',
-  emailBody:
-    'Olá, {cliente}.\n\nSeguem os documentos de {tarefa} ({competencia}):\n{arquivos}\n\nPara baixar, acesse o link abaixo (disponível até {validade}):\n{link}\n\nQualquer dúvida, estamos à disposição.',
+  // The e-mail shows the files with their "Baixar" buttons, the validity and the full link on its own: the
+  // text is only the message (02/12/2026).
+  emailBody: 'Olá, {cliente}.\n\nSeguem os documentos de {tarefa}. Qualquer dúvida, estamos à disposição.',
   whatsappText: 'Olá, {cliente}! Seguem os documentos de *{tarefa}* ({competencia}):\n{link}\n\nO link fica disponível até {validade}.\n{escritorio}',
   signature: '{responsavel}\n{escritorio}',
 };
@@ -57,10 +58,10 @@ const templateText = (max: number, message: string) =>
     .max(max, { message: `Use no máximo ${max} caracteres` })
     .refine((v) => !v.includes('\u0000'), { message: 'Texto inválido' });
 
-/** PUT /deliveries/templates (`office`). The e-mail and WhatsApp texts must carry the link. */
+/** PUT /deliveries/templates (`office`). The WhatsApp text must carry the link (the e-mail adds it on its own). */
 export const deliveryTemplatesInputSchema = z.object({
   emailSubject: templateText(200, 'Informe o assunto').refine((v) => !/[\r\n]/.test(v), { message: 'O assunto tem uma linha só' }),
-  emailBody: templateText(5000, 'Informe o texto do e-mail').refine((v) => v.includes('{link}'), { message: 'O texto precisa ter a chave {link}' }),
+  emailBody: templateText(5000, 'Informe o texto do e-mail'),
   whatsappText: templateText(2000, 'Informe a mensagem do WhatsApp').refine((v) => v.includes('{link}'), { message: 'A mensagem precisa ter a chave {link}' }),
   signature: z
     .string()

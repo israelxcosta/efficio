@@ -8,6 +8,8 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** HTML version (deliveries); the text stays as the alternative for clients that show only text. */
+  html?: string;
   /** Where the client's answer goes (deliveries: the office's e-mail, never the no-reply sender). */
   replyTo?: string;
 }

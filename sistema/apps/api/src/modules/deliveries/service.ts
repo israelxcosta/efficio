@@ -40,6 +40,7 @@ import type { TaskContext } from '../tasks/access';
 import { ATTACHMENT_NAME, decryptTaskText } from '../tasks/encrypted-text';
 import { changeTaskStatus } from '../tasks/service';
 import { myName } from '../tasks/shared';
+import { deliveryEmailHtml, deliveryEmailText, type DeliveryEmailInput } from './email';
 
 const DELIVERIES = 'task_deliveries';
 const CONTACTS = 'contacts';
@@ -87,10 +88,11 @@ export function competenceOf(task: { referenceMonth: MonthKey | null; competence
 /** Subject, text and (WhatsApp) where to open, from the templates and the delivery's values. */
 export function deliveryMessages(templates: DeliveryTemplates, values: Partial<Record<DeliveryPlaceholder, string>>) {
   const fill = (t: string) => fillDeliveryTemplate(t, values);
-  const signature = fill(templates.signature).trim();
   return {
     subject: oneLine(fill(templates.emailSubject)),
-    email: `${fill(templates.emailBody).trim()}${signature ? `\n\n--\n${signature}` : ''}`,
+    /** The message of the e-mail (the files, buttons and link are added by email.ts). */
+    email: fill(templates.emailBody).trim(),
+    signature: fill(templates.signature).trim(),
     whatsapp: fill(templates.whatsappText).trim(),
   };
 }
@@ -229,6 +231,8 @@ export async function createDelivery(
     ctx.db.select({ email: offices.email }).from(offices).where(eq(offices.workspaceId, ctx.workspaceId)),
   ]);
   const officeName = branding.name?.trim() ? branding.name : 'Efficio Contabilidade';
+  const expires = formatDateBR(dateInTimeZone(expiresAt, TASK_TIME_ZONE));
+  const clientName = client.tradeName?.trim() ? client.tradeName : client.name;
   const messages = deliveryMessages(templates, {
     '{cliente}': client.tradeName?.trim() ? client.tradeName : client.name,
     '{tarefa}': task.title,
@@ -236,7 +240,7 @@ export async function createDelivery(
     '{departamento}': task.department ?? '',
     '{arquivos}': ids.map((id) => `• ${names.get(id)}`).join('\n'),
     '{link}': url,
-    '{validade}': formatDateBR(dateInTimeZone(expiresAt, TASK_TIME_ZONE)),
+    '{validade}': expires,
     '{responsavel}': myName(ctx),
     '{escritorio}': officeName,
   });
@@ -244,9 +248,25 @@ export async function createDelivery(
   let openUrl: string | null = null;
   let message: string;
   if (input.channel === 'email') {
-    message = messages.email;
+    const sizes = await ctx.db
+      .select({ id: taskAttachments.id, sizeBytes: taskAttachments.sizeBytes })
+      .from(taskAttachments)
+      .where(and(eq(taskAttachments.workspaceId, ctx.workspaceId), inArray(taskAttachments.id, ids)));
+    const size = new Map(sizes.map((r) => [r.id, r.sizeBytes]));
+    const email: DeliveryEmailInput = {
+      officeName,
+      title: task.title,
+      clientName,
+      competence: competenceOf(task),
+      message: messages.email,
+      signature: messages.signature,
+      pageUrl: url,
+      expires,
+      files: ids.map((id) => ({ id, name: names.get(id)!, sizeBytes: size.get(id) ?? 0 })),
+    };
+    message = deliveryEmailText(email);
     // Inside the transaction: if the e-mail cannot go, nothing is recorded (nor the task concluded).
-    await options.mailer.send({ to: dest.to, subject: messages.subject, text: message, replyTo: office?.email ?? undefined });
+    await options.mailer.send({ to: dest.to, subject: messages.subject, text: message, html: deliveryEmailHtml(email), replyTo: office?.email ?? undefined });
   } else {
     message = messages.whatsapp;
     openUrl = input.recipient === 'group' ? dest.to : `https://wa.me/${dest.to}?text=${encodeURIComponent(message)}`;

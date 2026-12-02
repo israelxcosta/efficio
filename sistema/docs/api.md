@@ -1536,8 +1536,12 @@ por e-mail ou WhatsApp, e cada abertura e download fica registrado (o protocolo 
 
 - `GET/PUT /deliveries/templates`: modelos de mensagem (Configurações → Envios). Todos leem; salvar
   exige `office`. Chaves: `{cliente}`, `{tarefa}`, `{competencia}`, `{departamento}`, `{arquivos}`,
-  `{link}`, `{validade}`, `{responsavel}`, `{escritorio}`; o texto do e-mail e o do WhatsApp precisam
-  de `{link}`. Sem modelo salvo, valem os de fábrica (`DEFAULT_DELIVERY_TEMPLATES`).
+  `{link}`, `{validade}`, `{responsavel}`, `{escritorio}`; a mensagem do WhatsApp precisa de `{link}`.
+  O e-mail sai em HTML no visual da página (marca, tarefa, cliente · competência, a mensagem do modelo,
+  cada arquivo com "Baixar" e a validade; embaixo, o endereço completo do link e a assinatura) com a
+  versão em texto ao lado (`deliveries/email.ts`); "Baixar" abre `/d/<token>?baixar=<arquivo>`, que
+  inicia o download na página (robôs que seguem links não contam como download). Sem modelo salvo,
+  valem os de fábrica (`DEFAULT_DELIVERY_TEMPLATES`).
 - `POST /tasks/:id/deliveries` `{ channel: email|whatsapp, recipient: company|responsible|group,
   attachmentIds, conclude }`: a tarefa precisa de cliente; o destino vem do cadastro (e-mail ou
   celular da empresa/responsável, ou o link de convite do grupo do WhatsApp, `contacts.whatsapp_group`,

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import { Download, FileText, LinkIcon } from 'lucide-react';
 import { deliveryTokenSchema, type PublicDelivery } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
@@ -43,6 +43,17 @@ function Unavailable({ message }: { message: string }) {
 
 function Files({ token, data }: { token: string; data: PublicDelivery }) {
   const [busy, setBusy] = useState<string | null>(null);
+  // "Baixar" in the e-mail opens this page with ?baixar=<file>: start that download once.
+  const [params] = useSearchParams();
+  const started = useRef(false);
+  useEffect(() => {
+    const wanted = params.get('baixar');
+    const file = wanted ? data.files.find((f) => f.id === wanted) : undefined;
+    if (!file || started.current) return;
+    started.current = true;
+    void download(file.id, file.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, data.files]);
   async function download(id: string, name: string) {
     setBusy(id);
     try {

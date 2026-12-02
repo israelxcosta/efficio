@@ -61,7 +61,8 @@ describe('templates', () => {
     expect((await ana.get('/deliveries/templates')).body).toEqual({ ...DEFAULT_DELIVERY_TEMPLATES, saved: false });
     const input = { emailSubject: 'Documentos {tarefa}', emailBody: 'Olá {cliente}: {link}', whatsappText: 'Oi {cliente} {link}', signature: 'Equipe {escritorio}' };
     expect((await carla.put('/deliveries/templates', input)).status).toBe(403);
-    expect((await ana.put('/deliveries/templates', { ...input, emailBody: 'sem link' })).status).toBe(400);
+    expect((await ana.put('/deliveries/templates', { ...input, whatsappText: 'sem link' })).status).toBe(400);
+    expect((await ana.put('/deliveries/templates', { ...input, emailBody: 'Só a mensagem: o e-mail traz os arquivos e o link.' })).status).toBe(200);
     expect((await ana.put('/deliveries/templates', { ...input, emailSubject: 'duas\nlinhas' })).status).toBe(400);
     const saved = await ana.put('/deliveries/templates', input);
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
@@ -94,6 +95,12 @@ describe('deliveries', () => {
     expect(mail.text).toContain('Olá, Padaria Aurora.');
     expect(mail.text).toContain('• holerites-outubro.pdf');
     expect(mail.text).toContain(res.body.url);
+    // The HTML: the same card as the page — files with "Baixar" opening the page, the full link below.
+    expect(mail.html).toContain('>efficio<sup');
+    expect(mail.html).toContain('holerites-outubro.pdf');
+    expect(mail.html).toContain(`href="${res.body.url}?baixar=${fileId}"`);
+    expect(mail.html).toContain(`>${res.body.url}</a>`);
+    expect(mail.html).toContain('Padaria Aurora · Outubro de 2026');
     expect((await ana.get(`/tasks/${taskId}`)).body.status).toBe('done');
 
     const stored = await admin().execute(sql`select recipient_to, token_hash from task_deliveries where task_id = ${taskId}`);
@@ -183,5 +190,26 @@ describe('deliveries', () => {
     expect((await eve.get(`/tasks/${taskId}/deliveries`)).status).toBe(404);
     expect((await eve.del(`/tasks/${taskId}/deliveries/${created.body.delivery.id}`)).status).toBe(404);
     expect((await publicGet(tokenOf(created.body.url))).statusCode).toBe(200);
+  });
+});
+
+describe('delivery e-mail HTML', () => {
+  it('escapes every value written by people (file names, titles, the message)', async () => {
+    const { deliveryEmailHtml } = await import('../src/modules/deliveries/email');
+    const html = deliveryEmailHtml({
+      officeName: 'Efficio Contabilidade',
+      title: '<script>alert(1)</script>',
+      clientName: 'A & B "Ltda"',
+      competence: null,
+      message: 'Olá <img src=x onerror=alert(1)>',
+      signature: '',
+      pageUrl: 'https://efficio.com.br/d/abc',
+      expires: '01/01/2027',
+      files: [{ id: '11111111-1111-4111-8111-111111111111', name: '"><b>x</b>.pdf', sizeBytes: 2048 }],
+    });
+    expect(html).not.toMatch(/<script>|<img |<b>x/);
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain('A &amp; B &quot;Ltda&quot;');
+    expect(html).toContain('2 KB');
   });
 });

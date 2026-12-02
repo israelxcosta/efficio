@@ -40,7 +40,7 @@ export type SmtpTransportOptions = ReturnType<typeof smtpTransportOptions>;
 
 /** The part of a nodemailer transport the mailer uses (tests inject a fake one). */
 export interface SmtpTransport {
-  sendMail(message: { from: string; to: string; subject: string; text: string; replyTo?: string }): Promise<unknown>;
+  sendMail(message: { from: string; to: string; subject: string; text: string; html?: string; replyTo?: string }): Promise<unknown>;
 }
 
 export type SmtpTransportFactory = (options: SmtpTransportOptions) => SmtpTransport;
@@ -66,7 +66,7 @@ export async function createSmtpMailer(options: SmtpMailerOptions, factory?: Smt
     async send(message) {
       try {
         const replyTo = safeReplyTo(message.replyTo);
-        await transport.sendMail({ from: options.from, to: message.to, subject: oneLine(message.subject), text: message.text, ...(replyTo ? { replyTo } : {}) });
+        await transport.sendMail({ from: options.from, to: message.to, subject: oneLine(message.subject), text: message.text, ...(message.html ? { html: message.html } : {}), ...(replyTo ? { replyTo } : {}) });
       } catch (error) {
         throw deliveryError(error);
       }
