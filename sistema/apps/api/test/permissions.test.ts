@@ -112,9 +112,9 @@ describe('permissions: adjustments change what the API accepts', () => {
 
   it('registry, deleteRegistry and deleteTasks are checked per route; page keys guard their own data', async () => {
     const { ana, carla, fiscal } = await office(app);
-    expect((await carla.post('/tasks/categories', { name: 'Certidões' })).status).toBe(403);
+    expect((await carla.post('/tasks/categories', { name: 'Certidões de teste' })).status).toBe(403);
     expect((await put(ana, carla.userId, { overrides: { registry: true, 'page.reports': false } })).status).toBe(200);
-    const category = await carla.post('/tasks/categories', { name: 'Certidões' });
+    const category = await carla.post('/tasks/categories', { name: 'Certidões de teste' });
     expect(category.status).toBe(201);
     const refused = await carla.del(`/tasks/categories/${category.body.id}`);
     expect(refused).toMatchObject({ status: 403, body: { message: TASK_ADMIN_MESSAGE } });

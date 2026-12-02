@@ -40,7 +40,7 @@ import { addAttachment } from '../modules/tasks/attachments';
 import { applyTemplate, createTemplate } from '../modules/tasks/flows';
 import { createNote } from '../modules/tasks/notes';
 import { createRecurring } from '../modules/tasks/recurring';
-import { createCategory, createDepartment } from '../modules/tasks/registry';
+import { createCategory, createDepartment, listCategories } from '../modules/tasks/registry';
 import {
   addComment,
   addSubtask,
@@ -120,7 +120,10 @@ export async function seedTasks(
       memberIds: [ids.rafael],
     });
 
+    // The office already has the standard categories (02/12/2026): reuse one of the same name.
+    const existingCategories = await listCategories(admin);
     const category = async (name: string, icon: string, color: string) =>
+      existingCategories.find((c) => c.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'))?.id ??
       (await createCategory(admin, taskCategoryInputSchema.parse({ name, icon, color }))).id;
     const cat = {
       obrigacoes: await category('Obrigações acessórias', 'receipt', '#3F64BE'),
@@ -361,9 +364,9 @@ export async function seedTasks(
 
     // --- rework (migration 0020): corrections redone for three clients, opened on past days so they fall
     // in the score's windows (90 days and 12 months): Rota Sul 2 + 1, Pão Quente 1 + 1, Ju Prado 1.
-    const retrabalho = (
-      await createCategory(admin, taskCategoryInputSchema.parse({ name: 'Retrabalho', icon: 'wrench', color: '#DC2626', isRework: true }))
-    ).id;
+    const retrabalho =
+      existingCategories.find((c) => c.name === 'Retrabalho' && c.isRework)?.id ??
+      (await createCategory(admin, taskCategoryInputSchema.parse({ name: 'Retrabalho', icon: 'wrench', color: '#DC2626', isRework: true }))).id;
     const rework = async (who: Who, input: DemoTaskInput, openedDaysAgo: number, doneAfterDays?: number) => {
       const created = await task(who, { ...input, categoryId: retrabalho });
       // 13:00 UTC is 10:00 in São Paulo: the same office day as `day(-n)`.

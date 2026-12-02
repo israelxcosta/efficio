@@ -74,7 +74,7 @@ async function office(owner: Client, name: string) {
     frequency: 'monthly',
   });
   expect(fixed.status, JSON.stringify(fixed.body)).toBe(201);
-  const category = await owner.post('/tasks/categories', { name: 'Retrabalho', isRework: true });
+  const category = await owner.post('/tasks/categories', { name: 'Correções de teste', isRework: true });
   expect((await myTask(owner, { title: 'Refazer DCTFWeb', clientId: client, categoryId: category.body.id })).status).toBe(201);
   return client;
 }

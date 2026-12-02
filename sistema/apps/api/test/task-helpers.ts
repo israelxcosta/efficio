@@ -89,3 +89,9 @@ export async function myTask(c: Client, body: Record<string, unknown>) {
   await ownDepartment(c);
   return c.post('/tasks', { assigneeId: c.userId, ...body });
 }
+
+/** Removes the standard task categories every new office starts with, for suites that list exact sets. */
+export async function clearDefaultTaskCategories(c: Client): Promise<void> {
+  const list = (await c.get('/tasks/categories')).body as { id: string }[];
+  for (const cat of list) expect((await c.del(`/tasks/categories/${cat.id}`)).status).toBe(204);
+}

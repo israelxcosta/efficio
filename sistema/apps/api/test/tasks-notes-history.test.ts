@@ -59,7 +59,7 @@ describe('task history', () => {
   it('records creation, changes with before/after (autosave merged), assignee, status, reopening and comments', async () => {
     const { ana, carla, fiscal } = await office(app);
     const client = await createClient(ana, { tradeName: 'Padaria' });
-    const category = (await ana.post('/tasks/categories', { name: 'Certidões' })).body.id;
+    const category = (await ana.post('/tasks/categories', { name: 'Certidões de teste' })).body.id;
     const task = (await myTask(ana, { title: 'Certidão', dueDate: '2026-10-25', departmentId: fiscal })).body;
 
     // Autosave within minutes merges; a field back to its start drops out; the description has no values.
@@ -112,7 +112,7 @@ describe('task history', () => {
     expect(merged.changes).toEqual([
       { field: 'dueDate', from: '2026-10-25', to: '2026-10-31' },
       { field: 'clientId', from: null, to: 'Padaria' },
-      { field: 'categoryId', from: null, to: 'Certidões' },
+      { field: 'categoryId', from: null, to: 'Certidões de teste' },
       { field: 'title', from: 'Certidão', to: 'Certidão negativa' },
     ]);
     expect(merged.createdAt).toBe('2026-10-20T15:03:00.000Z');

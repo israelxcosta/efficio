@@ -12,6 +12,7 @@ import type {
   User,
 } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
+import { seedTaskCategories } from '../tasks/default-categories';
 import { accounts, auditLogs, passwordResets, users, workspaceMembers, workspaces, type UserRow } from '../../db/schema';
 import { audit, type AuditContext } from '../../lib/audit';
 import { randomToken, sha256Hex } from '../../lib/crypto/encoding';
@@ -69,6 +70,7 @@ export function isUniqueViolation(error: unknown): boolean {
 export async function seedCompanyDefaults(tx: DbExecutor, workspaceId: string): Promise<void> {
   await withTenant(tx, workspaceId, async (t) => {
     await seedDefaultCategories(t, workspaceId, 'business');
+    await seedTaskCategories(t, workspaceId);
     await t.insert(accounts).values({
       workspaceId,
       name: 'Caixa',

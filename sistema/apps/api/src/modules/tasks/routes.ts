@@ -99,7 +99,6 @@ import {
 import {
   clientOptions,
   createCategory,
-  createDefaultCategories,
   createDepartment,
   deleteCategory,
   deleteDepartment,
@@ -187,7 +186,6 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) =>
       reply.code(201).send(await run(req, (ctx) => createCategory(ctx, req.body))),
   );
-  app.post('/categories/defaults', registry, async (req, reply) => reply.code(201).send(await run(req, (ctx) => createDefaultCategories(ctx))));
   app.put(
     '/categories/:id',
     { ...registry, schema: { params: idParams, body: taskCategoryInputSchema } },

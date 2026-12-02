@@ -130,7 +130,7 @@ describe('tasks: isolation between workspaces (IDOR)', () => {
     const other = await registerUser(app, 'Outro Escritório');
     const clientA = await createClient(a.ana);
     const cat = await a.ana.post('/tasks/categories', {
-      name: 'Certidões',
+      name: 'Certidões de teste',
       icon: 'shield',
       color: '#3F64BE',
     });

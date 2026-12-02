@@ -224,7 +224,7 @@ describe('tasks: every query filters by the workspace', () => {
       name: 'Fiscal',
       memberIds: [bruno.userId],
     });
-    const bCategory = await bruno.post('/tasks/categories', { name: 'Certidões' });
+    const bCategory = await bruno.post('/tasks/categories', { name: 'Certidões de teste' });
     const bTask = await bruno.post('/tasks', {
       title: 'Tarefa do Bruno',
       description: 'Descrição do Bruno',
@@ -338,7 +338,7 @@ describe('tasks: every query filters by the workspace', () => {
     await run(anaCtx, (c) => registry.setMemberDepartment(c, dani.userId, fiscal.id));
     await run(anaCtx, (c) => registry.listDepartments(c));
     const category = await run(anaCtx, (c) =>
-      registry.createCategory(c, taskCategoryInputSchema.parse({ name: 'Certidões' })),
+      registry.createCategory(c, taskCategoryInputSchema.parse({ name: 'Certidões de teste' })),
     );
     await run(anaCtx, (c) =>
       registry.updateCategory(
@@ -348,8 +348,8 @@ describe('tasks: every query filters by the workspace', () => {
       ),
     );
     await run(anaCtx, (c) => registry.listCategories(c));
-    // Standard categories of an accounting office (02/12/2026): only the missing ones, in this office.
-    await run(anaCtx, (c) => registry.createDefaultCategories(c));
+    // Standard categories of an accounting office (02/12/2026): seeded in this office only.
+    await run(anaCtx, (c) => registry.seedTaskCategories(c.db, c.workspaceId));
 
     // Tasks, subtasks, comments.
     const task = await run(anaCtx, (c) =>

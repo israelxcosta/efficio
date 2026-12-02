@@ -66,6 +66,19 @@ export function useSetMemberDailyDigest() {
   });
 }
 
+/** The owner changes or removes a member's profile photo (owner, 02/12/2026). */
+export function useMemberPhoto() {
+  const invalidate = useInvalidateMembers();
+  return useMutation({
+    mutationFn: async ({ userId, photo }: { userId: string; photo: string | null }): Promise<void> => {
+      const path = `/workspaces/current/members/${encodeURIComponent(userId)}/photo`;
+      if (photo) await api<{ photoUpdatedAt: string }>(path, { method: 'PUT', body: { photo } });
+      else await api<void>(path, { method: 'DELETE' });
+    },
+    onSuccess: invalidate,
+  });
+}
+
 /** `DELETE` path of a removal; with the member who takes over the open work (`?replacementId=`). */
 export function memberRemovalPath(userId: string, replacementId?: string): string {
   const base = `/workspaces/current/members/${encodeURIComponent(userId)}`;

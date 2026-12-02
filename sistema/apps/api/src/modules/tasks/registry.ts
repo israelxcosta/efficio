@@ -2,7 +2,7 @@
 // department of each member, task categories, and the options every picker needs in one request.
 
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
-import { monthKey, TASK_CATEGORY_DEFAULTS } from '@effinance/shared';
+import { monthKey } from '@effinance/shared';
 import type {
   TaskCategory,
   taskCategoryInputSchema,
@@ -331,16 +331,7 @@ export async function createCategory(
   return getCategory(ctx, row!.id);
 }
 
-/** Creates the standard categories of an accounting office that are missing (same name, any case). */
-export async function createDefaultCategories(ctx: TaskContext): Promise<{ created: number }> {
-  const existing = await ctx.db.select({ name: taskCategories.name }).from(taskCategories).where(eq(taskCategories.workspaceId, ctx.workspaceId));
-  const have = new Set(existing.map((r) => r.name.trim().toLocaleLowerCase('pt-BR')));
-  const missing = TASK_CATEGORY_DEFAULTS.filter((d) => !have.has(d.name.toLocaleLowerCase('pt-BR')));
-  if (missing.length) {
-    await ctx.db.insert(taskCategories).values(missing.map((d) => ({ workspaceId: ctx.workspaceId, name: d.name, icon: d.icon, color: d.color, isRework: d.isRework ?? false })));
-  }
-  return { created: missing.length };
-}
+export { seedTaskCategories } from './default-categories';
 
 export async function updateCategory(
   ctx: TaskContext,

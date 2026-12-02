@@ -31,6 +31,7 @@ import { MemberAvatar } from '@/components/ui/member-avatar';
 import { adjustmentSummary, keysBlockingRemoval, memberAccessLine, type AdjustableRole } from '../member-access';
 import { IncludePersonSheet } from '../include-person-sheet';
 import { MemberAccessSheet, useMemberAccessParam } from '../member-access-sheet';
+import { MemberPhotoMenu } from '../member-photo-menu';
 import { handoverCountsOf, MemberHandoverDialog } from '../member-handover';
 import { useAuth } from '@/features/auth/auth-context';
 import { ROLE_HINTS, ROLE_LABELS } from '@/features/auth/roles';
@@ -244,7 +245,11 @@ function MembersCard({ onPermissions }: { onPermissions: (userId: string) => voi
           <ul className="flex flex-col divide-y divide-border">
             {members.data.map((m) => (
               <li key={m.userId} className="flex flex-wrap items-center gap-3 py-3">
-                <MemberAvatar size="lg" name={m.name} userId={m.userId} photoVersion={m.photoUpdatedAt} />
+                {isOwner && !m.isYou ? (
+                  <MemberPhotoMenu member={m} />
+                ) : (
+                  <MemberAvatar size="lg" name={m.name} userId={m.userId} photoVersion={m.photoUpdatedAt} />
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-body-sm font-semibold">
                     <span className="truncate">{m.name}</span>

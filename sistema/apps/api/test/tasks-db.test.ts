@@ -5,6 +5,7 @@
 // and comments (0013: stored as `v1.…`, bound to the workspace, backfilled, exported decrypted).
 // Today is pinned to 2026-10-20 (vitest.config.ts).
 
+import { TASK_CATEGORY_DEFAULTS } from '@effinance/shared';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -115,7 +116,7 @@ async function seedOffice(label: string) {
     .returning();
   const [supplier] = await db.insert(contacts).values({ workspaceId: ws, kind: 'supplier', name: `Fornecedor ${label}` }).returning();
   const [department] = await db.insert(taskDepartments).values({ workspaceId: ws, name: 'Fiscal' }).returning();
-  const [category] = await db.insert(taskCategories).values({ workspaceId: ws, name: 'Certidões' }).returning();
+  const [category] = await db.insert(taskCategories).values({ workspaceId: ws, name: 'Certidões de teste' }).returning();
   await db.insert(taskDepartmentMembers).values({ workspaceId: ws, userId: staff!.id, departmentId: department!.id });
   const [task] = await db
     .insert(tasks)
@@ -514,7 +515,7 @@ describe('task data and LGPD', () => {
     });
     expect(client.status).toBe(201);
     const department = await owner.post('/tasks/departments', { name: 'Fiscal', memberIds: [owner.userId] });
-    const category = await owner.post('/tasks/categories', { name: 'Certidões' });
+    const category = await owner.post('/tasks/categories', { name: 'Certidões de teste' });
     const task = await owner.post('/tasks', {
       title: 'Certidão negativa',
       description: 'Pedir na Receita',
@@ -531,7 +532,8 @@ describe('task data and LGPD', () => {
     const data = exported.body;
     expect(data.taskDepartments).toEqual([expect.objectContaining({ id: department.body.id, name: 'Fiscal' })]);
     expect(data.taskDepartmentMembers).toEqual([expect.objectContaining({ userId: owner.userId, departmentId: department.body.id })]);
-    expect(data.taskCategories).toEqual([expect.objectContaining({ id: category.body.id, name: 'Certidões' })]);
+    expect(data.taskCategories).toHaveLength(TASK_CATEGORY_DEFAULTS.length + 1);
+    expect(data.taskCategories).toContainEqual(expect.objectContaining({ id: category.body.id, name: 'Certidões de teste' }));
     expect(data.tasks).toEqual([
       expect.objectContaining({ id: task.body.id, title: 'Certidão negativa', description: 'Pedir na Receita', createdByName: 'Ana Titular' }),
     ]);

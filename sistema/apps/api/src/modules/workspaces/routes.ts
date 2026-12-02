@@ -10,6 +10,7 @@ import {
   idSchema,
   inviteInputSchema,
   memberDailyDigestSchema,
+  profilePhotoInputSchema,
   normalizePermissionOverrides,
   memberPermissionsInputSchema,
   memberRemovalQuerySchema,
@@ -29,6 +30,8 @@ import { assertOwner, assertSubscriptionAllowsWrite } from './access';
 import { prepareWorkspaceDeletion } from './deletion';
 import { exportWorkspace } from './export';
 import { assertStepUp } from '../auth/step-up';
+import { PROFILE_PHOTO_BODY_LIMIT } from '../profile/routes';
+import { deleteProfilePhoto, setProfilePhoto } from '../profile/service';
 import {
   acceptInvite,
   changeMemberRole,
@@ -50,6 +53,7 @@ import {
   renameWorkspace,
   resolveWorkspaceFor,
   revokeInvite,
+  assertMemberOf,
   membershipSummary,
   setMemberDailyDigest,
   setMemberPermissions,
@@ -175,6 +179,30 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
       metadata: change,
     });
     return { dailyDigest: change.to };
+  });
+
+  // The owner changes or removes the profile photo of a member of the office (owner, 02/12/2026). The
+  // photo is the person's (shown in every workspace they belong to): audited with who did it.
+  app.put(
+    '/current/members/:userId/photo',
+    { bodyLimit: PROFILE_PHOTO_BODY_LIMIT, schema: { params: userParams, body: profilePhotoInputSchema }, config: rateLimited(app.platform, 20, '1 minute') },
+    async (req) => {
+      assertPermission(req.access, 'members');
+      assertSubscriptionAllowsWrite(req.access);
+      await assertMemberOf(app.db, req.workspaceId, req.params.userId);
+      const at = await setProfilePhoto(app.db, req.params.userId, req.body.photo);
+      await audit(app.db, { ...requestContext(req), action: 'member.photo_changed', workspaceId: req.workspaceId, userId: req.userId, entity: 'user', entityId: req.params.userId });
+      return { photoUpdatedAt: at.toISOString() };
+    },
+  );
+
+  app.delete('/current/members/:userId/photo', { schema: { params: userParams } }, async (req, reply) => {
+    assertPermission(req.access, 'members');
+    assertSubscriptionAllowsWrite(req.access);
+    await assertMemberOf(app.db, req.workspaceId, req.params.userId);
+    await deleteProfilePhoto(app.db, req.params.userId);
+    await audit(app.db, { ...requestContext(req), action: 'member.photo_removed', workspaceId: req.workspaceId, userId: req.userId, entity: 'user', entityId: req.params.userId });
+    return reply.code(204).send();
   });
 
   app.delete('/current/members/:userId', { schema: { params: userParams, querystring: memberRemovalQuerySchema } }, async (req, reply) => {

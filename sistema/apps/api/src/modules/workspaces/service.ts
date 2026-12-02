@@ -1,6 +1,7 @@
 // Workspaces (tenants), members and invites. These tables are not tenant-scoped: the functions take
 // the system connection and check membership/role explicitly.
 
+import { seedTaskCategories } from '../tasks/default-categories';
 import { and, asc, count, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import {
   BILLING_ENABLED,
@@ -194,7 +195,10 @@ export async function createSharedWorkspace(
   return db.transaction(async (tx) => {
     const workspaceId = await createWorkspace(tx, { name: input.name, kind: input.kind, ownerId: userId });
     // Financial rows go through the tenant role (RLS). Last step: the role lasts until commit.
-    await withTenant(tx, workspaceId, (t) => seedDefaultCategories(t, workspaceId, input.kind));
+    await withTenant(tx, workspaceId, async (t) => {
+      await seedDefaultCategories(t, workspaceId, input.kind);
+      if (input.kind === 'business') await seedTaskCategories(t, workspaceId);
+    });
     return workspaceId;
   });
 }
@@ -290,6 +294,11 @@ interface MembershipRow {
   role: MemberRole;
   permissions: PermissionOverrides;
   name: string;
+}
+
+/** 404 unless `userId` is a member of the workspace (the owner's actions on a member, e.g. the photo). */
+export async function assertMemberOf(db: DbExecutor, workspaceId: string, userId: string): Promise<void> {
+  await getMembershipOrThrow(db, workspaceId, userId);
 }
 
 async function getMembershipOrThrow(db: DbExecutor, workspaceId: string, userId: string): Promise<MembershipRow> {

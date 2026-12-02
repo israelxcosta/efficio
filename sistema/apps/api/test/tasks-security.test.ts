@@ -106,7 +106,6 @@ const ADMIN_ROUTES = new Set([
   'PUT /api/tasks/departments/:id',
   'DELETE /api/tasks/departments/:id',
   'POST /api/tasks/categories',
-  'POST /api/tasks/categories/defaults',
   'PUT /api/tasks/categories/:id',
   'DELETE /api/tasks/categories/:id',
   'DELETE /api/tasks/:id',
@@ -235,7 +234,6 @@ const ROUTE_KEYS: Record<string, 'registry' | 'deleteRegistry' | 'deleteTasks'> 
   'PUT /api/tasks/departments/:id': 'registry',
   'DELETE /api/tasks/departments/:id': 'deleteRegistry',
   'POST /api/tasks/categories': 'registry',
-  'POST /api/tasks/categories/defaults': 'registry',
   'PUT /api/tasks/categories/:id': 'registry',
   'DELETE /api/tasks/categories/:id': 'deleteRegistry',
   'DELETE /api/tasks/:id': 'deleteTasks',
@@ -305,7 +303,7 @@ describe('tasks security: ids outside their scope', () => {
     const a = await office();
     const b = await registerUser(app, 'Outro Escritório');
     const clientA = (await a.ana.post('/clients', CLIENT)).body.id as string;
-    const catA = (await a.ana.post('/tasks/categories', { name: 'Certidões' })).body.id as string;
+    const catA = (await a.ana.post('/tasks/categories', { name: 'Certidões de teste' })).body.id as string;
     const task = await myTask(a.ana, { title: 'Certidão', clientId: clientA });
     const sub = await a.ana.post(`/tasks/${task.body.id}/subtasks`, { title: 'Emitir' });
 
@@ -346,9 +344,7 @@ describe('tasks security: ids outside their scope', () => {
     expect((await a.ana.get('/tasks/departments')).body.map((d: any) => d.name)).toEqual([
       'Fiscal',
     ]);
-    expect((await a.ana.get('/tasks/categories')).body.map((c: any) => c.name)).toEqual([
-      'Certidões',
-    ]);
+    expect((await a.ana.get('/tasks/categories')).body.find((c: any) => c.id === catA)?.name).toBe('Certidões de teste');
   });
 });
 

@@ -260,6 +260,13 @@
       "when": 1796228807504,
       "tag": "0036_fee_exemption",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796233800106,
+      "tag": "0037_task_category_defaults",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,10 @@ import type { App } from '../src/app';
 import { createTestApp, registerUser, resetDb, type Client } from './helpers';
 import { createClient, member } from './task-helpers';
 
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAKAAAABACAIAAAAS6ev4AAAAtklEQVR42u3cYQnAIBCAUUuYwlT2McmCWUMjCIIHO558AcY9Njh/rNTWlbhiBIAFWIAFWIAFWIABC7AAC7AAKwh4PTsYAAuwAAMGDBgw4BfAy7l6JQADPo045lMDFTBgwIABAwYMGLA1yRVE8osOowcswAIMGDBgwIABpwWOedDxzV8HGDBgwIABAwYMGLCVyR4MGDBgwAIswIABAwbsJywCLMACLMACDFiABViABViABRiwkrUBk0U/aDulaGkAAAAASUVORK5CYII=';
+const PNG = `data:image/png;base64,${PNG_BASE64}`;
+
 let app: App;
 let c: Client;
 beforeAll(async () => {
@@ -68,17 +72,17 @@ describe('fee exemption in a period', () => {
 });
 
 describe('standard task categories', () => {
-  it('creates the missing ones once (by name); only who manages registries may', async () => {
-    expect((await c.post('/tasks/categories', { name: 'folha de pagamento', icon: 'banknote' })).status).toBe(201);
-    const first = await c.post('/tasks/categories/defaults');
-    expect(first.status).toBe(201);
-    expect(first.body.created).toBe(TASK_CATEGORY_DEFAULTS.length - 1);
-    expect((await c.post('/tasks/categories/defaults')).body.created).toBe(0);
-    const list = (await c.get('/tasks/categories')).body as { name: string; isRework: boolean }[];
-    expect(list).toHaveLength(TASK_CATEGORY_DEFAULTS.length);
+  it('every new office starts with them; they are edited and deleted like any other', async () => {
+    const list = (await c.get('/tasks/categories')).body as { id: string; name: string; isRework: boolean }[];
+    expect(list.map((x) => x.name).sort()).toEqual(TASK_CATEGORY_DEFAULTS.map((d) => d.name).sort());
     expect(list.find((x) => x.name === 'Retrabalho')?.isRework).toBe(true);
-    const viewer = await member(app, c, 'viewer', 'Carla');
-    expect((await viewer.post('/tasks/categories/defaults')).status).toBe(403);
+    const ferias = list.find((x) => x.name === 'Férias')!;
+    expect((await c.put(`/tasks/categories/${ferias.id}`, { name: 'Férias e 13º' })).status).toBe(200);
+    expect((await c.del(`/tasks/categories/${ferias.id}`)).status).toBe(204);
+    expect(((await c.get('/tasks/categories')).body as unknown[]).length).toBe(TASK_CATEGORY_DEFAULTS.length - 1);
+    // Another office has its own set.
+    const eve = await registerUser(app, 'Eve Outra');
+    expect(((await eve.get('/tasks/categories')).body as unknown[]).length).toBe(TASK_CATEGORY_DEFAULTS.length);
   });
 });
 
@@ -94,5 +98,21 @@ describe('CNAE (official IBGE table)', () => {
     expect((await c.get('/cnae/6920601')).body.label).toBe('6920-6/01 — Atividades de contabilidade');
     expect((await c.get('/cnae/9999999')).status).toBe(404);
     expect((await c.get('/cnae/123')).status).toBe(400);
+  });
+});
+
+describe('the owner changes a member\'s profile photo', () => {
+  it('owner only, members of the office only, audited', async () => {
+    const bruno = await member(app, c, 'partner', 'Bruno Sócio');
+    const carla = await member(app, c, 'viewer', 'Carla');
+    const set = await c.put(`/workspaces/current/members/${carla.userId}/photo`, { photo: PNG });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect((await carla.get('/auth/me')).body.user.photoUpdatedAt).toBe(set.body.photoUpdatedAt);
+    expect((await bruno.put(`/workspaces/current/members/${carla.userId}/photo`, { photo: PNG })).status).toBe(403);
+    expect((await bruno.del(`/workspaces/current/members/${carla.userId}/photo`)).status).toBe(403);
+    const eve = await registerUser(app, 'Eve Outra');
+    expect((await c.put(`/workspaces/current/members/${eve.userId}/photo`, { photo: PNG })).status).toBe(404);
+    expect((await c.del(`/workspaces/current/members/${carla.userId}/photo`)).status).toBe(204);
+    expect((await carla.get('/auth/me')).body.user.photoUpdatedAt).toBeNull();
   });
 });

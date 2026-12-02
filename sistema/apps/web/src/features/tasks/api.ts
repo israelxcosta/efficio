@@ -331,18 +331,6 @@ export function useSaveTaskCategory() {
   });
 }
 
-/** The standard categories of an accounting office (only the missing ones are created). */
-export function useCreateDefaultTaskCategories() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api<{ created: number }>('/tasks/categories/defaults', { method: 'POST' }),
-    onSuccess: () => {
-      void invalidateTaskRegistries(qc);
-      void qc.invalidateQueries({ queryKey: ['reports'] });
-    },
-  });
-}
-
 export function useDeleteTaskCategory() {
   const qc = useQueryClient();
   return useMutation({

@@ -14,7 +14,7 @@ import { executeRows } from '../src/lib/sql';
 import { withTenant } from '../src/lib/tenant';
 import { clientRework } from '../src/modules/reports/rework';
 import { admin, createAccount, createTestApp, registerUser, resetDb, type Client } from './helpers';
-import { createClient, member, myTask } from './task-helpers';
+import { clearDefaultTaskCategories, createClient, workspaceOf, member, myTask } from './task-helpers';
 
 let app: App;
 beforeAll(async () => {
@@ -27,7 +27,13 @@ beforeEach(async () => {
   await resetDb(app);
 });
 
+const cleared = new Set<string>();
 async function category(as: Client, name: string, isRework?: boolean): Promise<string> {
+  const ws = await workspaceOf(as);
+  if (!cleared.has(ws)) {
+    cleared.add(ws);
+    await clearDefaultTaskCategories(as);
+  }
   const res = await as.post('/tasks/categories', { name, ...(isRework === undefined ? {} : { isRework }) });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   return res.body.id;
@@ -49,25 +55,25 @@ describe('rework categories', () => {
   it('are flagged on creation, keep the flag on an edit without it and need `registry`', async () => {
     const owner = await registerUser(app, 'Dona do Escritório');
     const viewer = await member(app, owner, 'viewer', 'Colaboradora');
-    const plain = await category(owner, 'Obrigações acessórias');
-    const rework = await category(owner, 'Retrabalho', true);
+    const plain = await category(owner, 'Guias de teste');
+    const rework = await category(owner, 'Correções de teste', true);
 
     const list = (await owner.get('/tasks/categories')).body;
     expect(list.map((c: any) => [c.name, c.isRework])).toEqual([
-      ['Obrigações acessórias', false],
-      ['Retrabalho', true],
+      ['Correções de teste', true],
+      ['Guias de teste', false],
     ]);
     // Forms of earlier versions send no flag: the stored value stays.
     const renamed = await owner.put(`/tasks/categories/${rework}`, { name: 'Correção/retrabalho', icon: 'wrench', color: '#B91C1C' });
     expect(renamed.status).toBe(200);
     expect(renamed.body).toMatchObject({ name: 'Correção/retrabalho', isRework: true });
     expect((await owner.put(`/tasks/categories/${rework}`, { name: 'Correção/retrabalho', isRework: false })).body.isRework).toBe(false);
-    expect((await owner.put(`/tasks/categories/${plain}`, { name: 'Obrigações acessórias', isRework: true })).body.isRework).toBe(true);
+    expect((await owner.put(`/tasks/categories/${plain}`, { name: 'Guias de teste', isRework: true })).body.isRework).toBe(true);
 
     // A collaborator reads the categories but cannot flag one (registry).
     expect((await viewer.get('/tasks/categories')).status).toBe(200);
     expect((await viewer.post('/tasks/categories', { name: 'Refação', isRework: true })).status).toBe(403);
-    expect((await viewer.put(`/tasks/categories/${plain}`, { name: 'Obrigações acessórias', isRework: false })).status).toBe(403);
+    expect((await viewer.put(`/tasks/categories/${plain}`, { name: 'Guias de teste', isRework: false })).status).toBe(403);
   });
 });
 
@@ -82,8 +88,8 @@ async function runMigration(name: string) {
 describe('migration 0020', () => {
   it('adds a non-null flag, false by default, and runs again without touching the flags', async () => {
     const owner = await registerUser(app, 'Dona do Escritório');
-    await category(owner, 'Retrabalho', true);
-    await category(owner, 'Certidões');
+    await category(owner, 'Correções de teste', true);
+    await category(owner, 'Certidões de teste');
     await runMigration('0020_task_category_rework.sql');
     await runMigration('0020_task_category_rework.sql');
     const [column] = await executeRows<{ column_default: string; is_nullable: string; data_type: string }>(
@@ -92,8 +98,8 @@ describe('migration 0020', () => {
     );
     expect(column).toEqual({ column_default: 'false', is_nullable: 'NO', data_type: 'boolean' });
     expect((await owner.get('/tasks/categories')).body.map((c: any) => [c.name, c.isRework])).toEqual([
-      ['Certidões', false],
-      ['Retrabalho', true],
+      ['Certidões de teste', false],
+      ['Correções de teste', true],
     ]);
   });
 });
@@ -103,8 +109,8 @@ describe('rework of a client', () => {
     const owner = await registerUser(app, 'Dona do Escritório');
     const x = await createClient(owner, { tradeName: 'Padaria X' });
     const y = await createClient(owner, { tradeName: 'Oficina Y' });
-    const rework = await category(owner, 'Retrabalho', true);
-    const plain = await category(owner, 'Obrigações acessórias');
+    const rework = await category(owner, 'Correções de teste', true);
+    const plain = await category(owner, 'Guias de teste');
     const ids = {
       r1: await task(owner, { title: 'Refazer DCTFWeb de setembro', clientId: x, categoryId: rework }, '2026-10-01 12:00'),
       // First and last minutes of the São Paulo day (the UTC day differs).
@@ -138,7 +144,7 @@ describe('rework of a client', () => {
         last90Days: 2,
         last12Months: 4,
         latest: [
-          { id: ids.r1, title: 'Refazer DCTFWeb de setembro', date: '2026-10-01', status: 'todo', dueDate: null, category: expect.objectContaining({ id: rework, name: 'Retrabalho' }) },
+          { id: ids.r1, title: 'Refazer DCTFWeb de setembro', date: '2026-10-01', status: 'todo', dueDate: null, category: expect.objectContaining({ id: rework, name: 'Correções de teste' }) },
           expect.objectContaining({ id: ids.r2, date: '2026-07-23', status: 'done' }),
           expect.objectContaining({ id: ids.r3, date: '2026-07-22' }),
           expect.objectContaining({ id: ids.r4, date: '2025-10-21' }),
@@ -151,7 +157,7 @@ describe('rework of a client', () => {
     expect(other.rework.latest.map((t: any) => t.title)).toEqual(['Correção 6', 'Correção 5', 'Correção 4', 'Correção 3', 'Correção 2']);
 
     // Unflagging the category takes the rework away.
-    await owner.put(`/tasks/categories/${rework}`, { name: 'Retrabalho', isRework: false });
+    await owner.put(`/tasks/categories/${rework}`, { name: 'Correções de teste', isRework: false });
     expect((await owner.get(`/reports/clients/${x}/rework`)).body).toMatchObject({ penalty: 0, rework: { last90Days: 0, last12Months: 0, latest: [] } });
   });
 
@@ -166,7 +172,7 @@ describe('rework of a client', () => {
     expect((await owner.get('/reports/clients/nao-e-um-id/rework')).status).toBe(400);
     // Another office's rework in the same names does not leak into this one.
     const strangerClient = await createClient(stranger, { tradeName: 'Padaria X' });
-    const strangerRework = await category(stranger, 'Retrabalho', true);
+    const strangerRework = await category(stranger, 'Correções de teste', true);
     await task(stranger, { title: 'Refazer tudo', clientId: strangerClient, categoryId: strangerRework }, '2026-10-19 10:00');
     expect((await owner.get(`/reports/clients/${x}/rework`)).body.rework.last90Days).toBe(2);
     expect((await stranger.get(`/reports/clients/${strangerClient}/rework`)).body.rework).toMatchObject({ last90Days: 1, last12Months: 1 });
@@ -208,7 +214,7 @@ describe('rework of a client', () => {
     const hidden = await withTenant(app.db, ws, (db) => clientRework(db, ws, x, false));
     expect(hidden.rework).toMatchObject({ last90Days: 2, last12Months: 4 });
     expect(hidden.rework.latest.map((t) => t.title)).toEqual([null, null, null, null]);
-    expect(hidden.rework.latest[0]!.category.name).toBe('Retrabalho');
+    expect(hidden.rework.latest[0]!.category.name).toBe('Correções de teste');
     const shown = await withTenant(app.db, ws, (db) => clientRework(db, ws, x, true));
     expect(shown.rework.latest[0]!.title).toBe('Refazer DCTFWeb de setembro');
   });
