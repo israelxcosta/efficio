@@ -50,9 +50,9 @@ Na pasta onde está o ZIP, confira primeiro se o código SHA-256 é igual ao que
 
 ```
 PS> cd $HOME\Downloads
-PS> Get-FileHash .\efficio-producao-2026-12-01.zip
+PS> Get-FileHash .\efficio-v2026.12.1.zip
 PS> ssh root@IP-DO-VPS "mkdir -p /opt/efficio"
-PS> scp .\efficio-producao-2026-12-01.zip root@IP-DO-VPS:/opt/efficio/
+PS> scp .\efficio-v2026.12.1.zip root@IP-DO-VPS:/opt/efficio/
 PS> ssh root@IP-DO-VPS
 ```
 
@@ -61,7 +61,7 @@ PS> ssh root@IP-DO-VPS
 ```bash
 apt-get update && apt-get install -y unzip
 adduser --disabled-password --gecos "Efficio" efficio
-cd /opt/efficio && unzip -q efficio-producao-2026-12-01.zip
+cd /opt/efficio && unzip -q efficio-v2026.12.1.zip
 chown -R efficio:efficio /opt/efficio
 bash /opt/efficio/app/sistema/deploy/scripts/install.sh
 ```
@@ -114,14 +114,17 @@ sudo systemctl start efficio-backup.service
 ## Pronto
 
 - https://efficio.com.br abre com cadeado; `http://` e `www` redirecionam.
+- **Nome dos pacotes:** `efficio-vAAAA.MM.N.zip`, com ano, mês e número da atualização no mês (ex.:
+  `efficio-v2026.12.2.zip` é a 2ª de dezembro de 2026). A versão instalada fica em
+  `/opt/efficio/app/sistema/VERSAO.txt`.
 - Para atualizar no futuro (ao menos uma vez por mês), confira o SHA-256 do ZIP novo e envie-o com
   o usuário `efficio` (o `root` fica bloqueado depois do passo 6):
   ```
-  PS> Get-FileHash .\efficio-producao-NOVO.zip
-  PS> scp .\efficio-producao-NOVO.zip efficio@IP-DO-VPS:/opt/efficio/
+  PS> Get-FileHash .\efficio-vAAAA.MM.N.zip
+  PS> scp .\efficio-vAAAA.MM.N.zip efficio@IP-DO-VPS:/opt/efficio/
   PS> ssh efficio@IP-DO-VPS
   ```
   ```bash
-  cd /opt/efficio && unzip -q -o efficio-producao-NOVO.zip
+  cd /opt/efficio && unzip -q -o efficio-vAAAA.MM.N.zip
   cd app/sistema/deploy && ./scripts/atualizar.sh
   ```
