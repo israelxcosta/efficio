@@ -35,6 +35,7 @@ import {
 } from '@effinance/shared';
 import { HelpTip } from '@/components/ui/help-tip';
 import { useCepAutofill } from '@/lib/cep';
+import { fillCnae } from '@/lib/cnae';
 import { Sheet } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Label, Textarea } from '@/components/ui/input';
@@ -409,7 +410,12 @@ export function ClientSheet({
           </Field>
         </div>
         <Field label="Atividade principal (CNAE)" hint="Opcional" error={e.mainActivity?.message}>
-          <Input placeholder="0000-0/00 — descrição" {...register('mainActivity')} />
+          <Input
+            placeholder="0000-0/00 — descrição"
+            {...register('mainActivity', {
+              onBlur: (ev) => void fillCnae(String(ev.target.value ?? ''), (label) => setValue('mainActivity', label, { shouldDirty: true })),
+            })}
+          />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="E-mail da empresa" error={e.email?.message}>

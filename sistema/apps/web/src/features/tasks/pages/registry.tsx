@@ -30,6 +30,7 @@ import { toastError } from '@/lib/notify';
 import { cn, pluralize } from '@/lib/utils';
 import {
   useDeleteDepartment,
+  useCreateDefaultTaskCategories,
   useDeleteTaskCategory,
   useSetMemberDepartment,
   useTaskCategories,
@@ -310,6 +311,7 @@ function CategoriesTab({
 }) {
   const canDelete = usePermissions().can('deleteRegistry');
   const remove = useDeleteTaskCategory();
+  const defaults = useCreateDefaultTaskCategories();
   const [toDelete, setToDelete] = useState<TaskCategory | null>(null);
   return (
     <Card className="@container overflow-hidden">
@@ -326,9 +328,24 @@ function CategoriesTab({
             description="Categorias são rótulos livres para filtros e relatórios."
             action={
               <WriteGate scope="admin">
-                <Button variant="outline" onClick={onNew}>
-                  Nova categoria
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button
+                    loading={defaults.isPending}
+                    onClick={async () => {
+                      try {
+                        const r = await defaults.mutateAsync();
+                        toast.success(`${r.created} categorias criadas`);
+                      } catch (error) {
+                        toastError(error);
+                      }
+                    }}
+                  >
+                    Usar categorias padrão
+                  </Button>
+                  <Button variant="outline" onClick={onNew}>
+                    Nova categoria
+                  </Button>
+                </div>
               </WriteGate>
             }
           />

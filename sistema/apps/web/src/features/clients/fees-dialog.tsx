@@ -46,6 +46,9 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
   const [editing, setEditing] = useState<Editing>(null);
   const [amount, setAmount] = useState(0);
   const [employeeFee, setEmployeeFee] = useState(0);
+  // Clients the office does not charge (owner, 02/12/2026).
+  const [feeExempt, setFeeExempt] = useState(false);
+  const [employeeFeeExempt, setEmployeeFeeExempt] = useState(false);
   const [hasDiscount, setHasDiscount] = useState(false);
   const [discountInput, setDiscountInput] = useState('');
   const [toDelete, setToDelete] = useState<ClientFee | null>(null);
@@ -67,6 +70,8 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
     // Readjustments usually start from the previous values.
     setAmount(latest?.amount ?? 0);
     setEmployeeFee(latest?.employeeFee ?? 0);
+    setFeeExempt(latest?.feeExempt ?? false);
+    setEmployeeFeeExempt(latest?.employeeFeeExempt ?? false);
     setDiscountFields(latest?.discountBps ?? 0);
     setEditing({ period: data.next, fee: null });
   }
@@ -74,6 +79,8 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
   function startEdit(fee: ClientFee) {
     setAmount(fee.amount);
     setEmployeeFee(fee.employeeFee);
+    setFeeExempt(fee.feeExempt);
+    setEmployeeFeeExempt(fee.employeeFeeExempt);
     setDiscountFields(fee.discountBps);
     setEditing({ period: fee, fee });
   }
@@ -85,11 +92,11 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
 
   async function submit() {
     if (!client || !editing) return;
-    if (amount <= 0) {
+    if (!feeExempt && amount <= 0) {
       toast.error('Informe o valor do honorário mensal');
       return;
     }
-    if (discountBps === null) {
+    if (!feeExempt && discountBps === null) {
       toast.error('Informe o percentual do desconto (maior que 0 e menor que 100%)');
       return;
     }
@@ -97,7 +104,13 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
       await save.mutateAsync({
         clientId: client.id,
         feeId: editing.fee?.id,
-        input: { amount, employeeFee, discountBps },
+        input: {
+          amount: feeExempt ? 0 : amount,
+          employeeFee: employeeFeeExempt ? 0 : employeeFee,
+          discountBps: feeExempt ? 0 : (discountBps ?? 0),
+          feeExempt,
+          employeeFeeExempt,
+        },
       });
       toast.success(editing.fee ? 'Vigência atualizada' : 'Nova vigência cadastrada');
       setEditing(null);
@@ -135,13 +148,19 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
             {current ? (
               <>
                 <p className="tabular mt-1 text-display font-semibold tracking-tight text-fg">
-                  {formatBRL(current.amount)}
-                  <span className="ml-1 text-body-sm font-medium text-muted">/mês</span>
+                  {current.feeExempt ? (
+                    'Isento'
+                  ) : (
+                    <>
+                      {formatBRL(current.amount)}
+                      <span className="ml-1 text-body-sm font-medium text-muted">/mês</span>
+                    </>
+                  )}
                 </p>
                 <p className="mt-1 text-body-sm text-muted">
                   Taxa por empregado:{' '}
                   <span className="tabular font-semibold text-fg">
-                    {formatBRL(current.employeeFee)}
+                    {current.employeeFeeExempt ? 'isento' : formatBRL(current.employeeFee)}
                   </span>
                 </p>
                 <p className="mt-0.5 text-body-sm text-muted">
@@ -196,17 +215,26 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Honorário mensal">
-                  <MoneyInput value={amount} onChange={setAmount} autoFocus />
+                  <MoneyInput value={feeExempt ? 0 : amount} onChange={setAmount} disabled={feeExempt} autoFocus />
                 </Field>
                 <Field label="Taxa por empregado" hint="Por empregado, por mês">
-                  <MoneyInput value={employeeFee} onChange={setEmployeeFee} />
+                  <MoneyInput value={employeeFeeExempt ? 0 : employeeFee} onChange={setEmployeeFee} disabled={employeeFeeExempt} />
                 </Field>
+                <label className="flex cursor-pointer items-center gap-2.5 text-body-sm text-fg">
+                  <Checkbox checked={feeExempt} onCheckedChange={setFeeExempt} aria-label="Isento de honorário" />
+                  Isento de honorário
+                </label>
+                <label className="flex cursor-pointer items-center gap-2.5 text-body-sm text-fg">
+                  <Checkbox checked={employeeFeeExempt} onCheckedChange={setEmployeeFeeExempt} aria-label="Isento da taxa por empregado" />
+                  Isento da taxa por empregado
+                </label>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
                 <label htmlFor={`${discountId}-check`} className="flex cursor-pointer items-start gap-2.5 pt-1 text-body-sm text-fg sm:pt-7">
                   <Checkbox
                     id={`${discountId}-check`}
-                    checked={hasDiscount}
+                    checked={hasDiscount && !feeExempt}
+                    disabled={feeExempt}
                     onCheckedChange={(checked) => {
                       setHasDiscount(checked);
                       if (checked && !discountInput) setDiscountInput('5');
@@ -226,7 +254,7 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
                     <Input
                       inputMode="decimal"
                       placeholder="0"
-                      disabled={!hasDiscount}
+                      disabled={!hasDiscount || feeExempt}
                       value={discountInput}
                       onChange={(e) => setDiscountInput(e.target.value)}
                       className="tabular pr-8"
@@ -275,10 +303,10 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
                     </div>
                     <div className="text-right">
                       <p className="tabular text-body-sm font-semibold text-fg">
-                        {formatBRL(fee.amount)}
+                        {fee.feeExempt ? 'Isento' : formatBRL(fee.amount)}
                       </p>
                       <p className="tabular text-micro text-muted">
-                        {formatBRL(fee.employeeFee)} / empregado
+                        {fee.employeeFeeExempt ? 'Isento por empregado' : `${formatBRL(fee.employeeFee)} / empregado`}
                         {fee.discountBps > 0 ? ` · ${formatBps(fee.discountBps)} desc.` : ''}
                       </p>
                     </div>

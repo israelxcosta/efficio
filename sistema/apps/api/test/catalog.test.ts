@@ -51,7 +51,10 @@ describe('categories', () => {
     });
     expect(tx.status).toBe(201);
     expect((await c.del(`/categories/${cat.id}`)).status).toBe(409);
-    expect((await c.del(`/categories/${sub.id}`)).status).toBe(409);
+    // A subcategory can go (owner, 02/12/2026): its entries stay in the main category.
+    expect((await c.del(`/categories/${sub.id}`)).status).toBe(204);
+    const kept = (await c.get(`/transactions/${(Array.isArray(tx.body) ? tx.body[0] : tx.body).id}`)).body;
+    expect(kept.categoryId ?? kept.category?.id).toBe(cat.id);
 
     const archived = await c.put(`/categories/${cat.id}`, { name: 'Ocupação', archived: true });
     expect(archived.body.archived).toBe(true);

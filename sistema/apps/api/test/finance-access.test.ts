@@ -50,6 +50,8 @@ const OPEN_MODULES = new Set([
   'clients',
   // Address by CEP for the address fields (any member; no financial data).
   'cep',
+  // Official CNAE description for the client form (any member; public data).
+  'cnae',
   'cnpj',
   'search',
   'tasks',

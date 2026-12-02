@@ -317,6 +317,9 @@ export async function applyFeeAdjustment(
             amount: p.values.amount,
             employeeFee: p.values.employeeFee,
             discountBps: p.previous.discountBps,
+            // An exemption carries to the next period (the values stay zero).
+            feeExempt: p.previous.feeExempt,
+            employeeFeeExempt: p.previous.employeeFeeExempt,
           })),
         )
         .onConflictDoNothing({ target: [clientFees.clientId, clientFees.periodIndex] })

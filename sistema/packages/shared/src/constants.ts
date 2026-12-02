@@ -34,7 +34,7 @@ export const FEE_ENTRY_KINDS = ['fee', 'employees'] as const;
 export type FeeEntryKind = (typeof FEE_ENTRY_KINDS)[number];
 
 /** Why "Gerar honorários" left a client out. */
-export const GENERATE_FEES_SKIP_REASONS = ['already_generated', 'no_current_fee', 'not_started', 'inactive'] as const;
+export const GENERATE_FEES_SKIP_REASONS = ['already_generated', 'no_current_fee', 'not_started', 'inactive', 'exempt'] as const;
 export type GenerateFeesSkipReason = (typeof GENERATE_FEES_SKIP_REASONS)[number];
 
 export const GENERATE_FEES_SKIP_LABELS: Record<GenerateFeesSkipReason, string> = {
@@ -42,6 +42,7 @@ export const GENERATE_FEES_SKIP_LABELS: Record<GenerateFeesSkipReason, string> =
   no_current_fee: 'Sem honorário vigente na competência',
   not_started: 'Contrato começa depois da competência',
   inactive: 'Cliente inativo antes da competência',
+  exempt: 'Isento de honorário na vigência',
 };
 
 /** Income categories used by the fee generation (found by name, created when missing). */
@@ -440,9 +441,50 @@ export const COLOR_SWATCHES = [
   '#64748B',
   '#78716C',
   '#0F766E',
+  // Lighter and deeper tones (owner, 02/12/2026: a larger palette).
+  '#93C5FD',
+  '#1D4ED8',
+  '#0369A1',
+  '#5EEAD4',
+  '#065F46',
+  '#BEF264',
+  '#4D7C0F',
+  '#FDE047',
+  '#B45309',
+  '#FDBA74',
+  '#C2410C',
+  '#FCA5A5',
+  '#991B1B',
+  '#F9A8D4',
+  '#BE185D',
+  '#C4B5FD',
+  '#5B21B6',
+  '#A16207',
+  '#1E293B',
+  '#94A3B8',
 ] as const;
 
 export const DEFAULT_COLOR = '#152B61';
+
+/** Standard task categories of an accounting office (owner, 02/12/2026): created on request, by name. */
+export const TASK_CATEGORY_DEFAULTS: readonly { name: string; icon: IconName; color: string; isRework?: boolean }[] = [
+  { name: 'Apuração de impostos', icon: 'receipt', color: '#3F64BE' },
+  { name: 'Obrigações acessórias', icon: 'flag', color: '#0EA5E9' },
+  { name: 'Folha de pagamento', icon: 'banknote', color: '#12A150' },
+  { name: 'Admissão', icon: 'briefcase', color: '#14B8A6' },
+  { name: 'Rescisão', icon: 'scissors', color: '#F97316' },
+  { name: 'Férias', icon: 'umbrella', color: '#EAB308' },
+  { name: 'Abertura de empresa', icon: 'building-2', color: '#152B61' },
+  { name: 'Alteração contratual', icon: 'book-open', color: '#7C3AED' },
+  { name: 'Baixa de empresa', icon: 'store', color: '#64748B' },
+  { name: 'Certidões', icon: 'shield', color: '#0F766E' },
+  { name: 'Parcelamentos', icon: 'coins', color: '#F59E0B' },
+  { name: 'Fechamento contábil', icon: 'landmark', color: '#1D4ED8' },
+  { name: 'Conciliação bancária', icon: 'wallet', color: '#0369A1' },
+  { name: 'Imposto de Renda (IRPF)', icon: 'hand-coins', color: '#A855F7' },
+  { name: 'Atendimento ao cliente', icon: 'smartphone', color: '#EC4899' },
+  { name: 'Retrabalho', icon: 'wrench', color: '#DC2626', isRework: true },
+];
 
 // ---------------------------------------------------------------------------
 // Tasks (módulo Tarefas): work items of the office, recurring obligations per client and competence

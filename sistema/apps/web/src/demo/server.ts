@@ -19,6 +19,7 @@ import { FakeBillingProvider } from '@api/modules/billing/providers/fake';
 import { billingRoutes } from '@api/modules/billing/routes';
 import { BrasilApiCnpjProvider } from '@api/modules/clients/providers/brasilapi';
 import { PublicCepProvider } from '@api/modules/cep/provider';
+import { IbgeCnaeProvider } from '@api/modules/cnae/provider';
 import { FakeOpenFinanceProvider } from '@api/modules/open-finance/providers/fake';
 import { loadAccess } from '@api/modules/workspaces/access';
 import { inviteRoutes, workspaceRoutes } from '@api/modules/workspaces/routes';
@@ -124,6 +125,7 @@ async function boot() {
     // Real public registry: the browser calls BrasilAPI directly (CORS enabled, no credentials).
     cnpj: new BrasilApiCnpjProvider(),
     cep: new PublicCepProvider(),
+    cnae: new IbgeCnaeProvider(),
   };
 
   const router = new DemoRouter({

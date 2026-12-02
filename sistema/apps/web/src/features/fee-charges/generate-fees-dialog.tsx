@@ -268,6 +268,7 @@ const SKIP_TONE: Record<GenerateFeesSkipReason, 'neutral' | 'warning'> = {
   no_current_fee: 'warning',
   not_started: 'neutral',
   inactive: 'neutral',
+  exempt: 'neutral',
 };
 
 function SkippedList({ skipped, defaultOpen }: { skipped: GenerateFeesResponse['skipped']; defaultOpen: boolean }) {

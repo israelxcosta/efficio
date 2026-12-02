@@ -9,7 +9,7 @@ import type {
 } from '@effinance/shared';
 import type { z } from 'zod';
 import type { DbExecutor } from '../../db/client';
-import { categories, transactions, type CategoryRow } from '../../db/schema';
+import { categories, recurrences, transactions, type CategoryRow } from '../../db/schema';
 import { ConflictError, ValidationError } from '../../lib/errors';
 import { getCategoryOrThrow } from '../common/ownership';
 import { BUSINESS_CATEGORIES, DEFAULT_CATEGORIES } from './defaults';
@@ -75,13 +75,49 @@ export async function updateCategory(
   id: string,
   input: CategoryUpdate,
 ): Promise<Category> {
-  await getCategoryOrThrow(db, workspaceId, id);
-  const [row] = await db.update(categories).set(input).where(and(eq(categories.workspaceId, workspaceId), eq(categories.id, id))).returning();
+  const current = await getCategoryOrThrow(db, workspaceId, id);
+  const { parentId, ...fields } = input;
+  if (parentId !== undefined && parentId !== current.parentId) {
+    // Move a subcategory to another main category (owner, 02/12/2026): same type, never under itself
+    // or under another subcategory; its entries and recurring series follow the new main category.
+    if (!current.parentId) throw new ValidationError('Só subcategorias podem ser movidas para outra categoria');
+    const parent = await getCategoryOrThrow(db, workspaceId, parentId);
+    if (parent.parentId) throw new ValidationError('Escolha uma categoria principal');
+    if (parent.type !== current.type) throw new ValidationError('A categoria principal precisa ser do mesmo tipo (receita ou despesa)');
+    await db
+      .update(transactions)
+      .set({ categoryId: parent.id })
+      .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.subcategoryId, id)));
+    await db
+      .update(recurrences)
+      .set({ template: sql`jsonb_set(${recurrences.template}, '{categoryId}', to_jsonb(${parent.id}::text))` })
+      .where(and(eq(recurrences.workspaceId, workspaceId), sql`${recurrences.template}->>'subcategoryId' = ${id}`));
+    const [row] = await db
+      .update(categories)
+      .set({ ...fields, parentId: parent.id })
+      .where(and(eq(categories.workspaceId, workspaceId), eq(categories.id, id)))
+      .returning();
+    return toCategory(row!);
+  }
+  const [row] = await db.update(categories).set(fields).where(and(eq(categories.workspaceId, workspaceId), eq(categories.id, id))).returning();
   return toCategory(row!);
 }
 
 export async function deleteCategory(db: DbExecutor, workspaceId: string, id: string): Promise<void> {
-  await getCategoryOrThrow(db, workspaceId, id);
+  const current = await getCategoryOrThrow(db, workspaceId, id);
+  if (current.parentId) {
+    // A subcategory (owner, 02/12/2026): its entries and series stay in the main category.
+    await db
+      .update(transactions)
+      .set({ subcategoryId: null })
+      .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.subcategoryId, id)));
+    await db
+      .update(recurrences)
+      .set({ template: sql`jsonb_set(${recurrences.template}, '{subcategoryId}', 'null'::jsonb)` })
+      .where(and(eq(recurrences.workspaceId, workspaceId), sql`${recurrences.template}->>'subcategoryId' = ${id}`));
+    await db.delete(categories).where(and(eq(categories.workspaceId, workspaceId), eq(categories.id, id)));
+    return;
+  }
   const children = await db
     .select({ id: categories.id })
     .from(categories)

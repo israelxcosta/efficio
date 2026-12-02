@@ -127,21 +127,30 @@ export class ReceitaWsProvider implements CnpjProvider {
   }
 }
 
-/** Tries each source in turn: the first answer (company or "not found") wins; errors move on. */
+/**
+ * Tries each source in turn: the first company found wins. "Not found" does not stop the chain (owner,
+ * 02/12/2026): BrasilAPI reads the Receita's monthly open data, so a CNPJ opened in the last weeks is
+ * "not found" there while CNPJá and ReceitaWS already have it. Only when no source finds it: "not found"
+ * if any said so, else the last error (all unavailable).
+ */
 export class ChainCnpjProvider implements CnpjProvider {
   readonly name = 'chain' as const;
   constructor(private readonly providers: readonly CnpjProvider[]) {}
 
   async lookup(cnpj: string): Promise<CnpjLookupResult | null> {
     let last: CnpjProviderError | null = null;
+    let notFound = false;
     for (const provider of this.providers) {
       try {
-        return await provider.lookup(cnpj);
+        const found = await provider.lookup(cnpj);
+        if (found) return found;
+        notFound = true;
       } catch (error) {
         if (!(error instanceof CnpjProviderError)) throw error;
         last = error;
       }
     }
+    if (notFound) return null;
     throw last ?? new CnpjProviderError('Nenhuma fonte da Receita respondeu');
   }
 }

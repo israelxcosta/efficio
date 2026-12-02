@@ -191,7 +191,11 @@ export const categoryQuerySchema = z.object({
 
 export const categoryUpdateSchema = categoryInputSchema
   .omit({ type: true, parentId: true })
-  .extend({ archived: z.boolean().optional() });
+  .extend({
+    archived: z.boolean().optional(),
+    /** Moves a subcategory to another main category of the same type (its entries go along). */
+    parentId: idSchema.optional(),
+  });
 export type CategoryUpdateInput = z.input<typeof categoryUpdateSchema>;
 
 // ---------------------------------------------------------------------------
@@ -590,9 +594,14 @@ export const clientInactivationSchema = z
 export type ClientInactivationInput = z.input<typeof clientInactivationSchema>;
 
 /** One fee period (vigência de 1 ano). The period itself is defined by the server. */
-export const clientFeeInputSchema = z.object({
-  /** Honorário mensal, in cents. */
-  amount: amountSchema,
+export const clientFeeInputSchema = z
+  .object({
+  /** Honorário mensal, in cents (0 when the client is exempt). */
+  amount: z.int({ message: 'Valor inválido' }).min(0, { message: 'Valor inválido' }).max(100_000_000_000, { message: 'Valor muito alto' }),
+  /** Clients the office does not charge (owner, 02/12/2026): no monthly fee is generated. */
+  feeExempt: z.boolean().default(false),
+  /** No "taxa por empregado" for this client. */
+  employeeFeeExempt: z.boolean().default(false),
   /** Taxa por empregado (per employee, per month), in cents. */
   employeeFee: z
     .int({ message: 'Valor inválido' })
@@ -608,11 +617,33 @@ export const clientFeeInputSchema = z.object({
     .min(0, { message: 'Percentual inválido' })
     .max(9_999, { message: 'O desconto deve ser menor que 100%' })
     .default(0),
-});
+  })
+  .refine((v) => v.feeExempt || v.amount > 0, { path: ['amount'], message: 'Informe um valor maior que zero' })
+  // Exempt: the values are zero (the server never keeps a value the client does not pay).
+  .transform((v) => ({
+    ...v,
+    amount: v.feeExempt ? 0 : v.amount,
+    discountBps: v.feeExempt ? 0 : v.discountBps,
+    employeeFee: v.employeeFeeExempt ? 0 : v.employeeFee,
+  }));
 export type ClientFeeInput = z.input<typeof clientFeeInputSchema>;
 
 export const cnpjParamsSchema = z.object({ cnpj: cnpjSchema });
 /** `GET /cep/:cep`: 8 digits (with or without the hyphen). */
+/** `GET /cnae/:code`: a CNAE subclass, 7 digits (with or without `-` and `/`, e.g. 4752-1/00). */
+export const cnaeParamsSchema = z.object({
+  code: z
+    .string()
+    .transform((v) => v.replace(/\D/g, ''))
+    .refine((v) => /^\d{7}$/.test(v), { message: 'CNAE inválido: informe os 7 dígitos' }),
+});
+
+/** `4752100` → `4752-1/00` (the official notation of a CNAE subclass). */
+export function formatCnae(digits: string): string {
+  const d = digits.replace(/\D/g, '');
+  return d.length === 7 ? `${d.slice(0, 4)}-${d.slice(4, 5)}/${d.slice(5)}` : digits;
+}
+
 export const cepParamsSchema = z.object({
   cep: z
     .string()

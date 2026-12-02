@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Trash2 } from 'lucide-react';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { categoryInputSchema, categoryUpdateSchema, type Category, type CategoryType, type IconName } from '@effinance/shared';
@@ -10,7 +12,9 @@ import { ColorPicker } from '@/components/ui/color-picker';
 import { CategoryIcon } from '@/components/ui/category-icon';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Switch } from '@/components/ui/switch';
-import { useCreateCategory, useUpdateCategory } from './api';
+import { Select } from '@/components/ui/select';
+import { ConfirmDialog } from '@/components/ui/dialog';
+import { useCategories, useCreateCategory, useDeleteCategory, useUpdateCategory } from './api';
 import { toastError } from '@/lib/notify';
 import { WriteGate } from '@/features/auth/permissions';
 
@@ -27,6 +31,8 @@ interface FormValues {
   icon: IconName;
   color: string;
   archived: boolean;
+  /** Subcategories: the main category they belong to (owner, 02/12/2026: move to another one). */
+  parentId: string;
 }
 
 export function CategorySheet({
@@ -41,7 +47,12 @@ export function CategorySheet({
 }) {
   const create = useCreateCategory();
   const update = useUpdateCategory();
+  const remove = useDeleteCategory();
+  const qc = useQueryClient();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const { category, parent } = state;
+  const isSub = Boolean(category?.parentId);
+  const mains = useCategories({ type: category?.type, includeArchived: false });
   const form = useForm<FormValues>();
   const { register, control, handleSubmit, reset, watch, setError, formState } = form;
 
@@ -53,6 +64,7 @@ export function CategorySheet({
       icon: category?.icon ?? parent?.icon ?? 'tag',
       color: category?.color ?? parent?.color ?? (state.type === 'income' ? '#12A150' : '#152B61'),
       archived: category?.archived ?? false,
+      parentId: category?.parentId ?? '',
     });
   }, [state.open, category, parent, state.type, reset]);
 
@@ -63,13 +75,16 @@ export function CategorySheet({
   const onSubmit = handleSubmit(async (v) => {
     try {
       if (category) {
-        const parsed = categoryUpdateSchema.safeParse({ name: v.name, icon: v.icon, color: v.color, archived: v.archived });
+        const moved = isSub && v.parentId && v.parentId !== category.parentId;
+        const parsed = categoryUpdateSchema.safeParse({ name: v.name, icon: v.icon, color: v.color, archived: v.archived, ...(moved ? { parentId: v.parentId } : {}) });
         if (!parsed.success) {
           for (const i of parsed.error.issues) setError(String(i.path[0]) as keyof FormValues, { message: i.message });
           return;
         }
         await update.mutateAsync({ id: category.id, input: parsed.data });
-        toast.success('Categoria atualizada');
+        // The entries of a moved subcategory changed main category: every financial view refreshes.
+        if (moved) await qc.invalidateQueries();
+        toast.success(moved ? 'Subcategoria movida' : 'Categoria atualizada');
       } else {
         const parsed = categoryInputSchema.safeParse({ name: v.name, type: v.type, icon: v.icon, color: v.color, parentId: parent?.id ?? null });
         if (!parsed.success) {
@@ -96,6 +111,13 @@ export function CategorySheet({
       description={parent ? `Dentro de ${parent.name}` : 'Organize receitas e despesas com ícones e cores'}
       footer={
         <>
+          {isSub ? (
+            <WriteGate>
+              <Button variant="ghost" className="mr-auto text-danger" onClick={() => setConfirmDelete(true)}>
+                <Trash2 /> Excluir
+              </Button>
+            </WriteGate>
+          ) : null}
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <WriteGate>
             <Button onClick={onSubmit} loading={create.isPending || update.isPending} className="min-w-[110px]">Salvar</Button>
@@ -132,6 +154,17 @@ export function CategorySheet({
         <Field label="Nome" error={formState.errors.name?.message}>
           <Input placeholder="Ex: Material de escritório" maxLength={60} {...register('name')} />
         </Field>
+        {isSub ? (
+          <Field label="Categoria principal">
+            <Select {...register('parentId')}>
+              {(mains.data ?? []).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
         <Field label="Cor">
           <Controller control={control} name="color" render={({ field }) => <ColorPicker value={field.value ?? '#152B61'} onChange={field.onChange} />} />
         </Field>
@@ -149,6 +182,26 @@ export function CategorySheet({
         ) : null}
         <button type="submit" hidden />
       </form>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Excluir "${category?.name ?? ''}"?`}
+        description="Os lançamentos desta subcategoria continuam na categoria principal."
+        confirmLabel="Excluir"
+        loading={remove.isPending}
+        onConfirm={async () => {
+          if (!category) return;
+          try {
+            await remove.mutateAsync(category.id);
+            await qc.invalidateQueries();
+            setConfirmDelete(false);
+            onOpenChange(false);
+            toast.success('Subcategoria excluída');
+          } catch (error) {
+            toastError(error);
+          }
+        }}
+      />
     </Sheet>
   );
 }

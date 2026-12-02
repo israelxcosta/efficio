@@ -18,6 +18,7 @@ import { FakeCnpjProvider } from './modules/clients/providers/fake';
 import { ChainCnpjProvider, CnpjaOpenProvider, ReceitaWsProvider } from './modules/clients/providers/fallbacks';
 import type { CnpjProvider } from './modules/clients/providers/types';
 import { FakeCepProvider, PublicCepProvider, type CepProvider } from './modules/cep/provider';
+import { FakeCnaeProvider, IbgeCnaeProvider, type CnaeProvider } from './modules/cnae/provider';
 import { MercadoPagoProvider } from './modules/billing/providers/mercadopago';
 import { FakeOpenFinanceProvider } from './modules/open-finance/providers/fake';
 import { PluggyProvider } from './modules/open-finance/providers/pluggy';
@@ -121,12 +122,20 @@ export function createDrive(env: Env): DriveSetup | null {
   };
 }
 
+/** CNAE descriptions from IBGE, except in tests (a small fake table), like the CNPJ lookups. */
+export function createCnaeProvider(env: Env): CnaeProvider | null {
+  const kind = env.CNPJ_PROVIDER ?? (env.NODE_ENV === 'test' ? 'fake' : 'brasilapi');
+  if (kind === 'disabled') return null;
+  return kind === 'fake' ? new FakeCnaeProvider() : new IbgeCnaeProvider();
+}
+
 export async function createPlatform(env: Env): Promise<Platform> {
   return {
     drive: createDrive(env),
     openFinance: createOpenFinance(env),
     cnpj: createCnpjProvider(env),
     cep: createCepProvider(env),
+    cnae: createCnaeProvider(env),
     appUrl: env.APP_URL,
     relaxedRateLimits: env.NODE_ENV === 'test',
     mailer: await createMailer(env),

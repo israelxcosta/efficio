@@ -253,6 +253,13 @@
       "when": 1796189799760,
       "tag": "0035_google_drive",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796228807504,
+      "tag": "0036_fee_exemption",
+      "breakpoints": true
     }
   ]
 }

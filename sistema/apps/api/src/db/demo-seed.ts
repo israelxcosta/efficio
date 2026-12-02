@@ -418,6 +418,8 @@ async function seedCompany(db: DbExecutor, workspaceId: string): Promise<void> {
           amount: Math.round(demo.fee / factor / 1000) * 1000,
           employeeFee: Math.round(demo.employeeFee / factor / 100) * 100,
           discountBps: demo.discountBps ?? 0,
+          feeExempt: false,
+          employeeFeeExempt: false,
         });
       }
       if (demo.inactive) {

@@ -253,6 +253,9 @@ export interface ClientFee extends FeePeriod {
   employeeFee: number;
   /** Discount for paying by the due date, in basis points (500 = 5%); 0 = none. */
   discountBps: number;
+  /** Exempt from the monthly fee / from the fee per employee in this period. */
+  feeExempt: boolean;
+  employeeFeeExempt: boolean;
   createdAt: string;
 }
 
@@ -424,6 +427,13 @@ export interface CepLookupResult {
   district: string | null;
   city: string | null;
   state: string | null;
+}
+
+/** `GET /cnae/:code`: the official CNAE subclass (IBGE). `label` = "4752-1/00 — Comércio varejista…". */
+export interface CnaeLookupResult {
+  code: string;
+  description: string;
+  label: string;
 }
 
 export interface CnpjLookupResult {

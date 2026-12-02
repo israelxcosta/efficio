@@ -91,6 +91,8 @@ function toFee(row: ClientFeeRow, contractStart: string): ClientFee {
     ...feePeriod(contractStart, row.periodIndex),
     amount: row.amount,
     employeeFee: row.employeeFee,
+    feeExempt: row.feeExempt,
+    employeeFeeExempt: row.employeeFeeExempt,
     discountBps: row.discountBps,
     createdAt: row.createdAt.toISOString(),
   };
@@ -617,6 +619,8 @@ export async function addFee(db: DbExecutor, workspaceId: string, clientId: stri
       amount: input.amount,
       employeeFee: input.employeeFee,
       discountBps: input.discountBps,
+      feeExempt: input.feeExempt,
+      employeeFeeExempt: input.employeeFeeExempt,
     })
     .returning();
   return toFee(row!, start);
@@ -633,7 +637,7 @@ export async function updateFee(
   await getFeeOrThrow(db, workspaceId, clientId, feeId);
   const [row] = await db
     .update(clientFees)
-    .set({ amount: input.amount, employeeFee: input.employeeFee, discountBps: input.discountBps })
+    .set({ amount: input.amount, employeeFee: input.employeeFee, discountBps: input.discountBps, feeExempt: input.feeExempt, employeeFeeExempt: input.employeeFeeExempt })
     .where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.id, feeId)))
     .returning();
   return toFee(row!, client.contractStartDate!);

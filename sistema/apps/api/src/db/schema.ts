@@ -627,6 +627,9 @@ export const clientFees = pgTable(
     amount: money().notNull(),
     /** Taxa por empregado (cents). */
     employeeFee: money().notNull().default(0),
+    /** Not charged in this period (migration 0036): monthly fee and/or fee per employee. */
+    feeExempt: boolean().notNull().default(false),
+    employeeFeeExempt: boolean().notNull().default(false),
     /** Discount for paying by the due date, in basis points (500 = 5%; migration 0010). */
     discountBps: integer().notNull().default(0),
     createdAt: createdAt(),
@@ -636,7 +639,11 @@ export const clientFees = pgTable(
     tenantUnique('client_fees', t),
     uniqueIndex('client_fees_period_uq').on(t.clientId, t.periodIndex),
     check('client_fees_period_chk', sql`${t.periodIndex} >= 0`),
-    check('client_fees_amount_chk', sql`${t.amount} > 0 and ${t.employeeFee} >= 0`),
+    check(
+      'client_fees_amount_chk',
+      sql`(${t.feeExempt} and ${t.amount} = 0) or (not ${t.feeExempt} and ${t.amount} > 0)`,
+    ),
+    check('client_fees_employee_fee_chk', sql`${t.employeeFee} >= 0 and (not ${t.employeeFeeExempt} or ${t.employeeFee} = 0)`),
     check('client_fees_discount_chk', sql`${t.discountBps} between 0 and 9999`),
     foreignKey({
       name: 'client_fees_client_fk',

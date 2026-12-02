@@ -109,6 +109,7 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
         periodIndex: clientFees.periodIndex,
         amount: clientFees.amount,
         discountBps: clientFees.discountBps,
+        feeExempt: clientFees.feeExempt,
       })
       .from(clientFees)
       .where(eq(clientFees.workspaceId, workspaceId)),
@@ -138,6 +139,7 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
     else {
       period = periodOf.get(`${client.id}:${periodIndexFor(start, competence)}`);
       if (!period) reason = 'no_current_fee';
+      else if (period.feeExempt) reason = 'exempt';
     }
     if (reason) skipped.push({ clientId: client.id, name, reason });
     else if (period) {
@@ -217,7 +219,7 @@ export async function setFeeEmployees(
   if (!client?.contractStartDate) throw new ValidationError('Este honorário não está vinculado a um cliente');
 
   const [period] = await db
-    .select({ employeeFee: clientFees.employeeFee })
+    .select({ employeeFee: clientFees.employeeFee, employeeFeeExempt: clientFees.employeeFeeExempt })
     .from(clientFees)
     .where(
       and(
@@ -232,6 +234,7 @@ export async function setFeeEmployees(
   if (employees > 0 && !period) {
     throw new ValidationError(`O cliente não tem honorário vigente em ${competenceLabel(competence)}`);
   }
+  if (employees > 0 && period?.employeeFeeExempt) throw new ValidationError('Este cliente é isento da taxa por empregado nesta vigência');
   if (employees > 0 && rate === 0) throw new ValidationError('Cadastre a taxa por empregado no honorário do cliente');
 
   if (!dryRun) await lockFeeCharges(db, workspaceId);

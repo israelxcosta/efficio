@@ -348,6 +348,8 @@ describe('tasks: every query filters by the workspace', () => {
       ),
     );
     await run(anaCtx, (c) => registry.listCategories(c));
+    // Standard categories of an accounting office (02/12/2026): only the missing ones, in this office.
+    await run(anaCtx, (c) => registry.createDefaultCategories(c));
 
     // Tasks, subtasks, comments.
     const task = await run(anaCtx, (c) =>

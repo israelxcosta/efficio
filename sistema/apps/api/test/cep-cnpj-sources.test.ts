@@ -104,9 +104,13 @@ describe('CNPJ sources', () => {
     const down = fetchBy({});
     await expect(new ChainCnpjProvider([new BrasilApiCnpjProvider({ fetch: down }), new CnpjaOpenProvider({ fetch: down })]).lookup(CNPJ)).rejects.toBeInstanceOf(CnpjProviderError);
 
-    let cnpjaCalled = false;
-    const notFound = fetchBy({ 'brasilapi.com.br': () => json(404, {}), 'open.cnpja.com': () => ((cnpjaCalled = true), json(200, cnpjaBody)) });
-    expect(await new ChainCnpjProvider([new BrasilApiCnpjProvider({ fetch: notFound }), new CnpjaOpenProvider({ fetch: notFound })]).lookup(CNPJ)).toBeNull();
-    expect(cnpjaCalled).toBe(false);
+    // A CNPJ opened in the last weeks (owner, 02/12/2026): not in BrasilAPI's monthly data yet, found by
+    // CNPJá; "not found" only when no source has it.
+    const recent = fetchBy({ 'brasilapi.com.br': () => json(404, {}), 'open.cnpja.com': () => json(200, cnpjaBody) });
+    expect(await new ChainCnpjProvider([new BrasilApiCnpjProvider({ fetch: recent }), new CnpjaOpenProvider({ fetch: recent })]).lookup(CNPJ)).not.toBeNull();
+    const nowhere = fetchBy({ 'brasilapi.com.br': () => json(404, {}), 'open.cnpja.com': () => json(404, {}), 'receitaws.com.br': () => json(503, {}) });
+    expect(
+      await new ChainCnpjProvider([new BrasilApiCnpjProvider({ fetch: nowhere }), new CnpjaOpenProvider({ fetch: nowhere }), new ReceitaWsProvider({ fetch: nowhere })]).lookup(CNPJ),
+    ).toBeNull();
   });
 });

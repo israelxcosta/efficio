@@ -1579,6 +1579,26 @@ O arquivo continua no sistema (os links de entrega servem dele): o Drive é o ar
   "Enviar pendentes" ignora o limite). Acesso revogado no Google: o cartão pede "Conectar de novo".
   Pastas criadas ficam em cache (`drive_folders`); trocar de conta limpa o cache.
 
+## Pedidos de 02/12/2026 (tarde)
+
+- **Subcategorias:** `PUT /categories/:id` aceita `parentId` só para subcategoria. Move a subcategoria para
+  outra categoria principal do mesmo tipo, e os lançamentos e as séries recorrentes vão junto (o
+  `categoryId` acompanha). `DELETE` de uma subcategoria tira o `subcategoryId` dos lançamentos e das séries,
+  que ficam na categoria principal. Uma categoria principal com lançamentos continua sem poder ser excluída.
+- **Isenção na vigência de honorários:** `feeExempt` e `employeeFeeExempt` (migração 0036; CHECK
+  `amount = 0` quando isento, `> 0` quando não). Na isenção, o servidor zera os valores. "Gerar
+  honorários" pula o cliente com o motivo `exempt`, e a taxa por empregado recusa o lançamento quando
+  `employeeFeeExempt`. O reajuste em lote leva a isenção para a vigência seguinte.
+- **Categorias padrão de tarefas:** `POST /tasks/categories/defaults` (chave `registry`) cria as categorias
+  de `TASK_CATEGORY_DEFAULTS` que faltam, comparando pelo nome sem diferenciar maiúsculas; "Retrabalho"
+  já vem marcada como retrabalho.
+- **CNPJ recente:** a cadeia de consulta (BrasilAPI → CNPJá → ReceitaWS) continua quando uma fonte diz
+  "não encontrado". A BrasilAPI lê os dados abertos mensais da Receita, então um CNPJ aberto há poucas
+  semanas só aparece nas outras fontes.
+- **CNAE:** `GET /cnae/:code` (7 dígitos, com ou sem máscara) busca a descrição oficial da subclasse na
+  API do IBGE (`servicodados.ibge.gov.br/api/v2/cnae/subclasses/:id`) e devolve `label` =
+  "4752-1/00 — Descrição". O campo "Atividade principal" do cadastro preenche ao sair do campo.
+
 ## Anotações pessoais (fase 2)
 
 Porte de `UserNote` (`notes.ts`): título e texto (até 200 e 20 000 caracteres) **cifrados**; toda
