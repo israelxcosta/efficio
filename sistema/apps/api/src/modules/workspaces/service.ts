@@ -640,20 +640,24 @@ export async function revokeInvite(db: DbExecutor, access: Access, id: string): 
   if (rows.length === 0) throw new NotFoundError('Convite não encontrado');
 }
 
-async function findInvite(db: DbExecutor, token: string) {
+async function findInvite(db: DbExecutor, token: string, includeAccepted = false) {
   const [row] = await db
     .select({ invite: workspaceInvites, workspace: workspaces, invitedBy: users.name })
     .from(workspaceInvites)
     .innerJoin(workspaces, eq(workspaces.id, workspaceInvites.workspaceId))
     .leftJoin(users, eq(users.id, workspaceInvites.invitedBy))
     .where(eq(workspaceInvites.tokenHash, await sha256Hex(token)));
-  if (!row || row.invite.acceptedAt) throw new NotFoundError('Convite inválido ou já utilizado');
+  if (!row || (row.invite.acceptedAt && !includeAccepted)) throw new NotFoundError('Convite inválido ou já utilizado');
   return row;
 }
 
 export async function previewInvite(db: DbExecutor, token: string): Promise<InvitePreview> {
-  const row = await findInvite(db, token);
+  // An accepted invite still opens (to whoever holds it): the page says "você já faz parte".
+  const row = await findInvite(db, token, true);
+  const [account] = await db.select({ id: users.id }).from(users).where(eq(users.email, row.invite.email)).limit(1);
   return {
+    hasAccount: Boolean(account),
+    accepted: row.invite.acceptedAt !== null,
     workspaceName: row.workspace.name,
     workspaceKind: row.workspace.kind,
     invitedBy: row.invitedBy ?? 'Um membro',

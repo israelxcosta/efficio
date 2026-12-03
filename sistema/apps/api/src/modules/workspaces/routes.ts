@@ -28,6 +28,7 @@ import { auditLogRetentionMonths, billingEnabled, rateLimited, requireMfa, signu
 import { revokeWorkspaceSessions } from '../auth/sessions';
 import { auditRetentionStatus, exportAuditCsv } from './audit-retention';
 import { listEmailLog } from './email-log';
+import { inviteEmailHtml, inviteEmailText, type InviteEmailInput } from './invite-email';
 import { assertPermission } from '../../lib/permissions';
 import { requestContext } from '../../lib/request-context';
 import { assertOwner, assertSubscriptionAllowsWrite } from './access';
@@ -46,6 +47,7 @@ import {
   getMe,
   getMemberPermissions,
   getUserRow,
+  INVITE_TTL_MS,
   inviteUrl,
   listAudit,
   listInvites,
@@ -256,10 +258,20 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
     assertSubscriptionAllowsWrite(req.access);
     const { invite, token } = await createInvite(app.db, req.access, req.body);
     const url = inviteUrl(app.platform.appUrl, token);
+    const me = await getUserRow(app.db, req.userId);
+    const email: InviteEmailInput = {
+      officeName: req.access.workspaceName,
+      name: invite.name,
+      invitedBy: me.name,
+      roleLabel: INVITE_ROLE_LABELS[invite.role],
+      url,
+      validDays: INVITE_TTL_MS / 86_400_000,
+    };
     await app.platform.mailer.send({
       to: invite.email,
       subject: oneLine(`Convite para a equipe ${req.access.workspaceName}`),
-      text: `${invite.name ? `Olá, ${invite.name}.\n\n` : ''}Você foi convidado(a) para fazer parte da equipe ${req.access.workspaceName} como ${INVITE_ROLE_LABELS[invite.role]}.\n\nPara aceitar, acesse (válido por 7 dias):\n${url}`,
+      text: inviteEmailText(email),
+      html: inviteEmailHtml(email),
       meta: { kind: 'invite', workspaceId: req.workspaceId, ref: `invite:${invite.id}` },
     });
     await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role, overrides: normalizePermissionOverrides(invite.role, req.body.overrides ?? {}) } });

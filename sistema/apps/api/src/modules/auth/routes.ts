@@ -38,7 +38,7 @@ import { AppError, NotFoundError, UnauthorizedError } from '../../lib/errors';
 import { billingEnabled, requireMfa, signupEnabled } from '../../lib/platform';
 import { requestContext } from '../../lib/request-context';
 import { prepareWorkspaceDeletion } from '../workspaces/deletion';
-import { getMe, getUserRow, membershipSummary, resolveWorkspaceFor, switchWorkspace } from '../workspaces/service';
+import { getMe, getUserRow, joinByInvite, membershipSummary, resolveWorkspaceFor, switchWorkspace, usableInvite } from '../workspaces/service';
 import { disableMfa, enableMfa, regenerateRecoveryCodes, setupMfa, verifyMfaCode } from './mfa';
 import { assertStepUp } from './step-up';
 import {
@@ -148,8 +148,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/login', { schema: { body: loginSchema }, config: limit(10) }, async (req, reply) => {
     // Records the failure itself (with the account, for the per-account budget).
     const user = await checkPassword(app.db, req.body, requestContext(req));
-    // No workspace left (removed member): refused like a wrong password, before the MFA challenge (A6).
-    if (!(await resolveWorkspaceFor(app.db, user.id))) throw new UnauthorizedError(LOGIN_FAILED_MESSAGE);
+    // No workspace left (removed member): refused like a wrong password, before the MFA challenge (A6),
+    // unless the sign-in comes from a valid invite for this e-mail (invited again): it is accepted here.
+    if (!(await resolveWorkspaceFor(app.db, user.id))) {
+      const invite = req.body.inviteToken ? await usableInvite(app.db, req.body.inviteToken, user.email).catch(() => null) : null;
+      if (!invite) throw new UnauthorizedError(LOGIN_FAILED_MESSAGE);
+      const workspaceId = await app.db.transaction((tx) => joinByInvite(tx, invite, user.id));
+      await audit(app.db, { ...requestContext(req), action: 'member.joined', workspaceId, userId: user.id, entity: 'user', entityId: user.id, metadata: await membershipSummary(app.db, workspaceId, user.id) });
+    }
     if (user.mfaEnabled) {
       return { mfaRequired: true, mfaToken: await signMfaToken(reply, user.id) } satisfies MfaChallengeResponse;
     }

@@ -294,6 +294,13 @@ export interface InvitePreview {
   email: string;
   role: Exclude<MemberRole, 'owner'>;
   expired: boolean;
+  /**
+   * The invited e-mail already has an account (e.g. someone removed from the team and invited again):
+   * the page offers only "Entrar". Shown only to whoever holds the invite for that e-mail (03/12/2026).
+   */
+  hasAccount: boolean;
+  /** Already used (e.g. accepted when signing in from this invite): the page says "você já faz parte". */
+  accepted: boolean;
 }
 
 export interface CheckoutResponse {

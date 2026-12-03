@@ -94,6 +94,16 @@ export default function InvitePage() {
     }
   }
 
+  if (invite.accepted) {
+    return (
+      <AuthLayout title="Convite aceito" subtitle={`Você já faz parte da equipe ${invite.workspaceName}.`} footer={footer}>
+        <Button size="lg" className="w-full" onClick={() => navigate(user ? '/' : '/login', { replace: true })}>
+          {user ? 'Ir para o Efficio' : 'Entrar'}
+        </Button>
+      </AuthLayout>
+    );
+  }
+
   return (
     <AuthLayout
       title={invite.expired ? 'Convite expirado' : 'Convite'}
@@ -111,7 +121,19 @@ export default function InvitePage() {
           </div>
         </div>
 
-        {invite.expired ? null : !user ? (
+        {invite.expired ? null : !user && invite.hasAccount ? (
+          <>
+            <p className="text-body-sm text-muted">
+              Entre com <strong className="font-semibold text-fg">{invite.email}</strong> para aceitar.
+            </p>
+            <Button size="lg" className="w-full" onClick={() => navigate('/login', { state: back })}>
+              Entrar
+            </Button>
+            <Link to="/esqueci-senha" className="self-center text-mini font-semibold text-brand-text hover:underline">
+              Esqueci minha senha
+            </Link>
+          </>
+        ) : !user ? (
           <>
             <p className="text-body-sm text-muted">
               Entre ou crie uma conta com <strong className="font-semibold text-fg">{invite.email}</strong> para aceitar.

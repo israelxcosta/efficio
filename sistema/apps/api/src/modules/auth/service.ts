@@ -98,7 +98,10 @@ export async function register(
     ? await usableInvite(db, input.inviteToken, input.email, 'Crie a conta com esse e-mail.')
     : null;
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email));
-  if (existing) throw new ConflictError('Já existe uma conta com este e-mail');
+  // Invited again after being removed from a team: the account is still there; signing in accepts.
+  if (existing) {
+    throw new ConflictError(invite ? 'Você já tem uma conta com este e-mail. Entre com a sua senha para aceitar o convite.' : 'Já existe uma conta com este e-mail');
+  }
 
   const passwordHash = await hashPassword(input.password);
   try {

@@ -621,6 +621,13 @@ Uma instância da API com PostgreSQL e Caddy na mesma máquina (kit em `deploy/`
 | DELETE | `/api/workspaces/current/invites/:id` | — | 204 (`members`) |
 | GET | `/api/invites/:token` | — | `InvitePreview` (público) |
 | POST | `/api/invites/:token/accept` | — | `MeResponse` (e-mail do convite = e-mail logado) |
+
+Convidado de novo depois de removido (03/12/2026): a conta continua existindo, então a prévia traz
+`hasAccount` (a página mostra só "Entrar" e "Esqueci minha senha") e o cadastro pelo convite responde 409
+"Entre com a sua senha para aceitar o convite". Quem não está em nenhum espaço continua recusado no login
+como senha errada (A6), a não ser que entre pela página do convite: `POST /api/auth/login` com
+`inviteToken` válido para o e-mail aceita o convite antes da 2ª etapa. Convite já usado abre com
+`accepted: true` ("Você já faz parte"). O e-mail do convite vai em HTML (`workspaces/invite-email.ts`).
 | GET | `/api/workspaces/current/export` | — | JSON com todos os dados decifrados (owner, LGPD) — inclui, na fase 3, os acessos dos clientes decifrados e a foto de quem exporta |
 | GET | `/api/workspaces/current/audit` | `auditQuerySchema` | `Paginated<AuditLogEntry>` (owner) |
 | GET | `/api/workspaces/current/audit/retention` | — | `AuditRetentionResponse` (permissão `members`): o que a limpeza apaga nos próximos 30 dias e quando |

@@ -69,8 +69,9 @@ describe('B1: sign-up by invite only', () => {
     expect(me.workspace).toMatchObject({ id: workspaceId, role: 'editor' });
     expect(me.workspaces).toHaveLength(1);
     expect(await count('workspaces')).toBe(workspaces);
-    // The invite is used up; signing in works as usual.
-    expect((await app.inject({ method: 'GET', url: `/api/invites/${token}` })).statusCode).toBe(404);
+    // The invite is used up (its page says "você já faz parte"; it cannot be accepted again); signing in works as usual.
+    expect((await app.inject({ method: 'GET', url: `/api/invites/${token}` })).json()).toMatchObject({ accepted: true });
+    expect((await bruna.post(`/invites/${token}/accept`)).status).toBe(404);
     const login = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'bruna@escritorio.com', password: TEST_PASSWORD } });
     expect(login.statusCode).toBe(200);
     const audits = await executeRows<{ action: string; metadata: unknown }>(

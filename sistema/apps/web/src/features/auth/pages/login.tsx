@@ -16,6 +16,7 @@ import { FullPageLoader } from '@/components/layout/app-shell';
 import { DEMO_LOGIN, IS_DEMO } from '@/lib/demo';
 import { safeInternalPath } from '@/lib/safe-url';
 import { landingPath } from '@/components/layout/area-memory';
+import { inviteTokenFrom } from './register';
 
 type LoginForm = z.input<typeof loginSchema>;
 
@@ -69,7 +70,9 @@ export default function LoginPage() {
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      const result = await login(values);
+      // From an invite page: someone removed from every team gets back in through the invite.
+      const inviteToken = inviteTokenFrom(from);
+      const result = await login(inviteToken ? { ...values, inviteToken } : values);
       if (result.mfaRequired) {
         // The password is no longer needed: don't keep it in memory during the second step.
         form.setValue('password', '');

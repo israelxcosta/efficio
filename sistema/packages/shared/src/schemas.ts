@@ -163,6 +163,11 @@ export const loginSchema = z.object({
   email: z.email({ message: 'E-mail inválido' }).trim().toLowerCase().max(254, { message: 'E-mail inválido' }),
   // Bounded like `currentPasswordSchema` (saas.ts): the hash must not run over a megabyte of input.
   password: z.string().min(1, { message: 'Informe a senha' }).max(1024, { message: 'Senha muito longa' }),
+  /**
+   * Signing in from an invite page (03/12/2026): someone removed from every team (no workspace, refused
+   * like a wrong password) gets back in only with a valid invite for their e-mail, which is accepted.
+   */
+  inviteToken: z.string().trim().min(20, { message: 'Convite inválido' }).max(200, { message: 'Convite inválido' }).optional(),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 

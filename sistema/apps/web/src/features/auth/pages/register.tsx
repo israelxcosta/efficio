@@ -67,7 +67,11 @@ export default function RegisterPage() {
       navigate(inviteToken ? '/' : from, { replace: true });
     } catch (error) {
       if (isSignupClosed(error)) setClosed(true);
-      else toast.error(errorMessage(error));
+      else if (inviteToken && error instanceof ApiRequestError && error.status === 409) {
+        // The invited e-mail already has an account (removed from a team and invited again): sign in.
+        toast.error(errorMessage(error));
+        navigate('/login', { replace: true, state: { from } });
+      } else toast.error(errorMessage(error));
     }
   });
 
