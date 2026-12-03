@@ -28,6 +28,8 @@ Na prática:
 ## Adiados pelo dono (23/11/2026)
 
 - **Portal do cliente** (§2): adiado; vale a diretriz acima.
+  - 03/12/2026: projeto completo e 12 telas feitos e **arquivados** a pedido do dono:
+    `docs/superpowers/specs/2026-12-02-portal-cliente-design.md` e `docs/prototipos/portal-cliente/2026-12/`.
 - **Salvar documentos no OneDrive e enviá-los** por e-mail/WhatsApp (§1): adiado.
 - **Boleto e Pix** (§3): adiados para uma atualização futura, inclusive o Pix estático.
   - O **Pix estático com o valor certo** (QR Code e copia e cola gerados com a chave aleatória do escritório; o valor

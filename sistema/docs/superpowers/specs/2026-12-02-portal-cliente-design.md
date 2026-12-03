@@ -1,8 +1,8 @@
-# Portal do cliente — projeto (rascunho para aprovação, 02/12/2026)
+# Portal do cliente — projeto (ARQUIVADO, 03/12/2026)
 
-Elaborado com o agente `especialista-portal-cliente-contabil` a partir do código atual. Situação:
-**decisões do dono tomadas em 03/12/2026 (seção 8)**; aguardando a aprovação deste documento; nada
-foi construído.
+> **Pausado pelo dono em 03/12/2026** ("pause esse projeto, deixe arquivado por enquanto"). O projeto
+> abaixo e as telas em `docs/prototipos/portal-cliente/2026-12/` ficam guardados como estão; nada foi
+> construído. Ao retomar: revisar as decisões da seção 8, aprovar o documento e montar o plano da F0.
 
 ## 1. Intenção
 
