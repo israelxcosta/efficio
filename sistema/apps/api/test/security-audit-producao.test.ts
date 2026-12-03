@@ -31,7 +31,8 @@ import { parseEnv as parseApiEnv } from '../src/env';
 import { errorText } from '../src/lib/mail-outbox';
 import { MemoryMailer } from '../src/lib/mailer';
 import { smtpTransportOptions } from '../src/lib/mailer-smtp';
-import { createTestApp, resetDb } from './helpers';
+import { sql } from 'drizzle-orm';
+import { admin, createTestApp, resetDb } from './helpers';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SISTEMA = path.resolve(here, '../../..');
@@ -1163,6 +1164,8 @@ describe('auditoria 03/12/2026 — e-mail, DNS no Cloudflare e fila de novas ten
     // nas últimas 24 h (email_log) e recusar/adiar os tipos não críticos acima de ~90% do limite (reservando
     // a sobra para 'security' e 'invite'), mais um teto diário por escritório.
     const inner = new MemoryMailer();
+    // The count is the whole server's: start from an empty log (other test files leave sent rows).
+    await admin().execute(sql`truncate email_log`);
     const a = await createTestApp({ mailer: inner, mailDailyLimit: 3 });
     try {
       for (let i = 0; i < 4; i++) {
