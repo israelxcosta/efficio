@@ -23,6 +23,7 @@ export * from './contract-template';
 export * from './contract-watermark';
 export * from './regime-groups';
 export * from './deliveries';
+export * from './email-log';
 export * from './onboarding';
 export * from './onboarding-template';
 export * from './utils/onboarding';

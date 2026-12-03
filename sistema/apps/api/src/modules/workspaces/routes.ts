@@ -2,7 +2,9 @@
 // relies only on app decorations (db, platform, authenticate, switchSession), never on env.
 
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { z } from 'zod';
+import {
+  emailLogParamsSchema,
+  emailLogQuerySchema, z } from 'zod';
 import {
   auditExportQuerySchema,
   auditQuerySchema,
@@ -20,10 +22,12 @@ import {
 } from '@effinance/shared';
 import { audit } from '../../lib/audit';
 import { ForbiddenError, ValidationError } from '../../lib/errors';
+import { outboxOf } from '../../lib/mail-outbox';
 import { oneLine } from '../../lib/mailer';
 import { auditLogRetentionMonths, billingEnabled, rateLimited, requireMfa, signupEnabled } from '../../lib/platform';
 import { revokeWorkspaceSessions } from '../auth/sessions';
 import { auditRetentionStatus, exportAuditCsv } from './audit-retention';
+import { listEmailLog } from './email-log';
 import { assertPermission } from '../../lib/permissions';
 import { requestContext } from '../../lib/request-context';
 import { assertOwner, assertSubscriptionAllowsWrite } from './access';
@@ -119,6 +123,26 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   // ------------------------------------------------------------------ members
+
+  // ------------------------------------------------------------------ outgoing e-mails (owner, 03/12/2026)
+
+  app.get('/current/email-log', { schema: { querystring: emailLogQuerySchema } }, async (req) => {
+    assertPermission(req.access, 'members');
+    return listEmailLog(app.db, req.workspaceId, req.query, { dailyLimit: app.platform.mailDailyLimit });
+  });
+
+  app.post('/current/email-log/:id/resend', { schema: { params: emailLogParamsSchema } }, async (req, reply) => {
+    assertPermission(req.access, 'members');
+    assertSubscriptionAllowsWrite(req.access);
+    const outbox = outboxOf(app.platform.mailer);
+    if (!outbox || !(await outbox.resend(req.workspaceId, req.params.id))) {
+      throw new ValidationError('Este e-mail não pode ser reenviado: envie de novo pela tela de origem.');
+    }
+    await audit(app.db, { ...requestContext(req), action: 'email.resent', workspaceId: req.workspaceId, userId: req.userId, entity: 'email', entityId: req.params.id });
+    // Due now: goes out with the next pass of the queue (every minute), or right away here.
+    void outbox.retryDue(5).catch((err: unknown) => req.log.error({ err }, 'e-mail resend failed'));
+    return reply.code(202).send({ queued: true });
+  });
 
   app.get('/current/members', async (req) => listMembers(app.db, req.access));
 
@@ -236,6 +260,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
       to: invite.email,
       subject: oneLine(`Convite para a equipe ${req.access.workspaceName}`),
       text: `${invite.name ? `Olá, ${invite.name}.\n\n` : ''}Você foi convidado(a) para fazer parte da equipe ${req.access.workspaceName} como ${INVITE_ROLE_LABELS[invite.role]}.\n\nPara aceitar, acesse (válido por 7 dias):\n${url}`,
+      meta: { kind: 'invite', workspaceId: req.workspaceId, ref: `invite:${invite.id}` },
     });
     await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role, overrides: normalizePermissionOverrides(invite.role, req.body.overrides ?? {}) } });
     // Without real e-mail delivery the owner shares the link by hand.

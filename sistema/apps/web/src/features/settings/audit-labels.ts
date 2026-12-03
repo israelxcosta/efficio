@@ -69,6 +69,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'delivery.templates_updated': 'Modelos de envio alterados',
   'member.photo_changed': 'Foto do membro alterada',
   'member.photo_removed': 'Foto do membro removida',
+  'email.resent': 'E-mail reenviado',
   'drive.connected': 'Google Drive conectado',
   'drive.disconnected': 'Google Drive desconectado',
   'onboarding.link_revoked': 'Link de onboarding revogado',

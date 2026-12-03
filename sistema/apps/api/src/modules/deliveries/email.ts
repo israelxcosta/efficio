@@ -58,7 +58,6 @@ export function deliveryEmailHtml(e: DeliveryEmailInput): string {
 <html lang="pt-BR">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(e.title)}</title></head>
 <body style="margin:0;padding:0;background:#f2f4f7;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(`${e.title}${sub ? ` · ${sub}` : ''}`)}</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f2f4f7;">
     <tr><td align="center" style="padding:32px 12px;">
       <table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;background:#ffffff;border:1px solid #e4e7ec;border-radius:18px;">

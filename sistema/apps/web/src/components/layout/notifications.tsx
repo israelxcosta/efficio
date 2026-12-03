@@ -29,7 +29,7 @@ import type { Area } from './nav';
 import { useDeadlinesSummary } from '@/features/deadlines/api';
 import { bellDeadlines } from '@/features/deadlines/deadline-logic';
 import { useTaskActions } from '@/features/tasks/task-actions';
-import { useAuditRetention } from '@/features/workspaces/api';
+import { useAuditRetention, useEmailLog } from '@/features/workspaces/api';
 import { pendingNoticeText } from '@/features/settings/audit-retention';
 import { useAuditDownload } from '@/features/settings/use-audit-download';
 
@@ -89,6 +89,8 @@ export function Notifications({ area, className }: { area: Area; className?: str
   const { canAccessFinance, can } = usePermissions();
   // Audit records about to be deleted (24-month retention): whoever manages members is warned 30 days before.
   const auditPending = useAuditRetention(can('members')).data?.pending ?? null;
+  // E-mails that did not go out after every attempt (owner, 03/12/2026): Configurações › E-mails.
+  const failedEmails = useEmailLog({ status: 'failed', pageSize: 1 }, can('members')).data?.summary.failedLast7Days ?? 0;
   const auditDownload = useAuditDownload();
   const bills = useOverdueBills().data ?? [];
   const tasks = useMyOverdueTasks().data;
@@ -98,7 +100,7 @@ export function Notifications({ area, className }: { area: Area; className?: str
   // Documents and agreements: only the overdue ones count (the number keeps saying "already passed").
   const deadlines = bellDeadlines(useDeadlinesSummary().data);
   const { openDeadlines } = useTaskActions();
-  const count = taskCount + billCount + deadlines.documents + deadlines.conventions + (auditPending ? 1 : 0);
+  const count = taskCount + billCount + deadlines.documents + deadlines.conventions + (auditPending ? 1 : 0) + failedEmails;
 
   const taskGroup = (
     <>
@@ -156,6 +158,17 @@ export function Notifications({ area, className }: { area: Area; className?: str
       ) : null}
     </>
   );
+
+  const emailGroup = failedEmails ? (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>E-mails</DropdownMenuLabel>
+      <DropdownMenuItem onSelect={() => navigate('/configuracoes?aba=emails')}>
+        <span className="flex-1">{failedEmails === 1 ? 'E-mail não enviado' : 'E-mails não enviados'}</span>
+        <span className="tabular rounded-full bg-danger px-2 py-0.5 text-micro font-bold text-white">{failedEmails}</span>
+      </DropdownMenuItem>
+    </>
+  ) : null;
 
   const auditGroup = auditPending ? (
     <>
@@ -237,6 +250,7 @@ export function Notifications({ area, className }: { area: Area; className?: str
             ) : null}
           </>
         )}
+        {emailGroup}
         {auditGroup}
       </DropdownMenuContent>
     </DropdownMenu>

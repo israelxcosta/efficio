@@ -1570,6 +1570,29 @@ por e-mail ou WhatsApp, e cada abertura e download fica registrado (o protocolo 
   e download grava dispositivo, navegador, sistema e IP truncado (mesmo visitante em 30 min conta uma
   vez; até 1000 registros por envio). O Caddy tira o token do log (`/d/***`, `/api/public/deliveries/***`).
 
+## Registro de e-mails (migração 0039)
+
+Todo e-mail do sistema passa por `lib/mail-outbox.ts` (`OutboxMailer`, embrulha `app.platform.mailer`):
+- um por vez, com pelo menos 1 s entre eles e uma única conexão (diretrizes do Google para remetentes);
+- cada envio vira uma linha em `email_log` (fora do RLS; grants em `deploy/sql/grants-api.sql`):
+  tipo (`EMAIL_KINDS`), destinatário e assunto **cifrados com a chave do escritório** (sem escritório,
+  como recuperação de senha: endereço mascarado), situação (`sending/sent/retrying/failed`), tentativas,
+  erro (uma linha, sem endereços) e `ref` (`task:<id>`, `member:<id>`);
+- `meta.retry: true` (pendências diárias) **não lança**: fica `retrying` e tenta de novo em 10 min, 30 min
+  e 2 h (`EMAIL_RETRY_DELAYS_MS`; erro de cota 4.7.28 espera ≥ 2 h). Na última falha vira `failed`, o
+  conteúdo cifrado fica 7 dias para "Reenviar" e o proprietário recebe um e-mail (`alert`);
+- os demais (entrega ao cliente, convite) **lançam na hora** e viram `failed` sem conteúdo guardado: a tela
+  avisa e a pessoa envia de novo pela origem (a entrega é desfeita com a transação);
+- a fila de novas tentativas roda a cada minuto no processo da API (`JOBS_ENABLED`);
+- limpeza diária (`retention.ts`): linhas com mais de 90 dias e conteúdo com mais de 7.
+
+| Método | Rota | Corpo/consulta | Resposta | Permissão |
+|---|---|---|---|---|
+| GET | `/api/workspaces/current/email-log` | `emailLogQuerySchema` (status, kind, day, page, pageSize) | `EmailLogResponse` (resumo do dia: `sentToday` do servidor × `dailyLimit` = `MAIL_DAILY_LIMIT` ou 2.000; falhas em 7 dias; na fila) | `members` (proprietário) |
+| POST | `/api/workspaces/current/email-log/:id/resend` | — | 202; 422 se não puder (sem conteúdo, outro escritório) | `members` |
+
+O sino mostra "E-mails não enviados" ao proprietário quando há falhas nos últimos 7 dias.
+
 ## Google Drive do escritório (migração 0035)
 
 Cada anexo de tarefa é copiado para o Drive da conta Google que o **proprietário** conectar, em

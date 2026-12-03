@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { outboxOf } from '../src/lib/mail-outbox';
 import { ONBOARDING_DEFAULT_PARAMS } from '@effinance/shared';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll } from 'vitest';
@@ -31,8 +32,10 @@ export async function createTestApp(platform: Partial<Platform> = {}): Promise<A
 }
 
 export async function resetDb(_app?: App) {
+  // E-mails still on their way (a reset link the route did not wait for) would hold locks on the tables.
+  if (_app) await outboxOf(_app.platform.mailer)?.idle();
   // platform_keys stays: the app caches the key it unwrapped (a new one would orphan the index).
-  await admin().execute(sql`truncate table users, workspaces, billing_events, open_finance_events restart identity cascade`);
+  await admin().execute(sql`truncate table users, workspaces, billing_events, open_finance_events, email_log restart identity cascade`);
 }
 
 export interface Client {

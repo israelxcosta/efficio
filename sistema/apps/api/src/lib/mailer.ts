@@ -4,6 +4,8 @@
 // office's mailbox (production on the VPS; see mailer-smtp.ts). Both live apart so the browser demo
 // never bundles the AWS SDK or nodemailer.
 
+import type { EmailKind } from '@effinance/shared';
+
 export interface MailMessage {
   to: string;
   subject: string;
@@ -12,6 +14,19 @@ export interface MailMessage {
   html?: string;
   /** Where the client's answer goes (deliveries: the office's e-mail, never the no-reply sender). */
   replyTo?: string;
+  /** For the e-mail log (lib/mail-outbox.ts); never sent to the mail server. */
+  meta?: MailMeta;
+}
+
+/** What the e-mail log needs to know about a message (lib/mail-outbox.ts). */
+export interface MailMeta {
+  kind: EmailKind;
+  /** The office it belongs to; null for account e-mails (password reset, security notices). */
+  workspaceId?: string | null;
+  /** "task:<id>", "member:<id>": no names. */
+  ref?: string | null;
+  /** Queue and retry on failure instead of throwing (only when nobody waits for it on screen). */
+  retry?: boolean;
 }
 
 /** A single plain address for Reply-To (no display name, no line breaks, no list): anything else is dropped. */
@@ -65,7 +80,7 @@ export class WebhookMailer implements Mailer {
         'content-type': 'application/json',
         ...(this.secret ? { authorization: `Bearer ${this.secret}` } : {}),
       },
-      body: JSON.stringify({ from: this.from, ...message, subject: oneLine(message.subject), replyTo: safeReplyTo(message.replyTo) }),
+      body: JSON.stringify({ from: this.from, to: message.to, text: message.text, html: message.html, subject: oneLine(message.subject), replyTo: safeReplyTo(message.replyTo) }),
     });
     if (!res.ok) throw new Error(`Mail webhook respondeu ${res.status}`);
   }

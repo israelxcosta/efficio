@@ -125,6 +125,8 @@ const buildEnvSchema = ({ billingEnabled = BILLING_ENABLED }: EnvOptions = {}) =
        * ~03:00 America/Sao_Paulo). Default: on in production, off elsewhere. One API instance only.
        */
       JOBS_ENABLED: booleanFlag,
+      /** Daily sending limit of the mail account (Google Workspace: 2000). Shown in Configurações › E-mails. */
+      MAIL_DAILY_LIMIT: z.coerce.number().int().min(1).max(1_000_000).optional(),
       /**
        * Months the audit trail (`audit_logs`: IP, user agent) is kept before the daily clean-up and
        * `db:migrate` delete it (default 24; minimum 6). Members are warned 30 days before.

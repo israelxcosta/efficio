@@ -45,6 +45,8 @@ export interface Platform {
   auditLogRetentionMonths?: number;
   /** The office's Google Drive (GOOGLE_CLIENT_ID/SECRET); null/absent = feature disabled (demo, no credentials). */
   drive?: DriveSetup | null;
+  /** Daily sending limit of the mail account (`MAIL_DAILY_LIMIT`). Absent = 2000 (Google Workspace). */
+  mailDailyLimit?: number;
 }
 
 /** Months the audit trail is kept before the clean-up deletes it. */

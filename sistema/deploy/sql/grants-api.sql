@@ -42,5 +42,8 @@ GRANT SELECT, INSERT ON audit_logs TO efficio;
 -- processed_at e os de mais de 30 dias saem na limpeza diária.
 GRANT SELECT, INSERT ON platform_keys, open_finance_items TO efficio;
 GRANT SELECT, INSERT, UPDATE, DELETE ON open_finance_events TO efficio;
+-- Registro de e-mails enviados (0039): a fila tenta de novo (UPDATE) e a limpeza diária apaga os de
+-- mais de 90 dias (DELETE).
+GRANT SELECT, INSERT, UPDATE, DELETE ON email_log TO efficio;
 
 COMMIT;

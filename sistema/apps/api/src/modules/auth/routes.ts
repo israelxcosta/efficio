@@ -101,6 +101,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           `Olá, ${user.name}.\n\nAvisamos que ${notice.what} em ${NOTICE_TIME.format(new Date())} (horário de Brasília).\n\n` +
           `Se foi você, não precisa fazer nada. Se não foi, redefina a senha agora em ${app.platform.appUrl}/esqueci-senha ` +
           `e avise o administrador do escritório.`,
+        meta: { kind: 'security' },
       })
       .catch((err: unknown) => req.log.error({ err }, 'security notice e-mail failed'));
   }
@@ -245,6 +246,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
           to: result.user.email,
           subject: 'Redefinição de senha — Efficio',
           text: `Olá, ${result.user.name}.\n\nPara criar uma nova senha, acesse o link abaixo (válido por 30 minutos):\n${link}\n\nSe você não pediu a redefinição, ignore este e-mail.`,
+          meta: { kind: 'security' },
         })
         .catch((err: unknown) => req.log.error({ err }, 'password reset e-mail failed'));
     }

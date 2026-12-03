@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router';
-import { CreditCard, Plug, Presentation, Send, ShieldCheck, ShieldEllipsis, Stamp, UserRound, Users } from 'lucide-react';
+import { CreditCard, Mail, Plug, Presentation, Send, ShieldCheck, ShieldEllipsis, Stamp, UserRound, Users } from 'lucide-react';
 import { BILLING_ENABLED, WORKSPACE_KIND_LABELS } from '@effinance/shared';
 import { PageHeader } from '@/components/ui/misc';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -12,11 +12,12 @@ import { MembersTab } from '../tabs/members-tab';
 import { SubscriptionTab } from '../tabs/subscription-tab';
 import { PrivacyTab } from '../tabs/privacy-tab';
 import { IntegrationsTab } from '../tabs/integrations-tab';
+import { EmailsTab } from '../tabs/emails-tab';
 import { OfficeTab } from '@/features/office/components/office-tab';
 import { OnboardingSettingsTab } from '@/features/onboarding/components/onboarding-settings-tab';
 import { DeliveryTemplatesTab } from '@/features/deliveries/components/delivery-templates-tab';
 
-const TABS = ['perfil', 'seguranca', 'membros', 'escritorio', 'onboarding', 'envios', 'assinatura', 'integracoes', 'privacidade'] as const;
+const TABS = ['perfil', 'seguranca', 'membros', 'escritorio', 'onboarding', 'envios', 'emails', 'assinatura', 'integracoes', 'privacidade'] as const;
 type Tab = (typeof TABS)[number];
 /** Collaborators (no finance access) see Perfil, Segurança, Membros and Privacidade (spec §2.6). */
 const ADMIN_TABS: readonly Tab[] = ['assinatura', 'integracoes'];
@@ -25,9 +26,11 @@ const ADMIN_TABS: readonly Tab[] = ['assinatura', 'integracoes'];
  * Escritório (phase 3) and Onboarding (the client onboarding template) only for whoever has `office`; Assinatura and Integrações with the finances.
  * Assinatura only while paid subscriptions are on (`BILLING_ENABLED`, a future rollout).
  */
-export function settingsTabsFor(canAccessFinance: boolean, canOffice = false): readonly Tab[] {
+export function settingsTabsFor(canAccessFinance: boolean, canOffice = false, canMembers = false): readonly Tab[] {
   return TABS.filter((t) => {
     if (t === 'assinatura' && !BILLING_ENABLED) return false;
+    // E-mails sent by the system (owner, 03/12/2026): the owner alone.
+    if (t === 'emails') return canMembers;
     return t === 'escritorio' || t === 'onboarding' || t === 'envios' ? canOffice : canAccessFinance || !ADMIN_TABS.includes(t);
   });
 }
@@ -44,7 +47,7 @@ export function resolveSettingsTab(raw: string | null, tabs: readonly Tab[]): { 
 export default function SettingsPage() {
   const { workspace } = useAuth();
   const { canAccessFinance, can } = usePermissions();
-  const tabs = settingsTabsFor(canAccessFinance, can('office'));
+  const tabs = settingsTabsFor(canAccessFinance, can('office'), can('members'));
   const [params, setParams] = useSearchParams();
   const { tab, redirect } = resolveSettingsTab(params.get('aba'), tabs);
   useEffect(() => {
@@ -92,6 +95,7 @@ export default function SettingsPage() {
             { value: 'escritorio' as const, label: 'Escritório', icon: <Stamp /> },
             { value: 'onboarding' as const, label: 'Onboarding', icon: <Presentation /> },
             { value: 'envios' as const, label: 'Envios', icon: <Send /> },
+            { value: 'emails' as const, label: 'E-mails', icon: <Mail /> },
             { value: 'assinatura' as const, label: 'Assinatura', icon: <CreditCard /> },
             { value: 'integracoes' as const, label: 'Integrações', icon: <Plug /> },
             { value: 'privacidade' as const, label: 'Privacidade', icon: <ShieldEllipsis /> },
@@ -104,6 +108,7 @@ export default function SettingsPage() {
       {tab === 'escritorio' ? <OfficeTab /> : null}
       {tab === 'onboarding' ? <OnboardingSettingsTab /> : null}
       {tab === 'envios' ? <DeliveryTemplatesTab /> : null}
+      {tab === 'emails' ? <EmailsTab /> : null}
       {tab === 'assinatura' ? <SubscriptionTab /> : null}
       {tab === 'integracoes' ? <IntegrationsTab /> : null}
       {tab === 'privacidade' ? <PrivacyTab /> : null}

@@ -23,6 +23,7 @@ import { AppError, ForbiddenError, fromDatabaseError } from './lib/errors';
 import { rateLimitKey } from './lib/ip';
 import { serializeError, serializeRequest } from './lib/log';
 import { auditLogRetentionMonths, billingEnabled, type Platform } from './lib/platform';
+import { OutboxMailer } from './lib/mail-outbox';
 import { tenantRoutes } from './lib/tenant-routes';
 import { authRoutes } from './modules/auth/routes';
 import { billingRoutes } from './modules/billing/routes';
@@ -131,7 +132,13 @@ export async function buildApp(options: BuildAppOptions = {}) {
   app.decorate('db', db);
   setSecurityLogSink((level, line, message) => app.log[level](line, message));
   configureKeyring({ provider: await createKeyProvider(env, (m) => app.log.warn(m)), db });
-  app.decorate('platform', { ...(await createPlatform(env)), ...options.platform });
+  const basePlatform = { ...(await createPlatform(env)), ...options.platform };
+  // Every e-mail goes through the log (lib/mail-outbox.ts): one at a time, retried when it can be.
+  const outbox =
+    basePlatform.mailer instanceof OutboxMailer
+      ? basePlatform.mailer
+      : new OutboxMailer(basePlatform.mailer, db, { gapMs: env.NODE_ENV === 'test' ? 0 : 1000, log: app.log });
+  app.decorate('platform', { ...basePlatform, mailer: outbox, mailDailyLimit: basePlatform.mailDailyLimit ?? env.MAIL_DAILY_LIMIT });
   // Daily maintenance (retention + recurring obligations, ~03:00 America/Sao_Paulo): a single API
   // instance on the VPS. Failures are logged; the API keeps serving.
   if (jobsEnabledOf(env)) {
@@ -158,9 +165,21 @@ export async function buildApp(options: BuildAppOptions = {}) {
       tryLock: advisoryLock(client, DAILY_DIGEST_LOCK_KEY),
       run: () => runDailyDigest({ db, mailer: app.platform.mailer, appUrl: app.platform.appUrl, log: app.log }),
     });
+    // New attempts of the queued e-mails, every minute (a single API instance on the VPS).
+    let retrying = false;
+    const retryTimer = setInterval(() => {
+      if (retrying) return;
+      retrying = true;
+      outbox
+        .retryDue()
+        .catch((err: unknown) => app.log.error({ err }, 'e-mail retry failed'))
+        .finally(() => (retrying = false));
+    }, 60_000);
+    retryTimer.unref?.();
     app.addHook('onClose', async () => {
       scheduler.stop();
       digest.stop();
+      clearInterval(retryTimer);
     });
   }
   const redis = env.REDIS_URL ? new Redis(env.REDIS_URL, { lazyConnect: false, maxRetriesPerRequest: 1 }) : null;

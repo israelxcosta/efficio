@@ -278,7 +278,15 @@ export async function createDelivery(
     // Inside the transaction: if the e-mail cannot go, nothing is recorded (nor the task concluded).
     const html = deliveryEmailHtml(email);
     for (const to of dest.emails ?? [dest.to]) {
-      await options.mailer.send({ to, subject: messages.subject, text: message, html, replyTo: office?.email ?? undefined });
+      await options.mailer.send({
+        to,
+        subject: messages.subject,
+        text: message,
+        html,
+        replyTo: office?.email ?? undefined,
+        // Not retried: the screen says it failed and nothing is recorded (the delivery rolls back).
+        meta: { kind: 'delivery', workspaceId: ctx.workspaceId, ref: `task:${taskId}` },
+      });
     }
   } else {
     message = messages.whatsapp;

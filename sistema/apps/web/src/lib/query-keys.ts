@@ -30,6 +30,7 @@ export const qk = {
   invites: ['workspace', 'invites'] as const,
   audit: (page: number) => ['workspace', 'audit', page] as const,
   auditRetention: ['workspace', 'audit-retention'] as const,
+  emailLog: ['workspace', 'email-log'] as const,
   invitePreview: (token: string) => ['invite', token] as const,
   plans: ['billing', 'plans'] as const,
   subscription: ['billing', 'subscription'] as const,

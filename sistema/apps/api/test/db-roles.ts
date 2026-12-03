@@ -28,6 +28,8 @@ export const IDENTITY_GRANTS = {
   // Profile photos (migration 0015): the person's data, one photo across workspaces, encrypted with a
   // platform key; replaced and removed by the person (and in cascade with the account).
   user_photos: ['select', 'insert', 'update', 'delete'],
+  // Outgoing e-mail log (migration 0039): retried (update) and purged after 90 days (delete).
+  email_log: ['select', 'insert', 'update', 'delete'],
 } as const satisfies Record<string, readonly ('select' | 'insert' | 'update' | 'delete')[]>;
 
 /** Tables outside RLS that the API reads/writes with its own login role. */

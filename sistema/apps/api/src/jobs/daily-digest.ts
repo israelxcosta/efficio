@@ -265,7 +265,7 @@ export async function runDailyDigest(o: DailyDigestOptions): Promise<DailyDigest
         const mail = buildDigest({ name: person.name, today, items, appUrl: o.appUrl, workspaceName: ws.name });
         if (!mail) continue;
         try {
-          await o.mailer.send({ to: person.email, ...mail });
+          await o.mailer.send({ to: person.email, ...mail, meta: { kind: 'digest', workspaceId: ws.id, ref: `member:${person.id}`, retry: true } });
           sent += 1;
         } catch (error) {
           failed += 1;

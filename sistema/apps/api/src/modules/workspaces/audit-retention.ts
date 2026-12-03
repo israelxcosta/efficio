@@ -206,6 +206,8 @@ export async function notifyAuditRetention(db: DbExecutor, o: AuditNoticeOptions
             '',
             `Para guardar uma cópia, baixe o arquivo em Configurações › Privacidade: ${o.appUrl}/configuracoes?aba=privacidade`,
           ].join('\n'),
+          // Not retried by the log: the job itself tries again tomorrow.
+          meta: { kind: 'audit_retention', workspaceId },
         });
       }
     } catch (err) {

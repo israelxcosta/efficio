@@ -274,6 +274,8 @@ GRANT SELECT, INSERT ON audit_logs TO effinance_api;
 -- inseridos (o índice some em cascata com a conexão); eventos recebem processed_at.
 GRANT SELECT, INSERT ON platform_keys, open_finance_items TO effinance_api;
 GRANT SELECT, INSERT, UPDATE ON open_finance_events TO effinance_api;
+-- Registro de e-mails enviados (migração 0039): novas tentativas e limpeza de 90 dias.
+GRANT SELECT, INSERT, UPDATE, DELETE ON email_log TO effinance_api;
 -- Tabelas financeiras (inclusive import_batches, bank_connections, bank_connection_accounts):
 -- NENHUM grant para effinance_api. Só effinance_app (com RLS).
 ```
@@ -291,7 +293,7 @@ SELECT table_name FROM information_schema.role_table_grants
  WHERE grantee = 'effinance_api' AND table_name NOT IN
   ('users','workspaces','workspace_members','workspace_invites','subscriptions',
    'billing_events','sessions','password_resets','audit_logs',
-   'platform_keys','open_finance_items','open_finance_events','user_photos');
+   'platform_keys','open_finance_items','open_finance_events','user_photos','email_log');
 ```
 
 ### 4. Segredos (Secrets Manager)

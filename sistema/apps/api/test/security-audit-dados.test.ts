@@ -106,7 +106,9 @@ describe('RLS e papéis (inclui as colunas de 0028 conciliação e 0029 request_
         from pg_class c
        where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
          and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'workspace_id' and not a.attisdropped)`);
-    const identity = ['audit_logs', 'open_finance_items', 'sessions', 'subscriptions', 'workspace_invites', 'workspace_members'];
+    // email_log (0039): outside RLS on purpose (a rolled-back delivery keeps its failed row); recipient and
+    // subject are encrypted with the office key and the API filters by workspace (modules/workspaces/email-log.ts).
+    const identity = ['audit_logs', 'email_log', 'open_finance_items', 'sessions', 'subscriptions', 'workspace_invites', 'workspace_members'];
     const tenant = tables.filter((t) => !identity.includes(t.name));
     expect(tenant.length).toBeGreaterThanOrEqual(42);
     expect(tenant.filter((t) => !t.rls || !t.force).map((t) => t.name)).toEqual([]);

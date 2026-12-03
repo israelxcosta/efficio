@@ -1,5 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  EmailLogQuery,
+  EmailLogResponse,
   AuditExportQuery,
   AuditLogEntry,
   AuditRetentionResponse,
@@ -187,5 +189,27 @@ export function useAuditLog(page: number, enabled: boolean) {
     queryFn: () => api<Paginated<AuditLogEntry>>('/workspaces/current/audit', { query: { page, pageSize: 20 } }),
     enabled,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Configurações › E-mails (owner): the office's outgoing e-mails and the day's count. */
+export function useEmailLog(query: EmailLogQuery, enabled: boolean) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') params.set(k, String(v));
+  return useQuery({
+    queryKey: [...qk.emailLog, params.toString()],
+    queryFn: () => api<EmailLogResponse>(`/workspaces/current/email-log?${params}`),
+    enabled,
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
+}
+
+/** "Reenviar" a failed e-mail whose content is still kept. */
+export function useResendEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<{ queued: true }>(`/workspaces/current/email-log/${id}/resend`, { method: 'POST' }),
+    onSettled: () => qc.invalidateQueries({ queryKey: qk.emailLog }),
   });
 }

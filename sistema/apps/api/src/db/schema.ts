@@ -19,6 +19,8 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import type {
+  EmailKind,
+  EmailStatus,
   AccountType,
   BankAccountKind,
   BankCode,
@@ -344,6 +346,43 @@ export const auditLogs = pgTable(
     // Migration 0016: the records of one entity ("quem viu" a client's access) without scanning the
     // workspace's whole trail. Not partial: prepared statements get generic plans (`action = $n`).
     index('audit_logs_entity_idx').on(t.workspaceId, t.entityId, t.createdAt),
+  ],
+);
+
+/**
+ * Outgoing e-mail log (migration 0039, owner 03/12/2026): one row per e-mail the system sends. Outside
+ * RLS on purpose: a delivery whose transaction rolls back must still leave its failed row. Recipient and
+ * subject are encrypted with the office's key (`email_log`); an e-mail of no office (account security)
+ * keeps only a masked address. `payload` (encrypted JSON of the message) exists only while a retry or a
+ * resend may need it (EMAIL_PAYLOAD_DAYS); rows go after EMAIL_LOG_RETENTION_DAYS (retention.ts).
+ */
+export const emailLog = pgTable(
+  'email_log',
+  {
+    id: id(),
+    workspaceId: uuid().references(() => workspaces.id, { onDelete: 'cascade' }),
+    kind: text().$type<EmailKind>().notNull(),
+    recipient: text().notNull(),
+    subject: text().notNull(),
+    status: text().$type<EmailStatus>().notNull(),
+    attempts: integer().notNull().default(0),
+    lastError: text(),
+    nextAttemptAt: timestamptz(),
+    payload: text(),
+    /** What it is about ("task:<id>", "member:<id>"): no names. */
+    ref: text(),
+    createdAt: createdAt(),
+    sentAt: timestamptz(),
+    updatedAt: timestamptz().notNull().defaultNow(),
+  },
+  (t) => [
+    index('email_log_created_idx').on(t.createdAt),
+    index('email_log_workspace_idx').on(t.workspaceId, t.createdAt),
+    index('email_log_retry_idx').on(t.status, t.nextAttemptAt),
+    check('email_log_kind_chk', sql`${t.kind} in ('digest', 'delivery', 'invite', 'audit_retention', 'review', 'alert', 'security', 'other')`),
+    check('email_log_status_chk', sql`${t.status} in ('sending', 'sent', 'retrying', 'failed')`),
+    check('email_log_attempts_chk', sql`${t.attempts} between 0 and 10`),
+    check('email_log_retry_chk', sql`${t.status} <> 'retrying' or (${t.nextAttemptAt} is not null and ${t.payload} is not null)`),
   ],
 );
 
