@@ -95,6 +95,9 @@ export class OutboxMailer implements Mailer {
   private readonly now: () => Date;
   private sent24h = 0;
   private countedAt = 0;
+  private counting: Promise<void> | null = null;
+  /** Messages sent by this process (a recount adds the ones sent while it ran). */
+  private sentHere = 0;
 
   constructor(
     readonly inner: Mailer,
@@ -105,6 +108,7 @@ export class OutboxMailer implements Mailer {
     this.delivers = inner.delivers;
     this.gapMs = options.gapMs ?? 1000;
     this.now = options.now ?? (() => new Date());
+    void this.refreshCount();
   }
 
   /** The wrapped mailer's outbox when it keeps one (MemoryMailer in development and tests). */
@@ -174,31 +178,39 @@ export class OutboxMailer implements Mailer {
     return job;
   }
 
-  /** E-mails sent in the last 24 h by the whole server (counted at most once a minute, then kept up). */
-  private async sentLast24h(): Promise<number> {
-    if (Date.now() - this.countedAt > 60_000) {
-      const now = this.now().getTime();
-      const [row] = await this.db
-        .select({ n: sql<number>`count(*)`.mapWith(Number) })
-        .from(emailLog)
-        .where(
-          and(
-            sql`${emailLog.createdAt} > ${new Date(now - 25 * 3_600_000).toISOString()}::timestamptz`,
-            eq(emailLog.status, 'sent'),
-            sql`${emailLog.sentAt} > ${new Date(now - 24 * 3_600_000).toISOString()}::timestamptz`,
-          ),
-        );
-      this.sent24h = row?.n ?? 0;
-      this.countedAt = Date.now();
-    }
-    return this.sent24h;
+  /** Recounts the e-mails sent in the last 24 h by the whole server (at most once a minute). */
+  private refreshCount(): Promise<void> {
+    if (this.counting) return this.counting;
+    const now = this.now().getTime();
+    const before = this.sentHere;
+    this.counting = this.db
+      .select({ n: sql<number>`count(*)`.mapWith(Number) })
+      .from(emailLog)
+      .where(
+        and(
+          sql`${emailLog.createdAt} > ${new Date(now - 25 * 3_600_000).toISOString()}::timestamptz`,
+          eq(emailLog.status, 'sent'),
+          sql`${emailLog.sentAt} > ${new Date(now - 24 * 3_600_000).toISOString()}::timestamptz`,
+        ),
+      )
+      .then(([row]) => {
+        this.sent24h = (row?.n ?? 0) + (this.sentHere - before);
+        this.countedAt = Date.now();
+      })
+      .catch((err: unknown) => this.options.log?.error({ err }, 'e-mail daily count failed'))
+      .finally(() => (this.counting = null));
+    return this.counting;
   }
 
-  /** Whether a message of this kind may go now without breaking the account's daily limit. */
-  private async withinLimit(kind: EmailKind): Promise<boolean> {
+  /**
+   * Whether a message of this kind may go now without breaking the account's daily limit. Decided on
+   * the kept count (never delays a message); a count older than a minute is refreshed in the background.
+   */
+  private withinLimit(kind: EmailKind): boolean {
+    if (Date.now() - this.countedAt > 60_000) void this.refreshCount();
     const limit = this.options.dailyLimit ?? EMAIL_DAILY_LIMIT_DEFAULT;
     const ceiling = RESERVED_KINDS.includes(kind) ? limit : Math.floor(limit * DAILY_ROUTINE_SHARE);
-    return (await this.sentLast24h().catch(() => 0)) < ceiling;
+    return this.sent24h < ceiling;
   }
 
   private async deliver(message: LoggedMessage): Promise<void> {
@@ -210,7 +222,7 @@ export class OutboxMailer implements Mailer {
       return null;
     });
     let failure: { error: unknown } | null = null;
-    if (!(await this.withinLimit(info.kind))) {
+    if (!this.withinLimit(info.kind)) {
       // Over the daily limit: routine e-mails wait (the ones the system can send again) or fail at once.
       failure = { error: new Error(`${LIMIT_TEXT}; tente de novo mais tarde.`) };
       this.options.log?.warn({ kind: info.kind }, 'daily e-mail limit reached');
@@ -226,6 +238,7 @@ export class OutboxMailer implements Mailer {
       if (!failure) {
         // Sent: a failure to log it is only logged (the e-mail must not go again nor the caller fail).
         this.sent24h += 1;
+        this.sentHere += 1;
         if (id) await this.markSent(id).catch((err: unknown) => this.options.log?.error({ err, emailLogId: id }, 'e-mail log update failed'));
         return;
       }
@@ -317,6 +330,7 @@ export class OutboxMailer implements Mailer {
 
   private async runRetries(limit: number): Promise<{ sent: number; failed: number; retried: number }> {
     await this.recoverStale();
+    if (Date.now() - this.countedAt > 60_000) await this.refreshCount();
     const now = this.now();
     const due = this.db
       .select({ id: emailLog.id })
@@ -352,7 +366,7 @@ export class OutboxMailer implements Mailer {
           failed += 1;
           continue;
         }
-        if (!(await this.withinLimit(row.kind))) {
+        if (!this.withinLimit(row.kind)) {
           // Not an attempt: back to the queue for later, the content kept.
           await this.db
             .update(emailLog)
@@ -369,6 +383,7 @@ export class OutboxMailer implements Mailer {
         }
         if (!error) {
           this.sent24h += 1;
+        this.sentHere += 1;
           await this.markSent(row.id).catch((err: unknown) => this.options.log?.error({ err, emailLogId: row.id }, 'e-mail log update failed'));
           sent += 1;
           continue;
