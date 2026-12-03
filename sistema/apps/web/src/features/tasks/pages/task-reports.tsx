@@ -580,7 +580,7 @@ function StatusBar100({ r }: { r: TaskReportResponse }) {
   const s = r.summary;
   const parts = [
     { label: 'Concluídas', value: s.done, color: 'var(--app-chart-success)' },
-    { label: 'Em aberto', value: s.open, color: 'var(--app-data-soft)' },
+    { label: 'Em aberto', value: s.open, color: 'var(--app-chart-blue-3)' },
     { label: 'Atrasadas', value: s.overdue, color: 'var(--app-chart-red-strong)' },
     { label: 'Canceladas', value: s.canceled, color: 'var(--app-chart-neutral)' },
   ];
@@ -658,6 +658,9 @@ interface RankRow {
   total: number;
   onTime: number;
   late: number;
+  /** Open ones, overdue included (null: the table has no open tasks, like "Quem concluiu"). */
+  open: number | null;
+  overdue: number;
   muted?: boolean;
   pressed?: boolean;
   onClick?: () => void;
@@ -683,6 +686,8 @@ function breakdownRanks(
       total: r.done,
       onTime: r.doneOnTime,
       late: r.doneLate,
+      open: r.open + r.overdue,
+      overdue: r.overdue,
       muted: r.key === null || others,
       pressed,
       onClick: others ? undefined : () => o.onPick(pressed ? '' : r.key),
@@ -690,7 +695,8 @@ function breakdownRanks(
   });
 }
 
-const RANK_COLS = 'grid-cols-[minmax(0,1fr)_3.25rem_3.75rem_3.75rem] @lg:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_3.25rem_3.75rem_3.75rem]';
+const RANK_COLS =
+  'grid-cols-[minmax(0,1fr)_4.75rem_4.25rem_3.5rem_3.75rem] @lg:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_4.75rem_4.25rem_3.5rem_3.75rem]';
 
 /** Ranking table with a stacked bar (on time × late); a click on a column title sorts by it. */
 function RankTable({ rows, order, onOrder, empty }: { rows: RankRow[]; order: PunctualityOrder; onOrder: (o: PunctualityOrder) => void; empty: string }) {
@@ -719,7 +725,8 @@ function RankTable({ rows, order, onOrder, empty }: { rows: RankRow[]; order: Pu
             <th scope="col" className="hidden font-semibold text-muted @lg:block">
               No prazo × com atraso
             </th>
-            {head('delivered', 'Total')}
+            {head('delivered', 'Concluídas')}
+            {head('open', 'Em aberto')}
             {head('late', 'Atraso')}
             {head('rate', 'No prazo')}
           </tr>
@@ -768,6 +775,9 @@ function RankTable({ rows, order, onOrder, empty }: { rows: RankRow[]; order: Pu
                   />
                 </td>
                 <td className="tabular text-right text-caption font-semibold text-fg">{r.total}</td>
+                <td className={cn('tabular text-right text-caption', r.overdue ? 'font-semibold text-danger' : r.open ? 'font-semibold text-fg' : 'text-subtle')}>
+                  {r.open === null ? '—' : r.open}
+                </td>
                 <td className={cn('tabular text-right text-caption', r.late ? 'font-semibold text-danger' : 'text-subtle')}>{r.late}</td>
                 <td className="tabular text-right text-caption text-fg">{rate === null ? '—' : `${rate}%`}</td>
               </tr>
@@ -846,6 +856,8 @@ function productivityRanks(rows: TaskProductivityRow[], order: PunctualityOrder)
         total: x.concluded,
         onTime: x.onTime,
         late: x.late,
+        open: null,
+        overdue: 0,
         muted: !x.member,
       };
     });

@@ -27,7 +27,7 @@ const TUESDAY_8AM = new Date('2026-10-20T11:00:00Z');
 describe('buildDigest', () => {
   const base = { name: 'Bruno Carvalho', today: '2026-10-20', appUrl: 'https://efficio.com.br', workspaceName: 'Efficio Contabilidade' };
 
-  it('groups overdue, past the target, today and the next 7 days; later work stays out', () => {
+  it('groups overdue, today (past the target included) and the next 7 days; later work stays out', () => {
     const mail = buildDigest({
       ...base,
       items: [
@@ -38,12 +38,12 @@ describe('buildDigest', () => {
         { title: 'DCTFWeb', client: 'Padaria Aurora', dueDate: '2026-11-15', targetDate: null, priority: 'low' },
       ],
     });
-    expect(mail?.subject).toBe('Suas pendências de 20/10: 1 atrasada, 1 para hoje');
+    expect(mail?.subject).toBe('Suas pendências de 20/10: 1 atrasada, 2 para hoje');
     expect(mail?.text).toContain('Olá, Bruno.');
     expect(mail?.text).toContain('20/10/2026 (terça-feira)');
     expect(mail?.text).toContain('ATRASADAS (1)\n• 16/10 · Folha — Padaria Aurora (urgente)');
-    expect(mail?.text).toContain('FORA DA META (1)\n• 19/10 · DAS — Mercado Sol');
-    expect(mail?.text).toContain('PARA HOJE (1)\n• 20/10 · Balancete');
+    expect(mail?.text).not.toContain('FORA DA META');
+    expect(mail?.text).toContain('PARA HOJE (2)\n• 19/10 · DAS — Mercado Sol\n• 20/10 · Balancete');
     expect(mail?.text).toContain('PRÓXIMOS 7 DIAS (1)\n• 27/10 · FGTS — Padaria Aurora');
     expect(mail?.text).not.toContain('DCTFWeb');
     expect(mail?.text).toContain('https://efficio.com.br/tarefas?escopo=minhas');
@@ -68,8 +68,35 @@ describe('buildDigest', () => {
     expect(buildDigest({ ...base, items: [{ title: 'Depois', client: null, dueDate: '2026-12-01', targetDate: null, priority: 'low' }] })).toBeNull();
     const many = Array.from({ length: DIGEST_SECTION_LIMIT + 5 }, (_, i) => ({ title: `T${i}`, client: null, dueDate: '2026-10-20', targetDate: null, priority: 'low' }));
     const mail = buildDigest({ ...base, items: many });
+    expect(DIGEST_SECTION_LIMIT).toBe(5);
     expect(mail?.text).toContain(`PARA HOJE (${DIGEST_SECTION_LIMIT + 5})`);
-    expect(mail?.text).toContain('… e mais 5');
+    expect(mail?.text).toContain('+ 5 para hoje');
+    expect(mail?.html).toContain('+ 5 para hoje');
+  });
+
+  it('a client with 3 or more tasks in a section is one line; the HTML has the counts, sections and the button', () => {
+    const mail = buildDigest({
+      ...base,
+      items: [
+        { title: 'DAS', client: 'Padaria Aurora', dueDate: '2026-10-15', targetDate: null, priority: 'low' },
+        { title: 'FGTS', client: 'Padaria Aurora', dueDate: '2026-10-16', targetDate: null, priority: 'urgent' },
+        { title: 'INSS', client: 'Padaria Aurora', dueDate: '2026-10-17', targetDate: null, priority: 'low' },
+        { title: 'Parcelamento', client: 'Ju Prado', dueDate: '2026-10-14', targetDate: null, priority: 'low' },
+        { title: 'Reunião', client: 'Tecnova', dueDate: '2026-10-26', targetDate: null, priority: 'low' },
+      ],
+    });
+    expect(mail?.text).toContain('ATRASADAS (4)\n• 14/10 · Parcelamento — Ju Prado\n• 15/10 · Padaria Aurora (3 tarefas: DAS · FGTS · INSS) (urgente)');
+    expect(mail?.text).toContain('PRÓXIMOS 7 DIAS (1)\n• 26/10 · Reunião — Tecnova');
+    const html = mail!.html;
+    expect(html).toContain('Bom dia, Bruno');
+    expect(html).toContain('3 tarefas');
+    expect(html).toContain('desde 15/10');
+    expect(html).toContain('venceu 14/10');
+    expect(html).toContain('seg 26/10');
+    expect(html).toContain('próximos 7 dias');
+    expect(html).toContain('Abrir minhas tarefas');
+    expect(html).toContain('href="https://efficio.com.br/tarefas?escopo=minhas"');
+    expect(html).not.toContain('Para hoje <span');
   });
 
   it('names and titles cannot break the subject or inject lines', () => {
@@ -77,6 +104,10 @@ describe('buildDigest', () => {
     expect(mail?.subject).not.toMatch(/[\r\n]/);
     expect(mail?.text).toContain('• 20/10 · A B');
     expect(mail?.text).not.toContain('\nBcc:');
+    const html = buildDigest({ ...base, items: [{ title: '<img src=x onerror=alert(1)>', client: '"><script>', dueDate: '2026-10-20', targetDate: null, priority: 'low' }] })!.html;
+    expect(html).not.toContain('<img src=x');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 });
 
@@ -100,6 +131,7 @@ describe('runDailyDigest', () => {
     expect(toBruno?.text).toContain('ATRASADAS (1)\n• 19/10 · Folha de outubro — Padaria Aurora');
     expect(toCarla?.text).toContain('PARA HOJE (1)\n• 20/10 · Conferir guias');
     expect(toCarla?.text).not.toContain('Já feita');
+    expect(toCarla?.html).toContain('Conferir guias');
     expect(mailer.outbox.some((m) => m.to === ana.email)).toBe(false);
     expect(mailer.outbox.every((m) => !m.text.includes('Segredo de outro escritório') || m.to === other.email)).toBe(true);
   });

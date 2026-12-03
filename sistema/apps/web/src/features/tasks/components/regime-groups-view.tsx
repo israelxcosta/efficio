@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { format } from 'date-fns';
-import { Check, ChevronDown, ChevronRight, CircleDashed, CirclePlus, Layers, ListPlus, MinusCircle, MoreHorizontal, Plus, Power, RotateCcw, Search } from 'lucide-react';
+import { Check, ChevronDown, CircleDashed, CirclePlus, Layers, ListPlus, MinusCircle, MoreHorizontal, Plus, Power, RotateCcw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   RECURRENCE_PERIOD_LABELS,
@@ -16,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Modal } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/misc';
 import { Field, Input } from '@/components/ui/input';
@@ -151,7 +150,6 @@ function GroupDetail({
   const options = useTaskOptions();
   const [picking, setPicking] = useState(false);
   const [excluding, setExcluding] = useState<ExcludeTarget | null>(null);
-  const [showRemoved, setShowRemoved] = useState(false);
   const [restoring, setRestoring] = useState<string | null>(null);
   const preview = applyPreview(g, usesDepartments);
   const overdue = overdueOnApply(g, createHandmade);
@@ -214,7 +212,13 @@ function GroupDetail({
           action={
             <div className="flex shrink-0 flex-wrap gap-2 @xl:justify-end">
               <WriteGate scope="admin">
-                <IncludeMenu onNew={() => onNewRecurring(g.regime)} onExisting={() => setPicking(true)} />
+                <IncludeMenu
+                  onNew={() => onNewRecurring(g.regime)}
+                  onExisting={() => setPicking(true)}
+                  removed={gate.hidden ? [] : g.excluded}
+                  onRestore={(item) => void restore(item)}
+                  disabled={restoring !== null}
+                />
               </WriteGate>
               <WriteGate scope="admin">
                 <Button size="sm" className="shrink-0" disabled={pending === 0} onClick={() => setConfirming(true)}>
@@ -256,14 +260,6 @@ function GroupDetail({
           ))}
         </ul>
       )}
-      <RemovedItems
-        items={g.excluded}
-        open={showRemoved}
-        onToggle={() => setShowRemoved((o) => !o)}
-        onRestore={gate.hidden ? undefined : (item) => void restore(item)}
-        disabledReason={gate.reason}
-        restoring={restoring}
-      />
       {!canManage ? <p className="border-t border-border px-5 py-3 text-caption text-muted">Os administradores editam e aplicam os grupos.</p> : null}
 
       <Modal
@@ -347,8 +343,23 @@ function GroupDetail({
   );
 }
 
-/** "Incluir tarefa": a new recurring task of the regime or one of the registry. */
-function IncludeMenu({ onNew, onExisting, disabled }: { onNew: () => void; onExisting: () => void; disabled?: boolean }) {
+/**
+ * "Incluir tarefa": a new recurring task of the regime, one of the registry, or a catalog item the office
+ * took out of the group (owner, 03/12/2026: no "Removidas" history on screen — it stays in the audit log).
+ */
+function IncludeMenu({
+  onNew,
+  onExisting,
+  removed,
+  onRestore,
+  disabled,
+}: {
+  onNew: () => void;
+  onExisting: () => void;
+  removed: RegimeGroupExcludedItem[];
+  onRestore: (item: RegimeGroupExcludedItem) => void;
+  disabled?: boolean;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
@@ -363,6 +374,12 @@ function IncludeMenu({ onNew, onExisting, disabled }: { onNew: () => void; onExi
         <DropdownMenuItem icon={<ListPlus />} onSelect={onExisting}>
           Tarefa recorrente existente…
         </DropdownMenuItem>
+        {removed.length ? <DropdownMenuSeparator /> : null}
+        {removed.map((item) => (
+          <DropdownMenuItem key={item.key} icon={<RotateCcw />} onSelect={() => onRestore(item)}>
+            {item.name}
+          </DropdownMenuItem>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -589,65 +606,3 @@ function GroupRow({
   );
 }
 
-/**
- * "Removidas (n)", collapsed under the table: the catalog items the office took out of the group, each
- * with "Restaurar" (back as "Falta"; `onRestore` absent without `registry`).
- */
-export function RemovedItems({
-  items,
-  open,
-  onToggle,
-  onRestore,
-  disabledReason,
-  restoring,
-}: {
-  items: RegimeGroupExcludedItem[];
-  open: boolean;
-  onToggle: () => void;
-  onRestore?: (item: RegimeGroupExcludedItem) => void;
-  disabledReason?: string | null;
-  restoring?: string | null;
-}) {
-  if (items.length === 0) return null;
-  const Chevron = open ? ChevronDown : ChevronRight;
-  return (
-    <div className="border-t border-border">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="flex w-full items-center gap-1.5 px-5 py-3 text-left text-body-sm font-medium text-muted hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
-        <Chevron className="size-4" aria-hidden />
-        Removidas ({items.length})
-      </button>
-      {open ? (
-        <ul className="px-1.5 pb-1.5">
-          {items.map((item) => (
-            <li key={item.key} className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-surface-muted @lg:px-4">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body-sm font-medium text-muted line-through decoration-border-strong">{item.name}</span>
-                <span className="block truncate text-mini text-muted">
-                  {dueText(item)} · removida em {format(new Date(item.excludedAt), 'dd/MM/yyyy')}
-                </span>
-              </span>
-              {onRestore ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0"
-                  disabled={Boolean(disabledReason) || restoring === item.key}
-                  loading={restoring === item.key}
-                  title={disabledReason ?? undefined}
-                  onClick={() => onRestore(item)}
-                >
-                  <RotateCcw /> Restaurar
-                </Button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
-  );
-}
