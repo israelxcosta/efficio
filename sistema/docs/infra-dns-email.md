@@ -33,7 +33,8 @@ O sistema envia pela conta **nao-responda@efficio.com.br** via `smtp.gmail.com:4
 - SPF com `-all`: só o Google pode enviar pelo domínio. Se um dia o sistema enviar por outro serviço
   (Amazon SES, Brevo…), incluir esse serviço no SPF antes, senão os e-mails são recusados (DMARC `p=reject`).
 - TLS: porta 465 (sempre cifrada).
-- Limite do Google Workspace: 2.000 e-mails por dia por conta; 2.000 destinatários externos únicos por
+- Limite da conta (informado pelo dono em 03/12/2026): **500 e-mails por dia**, por ser o G Suite legado
+  gratuito (o Google Workspace pago tem 2.000). Referência do Workspace pago: 2.000 destinatários externos únicos por
   dia; erro 4.7.28 = cota/ritmo excedido (esperar ≥ 10 min).
 - Observação: `mail.` e `calendar.` estão "Proxied" no Cloudflare. Se o endereço personalizado
   mail.efficio.com.br não abrir o Gmail, trocar para "DNS only".
@@ -44,5 +45,5 @@ O sistema envia pela conta **nao-responda@efficio.com.br** via `smtp.gmail.com:4
 - Criar registro **CAA** `efficio.com.br` → `0 issue "letsencrypt.org"` (só o Let's Encrypt, usado pelo
   Caddy, pode emitir certificado para o domínio).
 - Verificação em duas etapas na conta do Cloudflare e no admin.google.com; nenhum outro membro com acesso.
-- `MAIL_DAILY_LIMIT` (padrão 2000) no `.env`: o sistema para os e-mails de rotina em 90% do limite de
+- `MAIL_DAILY_LIMIT` (padrão 500 no servidor) no `.env`: o sistema para os e-mails de rotina em 90% do limite de
   24 h da conta e guarda o resto para convites, avisos e redefinição de senha.
