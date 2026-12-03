@@ -50,6 +50,20 @@ describe('buildDigest', () => {
     expect(mail?.text).not.toMatch(/desligue|não receber/i);
   });
 
+  it('each section lists the oldest first, by the date shown (overdue: the due date)', () => {
+    const mail = buildDigest({
+      ...base,
+      today: '2026-12-03',
+      items: [
+        // Target before the others, due date after them: sorts by the due date it shows.
+        { title: 'Retificar DCTFWeb', client: null, dueDate: '2026-12-01', targetDate: '2026-11-26', priority: 'urgent' },
+        { title: 'DAS', client: null, dueDate: '2026-11-28', targetDate: null, priority: 'low' },
+        { title: 'Parcelamento', client: null, dueDate: '2026-11-30', targetDate: null, priority: 'low' },
+      ],
+    });
+    expect(mail?.text).toContain('ATRASADAS (3)\n• 28/11 · DAS\n• 30/11 · Parcelamento\n• 01/12 · Retificar DCTFWeb (urgente)');
+  });
+
   it('nothing in the window is no e-mail; a long section is cut and counted', () => {
     expect(buildDigest({ ...base, items: [{ title: 'Depois', client: null, dueDate: '2026-12-01', targetDate: null, priority: 'low' }] })).toBeNull();
     const many = Array.from({ length: DIGEST_SECTION_LIMIT + 5 }, (_, i) => ({ title: `T${i}`, client: null, dueDate: '2026-10-20', targetDate: null, priority: 'low' }));

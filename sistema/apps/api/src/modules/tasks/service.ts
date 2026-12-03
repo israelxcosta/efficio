@@ -326,7 +326,7 @@ export async function listTasks(ctx: TaskContext, q: TaskQuery): Promise<TaskLis
   const order =
     q.situation === 'done'
       ? [sql`coalesce(${tasks.completedAt}, ${tasks.updatedAt}) desc`, sql`${tasks.id}`]
-      : defaultOrder();
+      : defaultOrder(ctx.today);
   const summaryMonth = q.month ?? monthKey(ctx.today);
   const { from: monthFrom, to: monthTo } = monthRange(summaryMonth);
   const week = addDays(ctx.today, 7);

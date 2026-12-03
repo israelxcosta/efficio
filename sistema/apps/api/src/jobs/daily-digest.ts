@@ -60,8 +60,11 @@ export function buildDigest(o: { name: string; today: ISODate; items: DigestItem
     const list = groups.get(bucket);
     if (!list?.length) continue;
     lines.push('', `${title} (${list.length})`);
+    // Oldest first, by the date shown on the line (overdue: the due date; the rest: the target).
+    const shown = (item: DigestItem) => (bucket === 'overdue' ? item.dueDate : (item.targetDate ?? item.dueDate));
+    list.sort((a, b) => shown(a).localeCompare(shown(b)));
     for (const item of list.slice(0, DIGEST_SECTION_LIMIT)) {
-      const date = bucket === 'overdue' ? item.dueDate : (item.targetDate ?? item.dueDate);
+      const date = shown(item);
       const client = item.client ? ` — ${oneLine(item.client)}` : '';
       const urgent = item.priority === 'urgent' ? ' (urgente)' : '';
       lines.push(`• ${ddmm(date)} · ${oneLine(item.title)}${client}${urgent}`);

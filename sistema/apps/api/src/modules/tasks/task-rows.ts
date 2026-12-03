@@ -215,9 +215,14 @@ export async function selectTasks(
 }
 
 /** Work date first (due date; target of occurrences; none last), then priority (urgent first), then title. */
-export function defaultOrder(): SQL[] {
+/**
+ * Oldest first. An overdue task shows (and sorts by) its legal due date — not its target — so the
+ * overdue group reads from the one that expired longest ago (owner, 03/12/2026).
+ */
+export function defaultOrder(today?: string): SQL[] {
+  const sortDate = today ? sql`case when ${tasks.dueDate} < ${today} then ${tasks.dueDate} else ${WORK_DATE} end` : WORK_DATE;
   return [
-    sql`${WORK_DATE} asc nulls last`,
+    sql`${sortDate} asc nulls last`,
     sql`${priorityRank}`,
     sql`lower(${tasks.title})`,
     sql`${tasks.id}`,
