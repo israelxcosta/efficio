@@ -46,6 +46,13 @@ Mapa detalhado (módulos, fluxo de uma requisição, armadilhas e onde mexer par
 - `especialista-gestao-escritorio-receita` — sênior em gestão do negócio contábil: precificação, rentabilidade,
   CRM comercial, retenção e NPS (só analisa).
 
+Otimização (medem antes e depois; na primeira rodada só propõem — roteiro na skill
+`.claude/skills/otimizacao-sistema`):
+
+- `otimizacao-backend-postgres` — desempenho da API, consultas, índices, jobs e memória no VPS KVM 1.
+- `otimizacao-frontend-react` — bundle, renderizações, listas longas e consultas das telas.
+- `arquiteto-qualidade-codigo` — dívida técnica, duplicação, código morto, testes e refatoração segura.
+
 Verificação de lógica (testes de cenário + relatório com prova; não alteram código de produção):
 
 - `qa-logica-gestao` — recorrentes e tarefas por regime, fluxos/processos, séries, prazos e feriados, Início.
