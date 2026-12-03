@@ -41,6 +41,8 @@ Mapa detalhado (módulos, fluxo de uma requisição, armadilhas e onde mexer par
   com API de boleto/Pix): o Efficio como plataforma de BPO (só analisa).
 - `especialista-portal-cliente-contabil` — sênior em sistemas contábeis e portais do cliente (Onvio, Gestta,
   Acessórias): projeta o portal do Efficio (acesso, documentos, calendário, pendências, solicitações, admissão).
+- `especialista-design-sistemas` — sênior em design de sistemas e produto SaaS B2B: brainstorm de soluções
+  (ideias seguras, boas e ousadas) para telas, fluxos e automações (só propõe).
 - `especialista-gestao-escritorio-receita` — sênior em gestão do negócio contábil: precificação, rentabilidade,
   CRM comercial, retenção e NPS (só analisa).
 
