@@ -55,6 +55,28 @@ Todos foram reproduzidos. Cada correção tem teste: o teste do agente passou a 
 | E4 | Baixa | O backup das 02:30 durante o `atualizar.sh` rodava o `migrate` da imagem nova. | `backup.sh` usa a mesma trava (`flock`) do `atualizar.sh`. |
 | E7 / E10 | Baixa | O guia curto mandava usar o DNS do registro.br com SPF `~all` e DMARC `quarantine`. O roteiro de voltar versão só servia para git. | Guias apontam para o Cloudflare e `infra-dns-email.md`, e há um passo de voltar versão por ZIP. |
 
+## Depois da auditoria (mesmo dia)
+
+**Falhas causadas pelas correções e já resolvidas** (vistas na suíte completa):
+- A conferência do limite diário consultava o banco antes de entregar a mensagem, e o e-mail de
+  redefinição de senha passou a sair depois da resposta. Agora ela usa a contagem guardada, recontada
+  em segundo plano a cada minuto, e não atrasa nenhum envio.
+- O teste do limite diário (E1) pegava linhas de outros arquivos de teste. Agora começa com o registro vazio.
+
+**Erro relatado pelo dono, corrigido:** a pessoa removida da equipe e convidada de novo não conseguia
+voltar. A conta dela continuava existindo, então:
+- "Criar conta" dizia "e-mail em uso";
+- "Entrar" era recusado como senha errada, já que ela não está em nenhum espaço. Essa recusa é a proteção A6.
+
+Correção:
+- a página do convite reconhece a conta (`hasAccount`) e mostra só "Entrar" e "Esqueci minha senha";
+- entrar a partir da página do convite, com um convite válido para aquele e-mail, aceita o convite antes da 2ª etapa;
+- sem convite, a pessoa removida continua barrada;
+- convite já usado abre com "Você já faz parte".
+
+O e-mail de convite passou a ser em HTML, no visual dos outros e-mails. Teste: `invite-again.test.ts`
+(inclui convite de outra pessoa e login sem convite, que continuam recusados).
+
 ## Riscos aceitos e pendências
 
 **Do dono, no painel do Cloudflare** (E8, Baixa): tirar o `pct=50` do DMARC e criar o registro CAA
