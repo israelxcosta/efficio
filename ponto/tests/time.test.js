@@ -41,3 +41,13 @@ test('Páscoa e feriados nacionais', () => {
   assert.equal(by['2026-06-04'].abrangencia, 'facultativo'); // Corpus Christi
   assert.equal(by['2026-12-25'].abrangencia, 'nacional');
 });
+
+test('digitação estilo planilha: 3 dígitos ganham zero à esquerda; 1–2 dígitos são horas', () => {
+  assert.equal(parseHM('745'), 7 * 60 + 45);
+  assert.equal(parseHM('800'), 480);
+  assert.equal(parseHM('1330'), 13 * 60 + 30);
+  assert.equal(parseHM('8'), 480);
+  assert.equal(parseHM('17'), 17 * 60);
+  assert.equal(parseHM('960'), null); // minutos inválidos
+  assert.equal(parseHM('24'), null);
+});

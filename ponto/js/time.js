@@ -6,10 +6,12 @@ export function parseHM(v) {
   const s = String(v).trim().toLowerCase();
   if (!s) return null;
   let m = s.match(/^(\d{1,2})\s*[:h.]\s*(\d{2})(?::\d{2})?$/);
-  if (!m) m = s.match(/^(\d{2})(\d{2})$/);
+  if (!m) m = s.match(/^(\d{2})(\d{2})$/); // 0800
+  if (!m) m = s.match(/^(\d)(\d{2})$/); // 800 → 08:00 (zero à esquerda)
+  if (!m) m = s.match(/^(\d{1,2})()$/); // 8 → 08:00
   if (!m) return null;
   const h = Number(m[1]);
-  const mi = Number(m[2]);
+  const mi = Number(m[2] || 0);
   if (h > 23 || mi > 59) return null;
   return h * 60 + mi;
 }

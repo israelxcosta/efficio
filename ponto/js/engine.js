@@ -377,6 +377,7 @@ export function computeMonth({ employee, year, month, db, ate }) {
     const rec = db.ponto?.[employee.id]?.[date] || null;
     if ((date > limit || date < inicio) && !punches.length) {
       days.push({ date, exp, futuro: true, punches, rec });
+      streak = 0; // dia sem apuração: não conta como dia trabalhado seguido
       return;
     }
     const wd = weekday(date);

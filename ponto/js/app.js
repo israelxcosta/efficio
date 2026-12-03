@@ -9,16 +9,13 @@ import * as res from './views/resultados.js';
 const ROUTES = {
   painel: ['Painel do mês', res.painel, 'month'],
   cartao: ['Cartão de ponto', op.cartao, 'emp'],
-  importar: ['Importar cartão de ponto', op.importar, 'emp'],
+  importar: ['Importar arquivo', op.importar, 'emp'],
   apuracao: ['Apuração e espelho de ponto', res.apuracao, 'emp'],
-  analise: ['Conformidade legal e sugestões de melhoria', res.analise, 'month'],
   funcionarios: ['Funcionários', cad.funcionarios, null],
   jornadas: ['Jornadas semanais', cad.jornadas, null],
-  escalas: ['Escalas de revezamento', cad.escalas, null],
   feriados: ['Feriados', cad.feriados, null],
   regras: ['Regras de cálculo (CCT / parâmetros)', cad.regras, null],
   config: ['Empresa e backup', res.config, null],
-  ajuda: ['Base legal e ajuda', res.ajuda, null],
 };
 
 function ctxBar(kind) {
@@ -87,18 +84,9 @@ const setPin = (on) => {
   document.body.classList.toggle('nav-pinned', on);
   pin.setAttribute('aria-pressed', String(on));
   pin.querySelector('.lbl').textContent = on ? 'Recolher menu' : 'Manter menu aberto';
-  try {
-    localStorage.setItem('efficio-ponto-menu', on ? 'aberto' : 'retraido');
-  } catch {
-    /* sem armazenamento */
-  }
 };
-let pinned = false;
-try {
-  pinned = localStorage.getItem('efficio-ponto-menu') === 'aberto';
-} catch {
-  /* sem armazenamento */
-}
+// o menu sempre começa retraído (só ícones)
+const pinned = false;
 setPin(pinned);
 pin.addEventListener('click', () => setPin(!document.body.classList.contains('nav-pinned')));
 render();

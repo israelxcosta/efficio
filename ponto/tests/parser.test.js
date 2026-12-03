@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTimesheetText, parseAFD, normalizeOcr } from '../js/parser.js';
+import { parseTimesheetText, parseAFD, normalizeOcr, mergeNightShifts } from '../js/parser.js';
 
 test('normalizeOcr corrige confusões comuns do OCR', () => {
   assert.equal(normalizeOcr('O8:0O l2.00 13h00 17 : 48 02.03.2026 R$ 2.200,00'), '08:00 12:00 13:00 17:48 02.03.2026 R$ 2.200,00');
@@ -121,4 +121,9 @@ test('periodFromFilename: ALICE_11-2026.pdf, ponto 2026-03, marco_2026', () => {
   assert.deepEqual(periodFromFilename('ponto 2026-03.jpg'), { month: 3, year: 2026 });
   assert.deepEqual(periodFromFilename('cartao_marco_2026.png'), { month: 3, year: 2026 });
   assert.equal(periodFromFilename('foto.jpg'), null);
+});
+
+test('mergeNightShifts junta a saída da madrugada à jornada do dia anterior', () => {
+  const r = mergeNightShifts({ '2026-03-02': ['22:00'], '2026-03-03': ['06:00', '22:01'], '2026-03-04': ['05:58'] });
+  assert.deepEqual(r, { '2026-03-02': ['22:00', '06:00'], '2026-03-03': ['22:01', '05:58'] });
 });

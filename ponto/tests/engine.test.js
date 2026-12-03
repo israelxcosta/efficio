@@ -246,3 +246,12 @@ test('perda do DSR por falta injustificada (Lei 605/49 art. 6º) e dobra do 7º 
   assert.ok(m7.valores.oj410 === 0 || m7.valores.oj410 > 0);
   assert.equal(m7.days.find((d) => d.date === '2026-03-08').setimoDia, true);
 });
+
+test('dias fora do período apurado zeram a contagem de dias seguidos (sem falso alerta de 7º dia)', () => {
+  const emp = { id: 'a', jornadaId: 'j1', regraId: 'r1' };
+  const ponto = { a: {} };
+  // trabalha 02 a 05/03, período apurado termina em 05/03; volta a trabalhar 09 a 11/03 (dias 06–08 sem registro e fora do período)
+  ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05', '2026-03-09', '2026-03-10', '2026-03-11'].forEach((d) => (ponto.a[d] = { marcacoes: ['08:00', '12:00'] }));
+  const m = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto, apuracao: { a: { '2026-03': { inicio: '2026-03-01', fim: '2026-03-05' } } } }) });
+  assert.ok(m.days.every((d) => !d.setimoDia));
+});

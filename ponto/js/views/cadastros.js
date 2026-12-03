@@ -1,4 +1,4 @@
-import { store, uid, ESCALA_TEMPLATES } from '../store.js';
+import { store, uid } from '../store.js';
 import { ctx } from '../context.js';
 import { esc, brl, modal, toast, fd, $, $$, dur, confirmBox } from '../ui.js';
 import { defaultRules, mergeRules, weigh, toAbs, DAY_TYPES, divisorFor } from '../engine.js';
@@ -27,7 +27,7 @@ export function funcionarios(el, { render, go }) {
       <div class="row"><input id="busca" placeholder="Buscar por nome, CPF ou matrícula" style="width:260px"><button class="btn primary" id="novo">+ Novo funcionário</button></div></div>
     <div class="table-wrap"><table><thead><tr><th>Nome</th><th>CPF</th><th>Matrícula</th><th>Cargo</th><th>Jornada / escala</th><th>Regra</th><th class="n">Salário</th><th class="n">Hora normal</th><th></th></tr></thead>
     <tbody id="lista"></tbody></table></div></div>`;
-  const nomeVinculo = (f) => (f.escalaId ? `🔁 ${st.escalas.find((e) => e.id === f.escalaId)?.nome || '?'}` : `📅 ${st.jornadas.find((j) => j.id === f.jornadaId)?.nome || '—'}`);
+  const nomeVinculo = (f) => (f.escalaId ? `Escala ${st.escalas.find((e) => e.id === f.escalaId)?.nome || '?'}` : st.jornadas.find((j) => j.id === f.jornadaId)?.nome || '—');
   const fill = () => {
     const q = $('#busca', el).value.toLowerCase();
     const rows = st.funcionarios.filter((f) => !q || [f.nome, f.cpf, f.matricula].join(' ').toLowerCase().includes(q));
@@ -82,8 +82,7 @@ export function editFuncionario(f, done) {
       <div class="field"><label>Adicionais fixos habituais (R$)</label><input type="number" step="0.01" name="adicionaisFixos" value="${esc(v.adicionaisFixos)}"><div class="hint">Periculosidade, insalubridade etc. — integram a base da HE (Súm. 132 e 264 TST)</div></div>
     </div>
     <fieldset><legend>Jornada</legend><div class="grid g3">
-      <div class="field"><label>Jornada semanal</label><select name="jornadaId">${opt(st.jornadas, v.jornadaId, '—')}</select></div>
-      <div class="field"><label>Escala (substitui a jornada)</label><select name="escalaId">${opt(st.escalas, v.escalaId, 'Sem escala')}</select></div>
+      <div class="field"><label>Jornada semanal</label><select name="jornadaId">${opt(st.jornadas, v.jornadaId, '—')}</select>${v.escalaId ? `<div class="hint">Hoje segue a escala “${esc(st.escalas.find((e) => e.id === v.escalaId)?.nome || '')}”. Escolher outra jornada substitui a escala.</div>` : ''}</div>
       <div class="field"><label>Divisor de horas (opcional)</label><input type="number" name="divisor" value="${esc(v.divisor)}" placeholder="padrão da jornada"><div class="hint">220 (44h), 200 (40h), 180 (36h) — CLT art. 64; Súm. 431 TST</div></div>
       <div class="field"><label>Regra de cálculo</label><select name="regraId">${opt(st.regras, v.regraId)}</select></div>
     </div></fieldset>`,
@@ -93,11 +92,11 @@ export function editFuncionario(f, done) {
         toast('Informe o nome', 'err');
         return false;
       }
-      if (!d.jornadaId && !d.escalaId) {
-        toast('Escolha uma jornada ou uma escala', 'err');
+      if (!d.jornadaId && !v.escalaId) {
+        toast('Escolha a jornada semanal', 'err');
         return false;
       }
-      const rec = { ...v, ...d, salario: Number(d.salario) || 0, adicionaisFixos: Number(d.adicionaisFixos) || 0, divisor: d.divisor ? Number(d.divisor) : '' };
+      const rec = { ...v, ...d, escalaId: d.jornadaId !== v.jornadaId ? '' : v.escalaId || '', salario: Number(d.salario) || 0, adicionaisFixos: Number(d.adicionaisFixos) || 0, divisor: d.divisor ? Number(d.divisor) : '' };
       if (f) Object.assign(f, rec);
       else {
         rec.id = uid();
@@ -139,7 +138,7 @@ const periodHeader = (n = 3) => Array.from({ length: n }, (_, k) => `<th class="
 // ---------------------------------------------------------------- Jornadas
 export function jornadas(el, { render }) {
   const st = S();
-  el.innerHTML = `<div class="card-head"><div><h2>Jornadas semanais</h2><small>Horário contratual por dia da semana. Para revezamentos (12x36, 6x1…) use <a href="#escalas">Escalas</a>.</small></div><button class="btn primary" id="nova">+ Nova jornada</button></div>
+  el.innerHTML = `<div class="card-head"><div><h2>Jornadas semanais</h2><small>Horário contratual por dia da semana. </small></div><button class="btn primary" id="nova">+ Nova jornada</button></div>
   <div class="grid g2" id="lista"></div>`;
   $('#lista', el).innerHTML = st.jornadas.map((j) => {
     const sem = Object.values(j.dias || {}).reduce((s, d) => s + (d.folga ? 0 : minutesOf(d.periodos)), 0);
@@ -203,105 +202,6 @@ function editJornada(j, done) {
       if (j) Object.assign(j, rec);
       else st.jornadas.push({ ...rec, id: uid() });
       save('Jornada salva');
-      done();
-    },
-  });
-}
-
-// ---------------------------------------------------------------- Escalas
-export function escalas(el, { render }) {
-  const st = S();
-  el.innerHTML = `<div class="card-head"><div><h2>Escalas de revezamento</h2><small>Ciclos que se repetem a partir de uma data base (12x36, 6x1, 5x2, 24x72…).</small></div><button class="btn primary" id="nova">+ Nova escala</button></div>
-  <div class="grid g2" id="lista"></div>`;
-  const hoje = todayISO();
-  $('#lista', el).innerHTML = st.escalas.map((e) => {
-    const n = e.ciclo.length;
-    const dias = Array.from({ length: 28 }, (_, k) => {
-      const d = addDays(hoje, k);
-      const idx = ((Math.round((Date.parse(d) - Date.parse(e.dataBase)) / 864e5) % n) + n) % n;
-      const c = e.ciclo[idx];
-      return `<div class="${c.folga ? 'f' : 'w'}" title="${fmtDate(d)} — ${esc(perText(c))}">${d.slice(8)}<br>${c.folga ? (c.dsr ? 'DSR' : 'F') : 'T'}</div>`;
-    }).join('');
-    const uso = st.funcionarios.filter((f) => f.escalaId === e.id).length;
-    return `<div class="card"><div class="card-head"><h3>${esc(e.nome)}</h3><span class="badge">ciclo de ${n} dia(s) · ÷${e.divisor}</span></div>
-      <div class="hint" style="margin-bottom:.5rem">Data base: ${fmtDate(e.dataBase)} ${e.feriadoCompensado ? '· feriados compensados (art. 59-A §ún.)' : ''}</div>
-      <table><tbody>${e.ciclo.map((c, i) => `<tr><td style="width:70px">Dia ${i + 1}</td><td>${esc(perText(c))}</td><td class="n">${c.folga ? '' : fmtDur(minutesOf(c.periodos))}</td></tr>`).join('')}</tbody></table>
-      <div style="margin:.7rem 0 .3rem"><small>Próximos 28 dias</small></div><div class="cal">${dias}</div>
-      <div class="row" style="margin-top:.7rem"><small>${uso} funcionário(s)</small><span class="spacer"></span><button class="btn sm" data-edit="${e.id}">Editar</button><button class="btn sm danger" data-del="${e.id}" ${uso ? 'disabled title="Em uso"' : ''}>Excluir</button></div></div>`;
-  }).join('') || '<div class="card empty">Nenhuma escala.</div>';
-  $('#nova', el).addEventListener('click', () => editEscala(null, render));
-  el.addEventListener('click', async (ev) => {
-    const b = ev.target.closest('button');
-    if (!b) return;
-    const e = st.escalas.find((x) => x.id === (b.dataset.edit || b.dataset.del));
-    if (b.dataset.edit) editEscala(e, render);
-    if (b.dataset.del && await confirmBox(`Excluir a escala "${e.nome}"?`)) {
-      st.escalas = st.escalas.filter((x) => x.id !== e.id);
-      save('Escala excluída');
-      render();
-    }
-  });
-}
-
-function editEscala(e, done) {
-  const st = S();
-  let v = structuredClone(e || { nome: '', dataBase: todayISO(), divisor: 220, feriadoCompensado: false, ciclo: [{ periodos: [['07:00', '13:00'], ['14:00', '19:00']] }, { folga: true }] });
-  const N = 4;
-  const body = () => `<div class="grid g4">
-      <div class="field" style="grid-column:span 2"><label>Nome *</label><input name="nome" value="${esc(v.nome)}"></div>
-      <div class="field"><label>Data base (dia 1 do ciclo)</label><input type="date" name="dataBase" value="${esc(v.dataBase)}"></div>
-      <div class="field"><label>Divisor</label><input type="number" name="divisor" value="${esc(v.divisor)}"></div></div>
-    <div class="row" style="margin-bottom:.8rem"><label class="check"><input type="checkbox" name="feriadoCompensado" ${v.feriadoCompensado ? 'checked' : ''}> Feriados já compensados na escala (12x36 — CLT art. 59-A, parágrafo único)</label></div>
-    <div class="row" style="margin-bottom:.8rem"><label style="margin:0">Modelo:</label><select id="tpl" style="width:auto"><option value="">— carregar modelo —</option>${Object.keys(ESCALA_TEMPLATES).map((k) => `<option>${esc(k)}</option>`).join('')}</select>
-      <span class="spacer"></span><button type="button" class="btn sm" id="addDia">+ Dia no ciclo</button><button type="button" class="btn sm" id="remDia">− Remover último</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Dia</th><th>Tipo</th>${periodHeader(N)}<th class="n">Total</th></tr></thead>
-    <tbody>${v.ciclo.map((c, i) => dayRow(`Dia ${i + 1}`, c, i, N)).join('')}</tbody></table></div>
-    <div class="hint">Jornada 12x36 exige acordo individual escrito, ACT ou CCT (CLT art. 59-A). Jornada noturna atravessa a meia-noite normalmente (ex.: 19:00–00:00 e 01:00–07:00).</div>`;
-  const readAll = (form) => {
-    const d = fd(form);
-    v = { ...v, nome: d.nome, dataBase: d.dataBase, divisor: Number(d.divisor) || 220, feriadoCompensado: !!form.feriadoCompensado.checked, ciclo: v.ciclo.map((_, i) => readDay(form, i, N)) };
-  };
-  const wire = (form) => {
-    const upd = () => v.ciclo.forEach((_, i) => {
-      const d = readDay(form, i, N);
-      form.querySelector(`tr[data-i="${i}"] .tot`).textContent = d.folga ? '—' : fmtDur(minutesOf(d.periodos));
-    });
-    form.addEventListener('input', upd);
-    upd();
-    const redraw = () => {
-      form.querySelector('.body').innerHTML = body();
-      wire(form);
-    };
-    $('#tpl', form).addEventListener('change', (ev) => {
-      if (!ev.target.value) return;
-      readAll(form);
-      const t = structuredClone(ESCALA_TEMPLATES[ev.target.value]);
-      v = { ...v, ...t, nome: v.nome || ev.target.value };
-      redraw();
-    });
-    $('#addDia', form).addEventListener('click', () => {
-      readAll(form);
-      v.ciclo.push({ folga: true });
-      redraw();
-    });
-    $('#remDia', form).addEventListener('click', () => {
-      readAll(form);
-      if (v.ciclo.length > 1) v.ciclo.pop();
-      redraw();
-    });
-  };
-  modal({
-    title: e ? 'Editar escala' : 'Nova escala',
-    wide: true,
-    body: body(),
-    onOpen: wire,
-    onSave(form) {
-      readAll(form);
-      if (!v.nome.trim()) return toast('Informe o nome', 'err'), false;
-      if (!v.dataBase) return toast('Informe a data base', 'err'), false;
-      if (e) Object.assign(e, v);
-      else st.escalas.push({ ...v, id: uid() });
-      save('Escala salva');
       done();
     },
   });
