@@ -21,9 +21,9 @@ dentro do banco e o backup diário sai cifrado. Os arquivos do kit estão em `si
 
 | # | Passo | Onde | Tempo |
 |---|-------|------|-------|
-| 1 | Contratar o VPS **KVM 1** com Ubuntu 24.04 e ativar as duas etapas nas contas | Hostinger, registro.br, GitHub | 15 min |
+| 1 | Contratar o VPS **KVM 1** com Ubuntu 24.04 e ativar as duas etapas nas contas | Hostinger, registro.br, Cloudflare, Google Admin, GitHub | 15 min |
 | 2 | Criar a chave SSH e cadastrá-la no VPS | seu computador + hPanel | 10 min |
-| 3 | Apontar `efficio.com.br` e `www` para o IP do VPS (veja **onde** fica a zona DNS) | registro.br **ou** hPanel | 10 min + propagação |
+| 3 | Apontar `efficio.com.br` e `www` para o IP do VPS (a zona DNS está no **Cloudflare**) | Cloudflare | 10 min + propagação |
 | 4 | Preparar o servidor (`install.sh`: firewall, fail2ban, Docker, SSH só com chave) | servidor | 20 min |
 | 5–6 | Gerar os segredos e configurar o e-mail que o sistema envia (Google: senha de app) | servidor + conta Google | 15 min |
 | 7 | Subir o sistema (`atualizar.sh`: banco, migrações até a 0029, HTTPS automático) | servidor | 5–15 min |
@@ -43,7 +43,7 @@ do escritório não é afetado em nenhum passo.
   (Gmail / Google Workspace, inclusive o G Suite legado) ela precisa de **verificação em duas etapas** e
   de uma **senha de app** (passo 6). Na Hostinger, basta a senha da caixa.
 - Um **gerenciador de senhas** (Bitwarden, 1Password…) ou um caderno guardado em local seguro.
-- Ative a **verificação em duas etapas** na Hostinger, no registro.br e no GitHub: quem entra
+- Ative a **verificação em duas etapas** na Hostinger, no registro.br, no Cloudflare, no admin.google.com e no GitHub: quem entra
   nessas contas controla o servidor e o domínio.
 - **Uma branch `main` com a versão a publicar.** O servidor instala e atualiza a partir da `main`.
   Em 25/11/2026 o repositório ainda **não tinha `main`**: a branch padrão era a da landing page
@@ -76,6 +76,10 @@ A chave privada (`id_ed25519`, sem `.pub`) nunca sai do seu computador.
 ## 3. DNS: apontar o domínio para o VPS
 
 ### 3.1 Descubra onde a zona DNS é editada
+
+> **Efficio hoje (03/12/2026):** a zona está no **Cloudflare**, com SPF `-all`, DKIM 2048 e DMARC
+> `p=reject`: veja `docs/infra-dns-email.md` e não use os valores de exemplo abaixo (`~all`, `quarantine`),
+> que enfraqueceriam a proteção do domínio. Registros A em **DNS only**.
 
 No **registro.br**, entre com sua conta → **Domínios** → `efficio.com.br` → veja a seção **DNS**:
 
@@ -451,7 +455,7 @@ mês**, mesmo sem novidades no sistema.
 - [ ] Backup de hoje existe, `restaurar.sh --teste` passou e a cópia aparece no Drive/OneDrive.
 - [ ] UptimeRobot alertando; `sudo fail2ban-client status sshd` responde;
       `systemctl is-active unattended-upgrades` = `active`.
-- [ ] Verificação em duas etapas ativa na Hostinger, no registro.br e no GitHub.
+- [ ] Verificação em duas etapas ativa na Hostinger, no registro.br, no Cloudflare, no admin.google.com e no GitHub.
 
 ## 13. Se o sistema cair
 
@@ -467,10 +471,14 @@ mês**, mesmo sem novidades no sistema.
    veja `logs caddy`.
 4. **Disco cheio**: `docker system df` e `docker image prune -a` (apaga imagens sem uso; o sistema
    continua). Backups antigos já são apagados sozinhos.
-5. **Atualização com problema**: volte para a versão anterior:
-   `git -C /opt/efficio/app log --oneline -5`, depois `git -C /opt/efficio/app checkout <código>` e
-   `./scripts/atualizar.sh --sem-git`. Se a versão nova já tinha mudado o banco, restaure o backup
-   da noite anterior (item 7). Para voltar ao normal depois: `git -C /opt/efficio/app checkout main`.
+5. **Atualização com problema**: volte para a versão anterior.
+   - **Instalação por ZIP (o caso do Efficio):** guarde sempre o ZIP da versão anterior. Para voltar:
+     `cd /opt/efficio && mv app app-com-problema && unzip -q efficio-vANTERIOR.zip && cp app-com-problema/sistema/deploy/.env app/sistema/deploy/.env && cd app/sistema/deploy && ./scripts/atualizar.sh`.
+     Se a versão nova já tinha mudado o banco (migração nova), restaure antes o backup feito pelo
+     próprio `atualizar.sh` logo antes de migrar (item 7, pasta `horarios/`).
+   - **Instalação por git:** `git -C /opt/efficio/app log --oneline -5`, depois
+     `git -C /opt/efficio/app checkout <código>` e `./scripts/atualizar.sh --sem-git`; com banco já
+     migrado, restaure o backup (item 7). Para voltar ao normal: `git -C /opt/efficio/app checkout main`.
 6. **E-mails não chegam**: confira `SMTP_*` no `.env`, rode `./scripts/atualizar.sh --sem-git` e veja
    `logs api`. Entre na conta remetente pelo webmail (Gmail ou Hostinger) e confira se ela funciona e se
    a senha de app continua válida.

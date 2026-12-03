@@ -20,6 +20,9 @@ Rode na raiz `sistema/` e guarde as saídas para o relatório:
 | Credenciais do demo fora da produção | `vite build` de produção num diretório temporário e busca pela senha/e-mail do demo no `dist` |
 | Scripts do deploy | `shellcheck -S style deploy/scripts/*.sh deploy/db-init/*.sh` |
 | Regressão de segurança | suítes completas (`security-*.test.ts`, `web-security-audit.test.tsx`) |
+| Tipos | `pnpm -r typecheck` **sem `-s`**, conferindo o código de saída (o `-s` esconde os erros) |
+| A API sobe de verdade | `npx tsup` em `apps/api`, migrações (`node dist/migrate.js`) e `node dist/server.js` contra um banco descartável; `/api/health/ready` = ok e nenhum aviso `FSTWRN` no log. O vitest não pega import inexistente (auditoria 03/12/2026) |
+| Build do demo | `npx vite build --mode demo --outDir <temporário>` em `apps/web` |
 
 Compare os achados do semgrep com a triagem de `docs/security/sast-sca-*.md`: falso positivo já
 triado não é achado novo.
@@ -39,7 +42,7 @@ paralelo), cada um com **banco próprio** e **arquivo de teste próprio**:
 | Servidor de produção e cadeia de suprimentos | `security-producao-vps` + `security-infra-supply-chain` | — | `security-audit-producao.test.ts` |
 | Ataque de fora (API rodando) | `security-pentest-dast` | `efficio_sec_pentest` (porta própria) | `docs/security/pentest-scripts/` |
 
-Regras para os agentes: **não alteram código de produção** (só escrevem os próprios testes e o
+Regras para os agentes: **não alteram código de produção** (nem `git checkout`/`stash` nele: para comparar com o HEAD, `git show HEAD:<arquivo>` ou um worktree separado) (só escrevem os próprios testes e o
 relatório); teste que prova falha fica falhando; leem os relatórios anteriores para não repetir o que
 já foi corrigido. As correções são feitas depois, por quem integra, com o teste do agente virando teste
 de regressão.

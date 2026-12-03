@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sql } from 'drizzle-orm';
+import { sql, TransactionRollbackError } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
 import { DEFERRED_CHECKS, validateDeferredChecks } from '../src/db/migrate';
@@ -19,10 +19,13 @@ import { runDailyJobs } from '../src/jobs/daily';
 import { DecryptionError } from '../src/lib/crypto/field-cipher';
 import { getCipher } from '../src/lib/crypto/keyring';
 import { serializeError, sanitizeUrl } from '../src/lib/log';
+import { errorText, OutboxMailer, outboxOf } from '../src/lib/mail-outbox';
+import { createSmtpMailer } from '../src/lib/mailer-smtp';
 import { executeRows } from '../src/lib/sql';
 import { documentIndex, responsibleNameIndex } from '../src/modules/contacts/service';
 import { FakeDriveProvider } from '../src/modules/drive/provider';
 import { settleOpenFinanceJobs } from '../src/modules/open-finance/webhooks';
+import { API_ROLE } from './db-roles';
 import { driveCookieOf } from './drive-helpers';
 import { admin, createAccount, createTestApp, registerUser, resetDb, TEST_PASSWORD, type Client } from './helpers';
 import { cnpj, createClient, member, myTask, ownDepartment, PDF_BASE64, workspaceOf } from './task-helpers';
@@ -654,5 +657,211 @@ describe('auditoria 02/12/2026 — entregas (0034), Google Drive (0035) e LGPD',
     expect(await rows(sql`select 1 from drive_connections`)).toEqual([]);
     // Expected: like Open Finance (revokeForDeletion in workspaces/deletion.ts), the grant is revoked.
     expect(fake.revoked, 'refresh token revogado no Google ao excluir o espaço').toContain('fake-refresh-token');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Auditoria 03/12/2026 — registro de e-mails (0039), migrações 0036–0039 e LGPD
+// Os testes "FALHA (…)" provam uma lacuna e ficam falhando até a correção (relatório
+// docs/security/dados-lgpd-2026-12-03.md); os demais fixam o que foi verificado e está correto.
+// ---------------------------------------------------------------------------------------------------
+
+describe('auditoria 03/12/2026 — registro de e-mails (0039) e LGPD', () => {
+  const outbox = () => outboxOf(app.platform.mailer)!;
+  const emailRows = (ws?: string) =>
+    rows<{ workspace_id: string | null; kind: string; recipient: string; subject: string; payload: string | null; last_error: string | null; ref: string | null; status: string; whole: string }>(
+      ws
+        ? sql`select *, email_log::text as whole from email_log where workspace_id = ${ws} order by created_at`
+        : sql`select *, email_log::text as whole from email_log order by created_at`,
+    );
+
+  /** Runs `fn` in a transaction that is always rolled back (grants and role changes included). */
+  async function rolledBack<T>(fn: (tx: Parameters<Parameters<ReturnType<typeof admin>['transaction']>[0]>[0]) => Promise<T>): Promise<T> {
+    let out: T | undefined;
+    await admin()
+      .transaction(async (tx) => {
+        out = await fn(tx);
+        tx.rollback();
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof TransactionRollbackError)) throw error;
+      });
+    return out as T;
+  }
+
+  it('papéis: email_log fora do RLS de propósito, login da API só com SELECT/INSERT/UPDATE/DELETE, effinance_app sem acesso, FK em cascata com o escritório', async () => {
+    const [t] = await rows<{ rls: boolean; force: boolean }>(sql`
+      select relrowsecurity as rls, relforcerowsecurity as force from pg_class where oid = 'public.email_log'::regclass`);
+    expect(t).toEqual({ rls: false, force: false });
+    const grants = await rows<{ grantee: string; privs: string }>(sql`
+      select grantee, string_agg(privilege_type, ',' order by privilege_type) as privs
+        from information_schema.role_table_grants where table_name = 'email_log' and grantee <> current_user group by grantee order by grantee`);
+    expect(grants).toEqual([{ grantee: API_ROLE, privs: 'DELETE,INSERT,SELECT,UPDATE' }]);
+    const [fk] = await rows<{ def: string }>(sql`
+      select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'public.email_log'::regclass and contype = 'f'`);
+    expect(fk!.def).toMatch(/REFERENCES workspaces\(id\) ON DELETE CASCADE/);
+    // grants-api.sql (production) and db-roles.ts (tests) say the same.
+    const grantsSql = await readFile(path.join(ROOT, 'deploy/sql/grants-api.sql'), 'utf8');
+    expect(grantsSql).toMatch(/GRANT SELECT, INSERT, UPDATE, DELETE ON email_log TO efficio;/);
+  });
+
+  it('DELETE só serve à limpeza de 90 dias: sem ele, excluir o escritório ainda apaga os e-mails (a cascata roda como dono da tabela)', async () => {
+    const ana = await registerUser(app, 'Ana Cascata');
+    const ws = await workspaceOf(ana);
+    await app.platform.mailer.send({ to: 'cliente@padaria.com', subject: 'Guias de outubro', text: 'x', meta: { kind: 'delivery', workspaceId: ws } });
+    expect(await emailRows(ws)).toHaveLength(1);
+    const left = await rolledBack(async (tx) => {
+      await tx.execute(sql`revoke delete on email_log from ${sql.identifier(API_ROLE)}`);
+      await tx.execute(sql`set local role ${sql.identifier(API_ROLE)}`);
+      await tx.execute(sql`delete from workspaces where id = ${ws}`);
+      return executeRows<{ n: number }>(tx, sql`select count(*)::int as n from email_log where workspace_id = ${ws}`);
+    });
+    expect(left).toEqual([{ n: 0 }]);
+    // And through the product: deleting the owner's account (sole office) leaves no row of that office.
+    expect((await ana.del('/auth/me', { password: TEST_PASSWORD })).status).toBe(204);
+    expect(await emailRows(ws)).toEqual([]);
+  });
+
+  it('sem escritório (redefinição de senha): destinatário mascarado, assunto fixo sem nome nem e-mail, sem conteúdo (o link com o token nunca é gravado)', async () => {
+    const ana = await registerUser(app, 'Ana Redefinição Privada');
+    await outbox().idle();
+    const before = (await emailRows()).length;
+    const res = await app.inject({ method: 'POST', url: '/api/auth/password/forgot', payload: { email: ana.email } });
+    expect(res.statusCode).toBeLessThan(300);
+    await outbox().idle();
+    const created = (await emailRows()).slice(before);
+    expect(created.length).toBeGreaterThanOrEqual(1);
+    const [token] = await rows<{ h: string }>(sql`select token_hash as h from password_resets order by created_at desc limit 1`).catch(() => [] as { h: string }[]);
+    for (const r of created) {
+      expect(r).toMatchObject({ workspace_id: null, kind: 'security', payload: null, last_error: null });
+      expect(r.recipient).toMatch(/^[^*@]\*\*\*@teste\.com$/);
+      expect(r.subject).toBe('Redefinição de senha — Efficio');
+      expect(r.whole).not.toContain(ana.email);
+      expect(r.whole).not.toMatch(/Redefinição Privada|Ana /);
+      if (token) expect(r.whole).not.toContain(token.h);
+      expect(r.whole).not.toMatch(/reset|token=/i);
+    }
+  });
+
+  it('com escritório: destinatário, assunto e conteúdo só cifrados (AAD do escritório); conteúdo apagado ao enviar; outro escritório não decifra', async () => {
+    const ana = await registerUser(app, 'Ana Cifra');
+    const other = await registerUser(app, 'Outro Escritório');
+    const ws = await workspaceOf(ana);
+    const failing = { name: 'memory' as const, delivers: false, fails: 1, async send() { if (this.fails-- > 0) throw new Error('421 try later'); } };
+    const box = new OutboxMailer(failing, admin(), { gapMs: 0 });
+    await box.send({ to: 'joao.silva@cliente.com.br', subject: 'Pendências de João da Silva', text: 'CPF 529.982.247-25', meta: { kind: 'digest', workspaceId: ws, retry: true } });
+    const [queued] = await emailRows(ws);
+    for (const v of [queued!.recipient, queued!.subject, queued!.payload!]) expect(v).toMatch(/^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{23,}$/);
+    expect(queued!.whole).not.toMatch(/joao|João|529\.982/);
+    const mine = await getCipher(ws);
+    expect(await mine.decrypt('email_log', 'recipient', queued!.recipient)).toBe('joao.silva@cliente.com.br');
+    // Another office's key, or the right key under another column (AAD), does not open it.
+    const theirs = await getCipher(await workspaceOf(other));
+    await expect(theirs.decrypt('email_log', 'recipient', queued!.recipient)).rejects.toBeInstanceOf(DecryptionError);
+    await expect(mine.decrypt('email_log', 'subject', queued!.recipient)).rejects.toBeInstanceOf(DecryptionError);
+    await admin().execute(sql`update email_log set next_attempt_at = now() - interval '1 second' where workspace_id = ${ws}`);
+    expect(await box.retryDue()).toMatchObject({ sent: 1 });
+    expect((await emailRows(ws))[0]).toMatchObject({ status: 'sent', payload: null, last_error: null });
+  });
+
+  it('last_error: o SMTP de produção reduz a falha ao código (sem endereço, nome ou CPF da resposta do servidor); errorText mascara e-mails de outros provedores', async () => {
+    const ana = await registerUser(app, 'Ana Erro');
+    const ws = await workspaceOf(ana);
+    const smtp = await createSmtpMailer(
+      { from: 'nao-responda@efficio.com.br', host: 'smtp.invalid', port: 465, secure: true, user: 'u', password: 'p' },
+      () => ({
+        async sendMail() {
+          throw Object.assign(new Error("Can't send mail - all recipients were rejected: 550 5.1.1 <joao.silva@cliente.com.br>: João da Silva CPF 529.982.247-25"), {
+            code: 'EENVELOPE',
+            responseCode: 550,
+          });
+        },
+      }),
+    );
+    const box = new OutboxMailer(smtp, admin(), { gapMs: 0 });
+    await expect(box.send({ to: 'joao.silva@cliente.com.br', subject: 'Guias', text: 'x', meta: { kind: 'delivery', workspaceId: ws } })).rejects.toThrow();
+    const [row] = await emailRows(ws);
+    expect(row!.last_error).toBe('Falha ao enviar e-mail por SMTP (EENVELOPE 550)');
+    // SES / webhook messages go through errorText: addresses masked, one line, at most 300 characters.
+    const ses = errorText(new Error('Email address is not verified. The following identities failed the check in region SA-EAST-1: joao.silva@cliente.com.br, "x"@[10.0.0.1]\r\nnext'));
+    expect(ses).not.toMatch(/joao|cliente\.com|\n|\r/);
+    expect(errorText(new Error('x'.repeat(1000)))).toHaveLength(300);
+  });
+
+  it('o painel só mostra o próprio escritório; a contagem do dia é só a do escritório (a da conta, só "perto do limite": correção M1 de authz, 03/12)', async () => {
+    const ana = await registerUser(app, 'Ana Painel');
+    const other = await registerUser(app, 'Outro Painel');
+    await app.platform.mailer.send({ to: 'segredo@outro.com', subject: 'Assunto do outro', text: 'x', meta: { kind: 'delivery', workspaceId: await workspaceOf(other) } });
+    await app.platform.mailer.send({ to: 'p@x.com', subject: 'Redefinição de senha — Efficio', text: 'x', meta: { kind: 'security' } });
+    const res = await ana.get('/workspaces/current/email-log');
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.body)).not.toMatch(/segredo|Assunto do outro|p\*\*\*@x\.com/);
+    expect(res.body.summary).toMatchObject({ sentToday: 0, accountNearLimit: false });
+  });
+
+  it('REGRESSÃO (Média, no HEAD 90b1ce9): GET /workspaces/current/email-log e POST …/:id/resend ficavam sem validação — os esquemas eram importados de "zod" (undefined; o typecheck falha), sem teto de pageSize; a árvore de trabalho já corrige o import', async () => {
+    const ana = await registerUser(app, 'Ana Validação');
+    const ws = await workspaceOf(ana);
+    await admin().execute(sql`
+      insert into email_log (workspace_id, kind, recipient, subject, status, attempts)
+      select ${ws}, 'delivery', 'v1.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBB', 'v1.AAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBB', 'sent', 1 from generate_series(1, 120)`);
+    const big = await ana.get('/workspaces/current/email-log?pageSize=100000');
+    const badPage = await ana.get('/workspaces/current/email-log?page=abc');
+    const badKind = await ana.get('/workspaces/current/email-log?kind=nada&status=sent&status=failed');
+    const badId = await ana.post('/workspaces/current/email-log/nao-e-uuid/resend');
+    expect({
+      'pageSize acima de 100 recusado': big.status === 400 || (big.status === 200 && big.body.items.length <= 100),
+      'page não numérica = 400': badPage.status,
+      'kind/status inválidos = 400': badKind.status,
+      'id inválido = 400': badId.status,
+    }).toEqual({
+      'pageSize acima de 100 recusado': true,
+      'page não numérica = 400': 400,
+      'kind/status inválidos = 400': 400,
+      'id inválido = 400': 400,
+    });
+  });
+
+  it('FALHA (Baixa): o banco aceita destinatário, assunto e conteúdo em texto claro numa linha de escritório (sem CHECK de formato, ao contrário dos outros campos cifrados)', async () => {
+    const ana = await registerUser(app, 'Ana Check');
+    const ws = await workspaceOf(ana);
+    const failure = await rolledBack(async (tx) => {
+      await tx.execute(sql`set local role ${sql.identifier(API_ROLE)}`);
+      return pgFailure(
+        tx.execute(sql`
+          insert into email_log (workspace_id, kind, recipient, subject, status, attempts, payload)
+          values (${ws}, 'delivery', 'joao.silva@cliente.com.br', 'Guias de João da Silva', 'sent', 1, '{"to":"joao.silva@cliente.com.br"}')`),
+      );
+    });
+    expect(failure?.code, 'linha com workspace_id e texto claro recusada (23514)').toBe('23514');
+  });
+
+  it('FALHA (Média): a política de privacidade não cita o registro de e-mails (destinatário, assunto, situação, 90 dias) nem os serviços que recebem CNPJ/CEP além da BrasilAPI (CNPJá, ReceitaWS, ViaCEP)', async () => {
+    const text = await readFile(path.join(ROOT, 'apps/web/src/features/legal/pages/legal.tsx'), 'utf8');
+    expect({
+      '§3/§8 registro de e-mails enviados': /registro (dos|de) e-mails/i.test(text),
+      '§8 prazo de 90 dias do registro de e-mails': /e-mails[^.]*90 dias|90 dias[^.]*e-mails/i.test(text),
+      '§5 CNPJá': /CNPJá/i.test(text),
+      '§5 ReceitaWS': /ReceitaWS/i.test(text),
+      '§5 ViaCEP': /ViaCEP/i.test(text),
+    }).toEqual({
+      '§3/§8 registro de e-mails enviados': true,
+      '§8 prazo de 90 dias do registro de e-mails': true,
+      '§5 CNPJá': true,
+      '§5 ReceitaWS': true,
+      '§5 ViaCEP': true,
+    });
+  });
+
+  it('migrações 0036–0039: nenhuma tabela nova com workspace_id sem RLS, nenhum grant a PUBLIC, contacts.extra_emails no CHECK de cifra validado pelo db:migrate e na exportação', async () => {
+    const text = (await Promise.all(['0036_fee_exemption.sql', '0037_task_category_defaults.sql', '0038_client_extra_emails.sql', '0039_email_log.sql'].map((f) => readFile(path.join(migrationsFolder, f), 'utf8'))))
+      .join('\n')
+      .replace(/--.*$/gm, ''); // comments (0039's mentions grants-api.sql)
+    expect(text).not.toMatch(/GRANT|SECURITY DEFINER|DISABLE ROW LEVEL|NO FORCE|BYPASSRLS|password|secret/i);
+    expect(DEFERRED_CHECKS).toContainEqual(['contacts', 'contacts_encrypted_fields_chk']);
+    const [chk] = await rows<{ def: string }>(sql`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'contacts_encrypted_fields_chk'`);
+    expect(chk!.def).toContain('extra_emails');
+    const publicGrants = await rows(sql`select table_name from information_schema.role_table_grants where grantee = 'PUBLIC' and table_schema = 'public'`);
+    expect(publicGrants).toEqual([]);
   });
 });

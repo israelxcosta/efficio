@@ -1,0 +1,4 @@
+-- Audit 03/12/2026: the database refuses clear text in an office's e-mail log rows (recipient, subject and
+-- content always ciphertext) and content kept for a row of no office (there is no key to encrypt it).
+ALTER TABLE "email_log" ADD CONSTRAINT "email_log_encrypted_chk" CHECK ("email_log"."workspace_id" is null or ("email_log"."recipient" ~ '^v1[.][A-Za-z0-9_-]{16}[.][A-Za-z0-9_-]{23,}$' and "email_log"."subject" ~ '^v1[.][A-Za-z0-9_-]{16}[.][A-Za-z0-9_-]{23,}$' and ("email_log"."payload" is null or "email_log"."payload" ~ '^v1[.][A-Za-z0-9_-]{16}[.][A-Za-z0-9_-]{23,}$')));--> statement-breakpoint
+ALTER TABLE "email_log" ADD CONSTRAINT "email_log_payload_office_chk" CHECK ("email_log"."workspace_id" is not null or "email_log"."payload" is null);

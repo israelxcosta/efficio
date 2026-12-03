@@ -1,5 +1,11 @@
 # Segurança — auditoria de 19–20/11/2026
 
+> **Atualização de 03/12/2026:** `auditoria-2026-12-03.md` auditou do zero a v2026.12.7 (painel de
+> e-mails), com 7 agentes em paralelo mais as varreduras. Achou 1 crítico: a 12.7 entregue não subia
+> por causa de um import errado, e não chegou a ser instalada. Os 7 médios e os baixos foram corrigidos,
+> com teste de regressão. Ficaram pendentes o DMARC/CAA (ação do dono no Cloudflare) e o SBOM.
+> O roteiro agora exige subir a API compilada antes de entregar.
+
 > **Atualização de 02/12/2026:** `auditoria-2026-12-02.md` auditou a v2026.12.3: membros, e-mail
 > diário, entregas ao cliente (link público, e-mail, WhatsApp), Google Drive e backup a cada 4 horas.
 > Foram 6 agentes em paralelo, mais as varreduras automáticas. Resultado: 0 crítico/alto. Os 7 médios

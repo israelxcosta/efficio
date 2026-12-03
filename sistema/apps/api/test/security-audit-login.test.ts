@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
 import { auditLogs } from '../src/db/schema';
 import { MemoryMailer, safeReplyTo } from '../src/lib/mailer';
+import { OutboxMailer, outboxOf } from '../src/lib/mail-outbox';
 import { createSmtpMailer } from '../src/lib/mailer-smtp';
 import { runDailyDigest } from '../src/jobs/daily-digest';
 import { FakeDriveProvider } from '../src/modules/drive/provider';
@@ -16,7 +17,7 @@ import { MFA_MAX_FAILURES } from '../src/modules/auth/mfa';
 import { LOGIN_FAILED_MESSAGE, LOGIN_MAX_FAILURES } from '../src/modules/auth/service';
 import { driveCookieOf, TEST_BROWSER_COOKIE, testBinding } from './drive-helpers';
 import { admin, clientFor, createTestApp, registerUser, resetDb, TEST_PASSWORD, type Client } from './helpers';
-import { member, myTask } from './task-helpers';
+import { cnpj, member, myTask, PDF_BASE64 } from './task-helpers';
 
 let app: App;
 beforeAll(async () => {
@@ -140,19 +141,24 @@ describe('A3 [corrigido] — senhas comuns são aceitas (ASVS 5.0 6.2.4 / NIST 8
 describe('A4 [corrigido] — o titular não é avisado quando a senha ou o 2FA mudam (ASVS 5.0 6.3.7)', () => {
   it('troca de senha, redefinição e desligar o 2FA mandam aviso para o e-mail da conta', async () => {
     const user = await registerUser(app, 'Dona', 'aviso@teste.com');
+    // O OutboxMailer entrega depois que a rota respondeu: espera a fila antes de olhar a caixa.
+    const settle = () => outboxOf(app.platform.mailer)!.idle();
     const toUser = () => outbox().filter((m) => m.to === user.email);
 
     outbox().length = 0;
     expect((await user.post('/auth/password', { currentPassword: TEST_PASSWORD, newPassword: 'outra-senha-forte-2' })).status).toBe(204);
+    await settle();
     expect.soft(toUser().length, 'aviso de troca de senha').toBeGreaterThanOrEqual(1);
 
     outbox().length = 0;
     await app.inject({ method: 'POST', url: '/api/auth/password/forgot', payload: { email: user.email } });
+    await settle();
     const token = /#token=([A-Za-z0-9_-]+)/.exec(outbox().at(-1)?.text ?? '')?.[1];
     expect(token).toBeDefined();
     outbox().length = 0;
     const reset = await app.inject({ method: 'POST', url: '/api/auth/password/reset', payload: { token, password: 'terceira-senha-3' } });
     expect(reset.statusCode).toBe(204);
+    await settle();
     expect.soft(toUser().length, 'aviso de senha redefinida').toBeGreaterThanOrEqual(1);
 
     const relogin = await login(user.email, 'terceira-senha-3');
@@ -162,6 +168,7 @@ describe('A4 [corrigido] — o titular não é avisado quando a senha ou o 2FA m
     outbox().length = 0;
     const off = await c.post('/auth/mfa/disable', { code: await totpCode(secret, totpStep()), password: 'terceira-senha-3' });
     expect(off.status).toBe(204);
+    await settle();
     expect.soft(toUser().length, 'aviso de 2FA desligado').toBeGreaterThanOrEqual(1);
   });
 });
@@ -262,6 +269,7 @@ describe('contornos barrados', () => {
     const user = await registerUser(app, 'Dona', 'reset-unico@teste.com');
     const link = async () => {
       await app.inject({ method: 'POST', url: '/api/auth/password/forgot', payload: { email: user.email } });
+      await outboxOf(app.platform.mailer)!.idle();
       return /#token=([A-Za-z0-9_-]+)/.exec(outbox().at(-1)?.text ?? '')![1]!;
     };
     const first = await link();
@@ -505,5 +513,139 @@ describe('auditoria 02/12/2026 — convites, e-mails e OAuth do Google Drive', (
     // Parâmetros extras de redirecionamento não mudam o destino; `error` do Google também cai no erro.
     await refused(valid, '&redirect_uri=https%3A%2F%2Fevil.example&next=%2F%2Fevil.example&error=access_denied');
     expect((await ana.get('/drive')).body.connected).toBe(false);
+  });
+});
+
+// ===================================================================================================
+// Auditoria 03/12/2026 (security-auth-login): mudanças desde bfe41d6 — registro de e-mails (OutboxMailer,
+// `email_log`), reset de senha e avisos de segurança passando pela fila única (1 e-mail/s).
+// ===================================================================================================
+
+describe('auditoria 03/12/2026 — reset de senha e avisos no registro de e-mails (OutboxMailer)', () => {
+  type Row = Record<string, unknown>;
+  const logRows = async () => (await admin().execute(sql`select * from email_log order by created_at`)) as unknown as Row[];
+
+  it('email_log do reset e do aviso: sem token, link, nome nem e-mail completo; sem conteúdo guardado; não reenviável', async () => {
+    const user = await registerUser(app, 'Joana Segredo', 'joana.segredo@teste.com');
+    const wsId = String((await user.get('/auth/me')).body.workspace.id);
+    await app.inject({ method: 'POST', url: '/api/auth/password/forgot', payload: { email: user.email } });
+    await outboxOf(app.platform.mailer)!.idle();
+    const token = /#token=([A-Za-z0-9_-]+)/.exec(outbox().at(-1)?.text ?? '')![1]!;
+    const reset = await app.inject({ method: 'POST', url: '/api/auth/password/reset', payload: { token, password: 'nova-senha-forte-9' } });
+    expect(reset.statusCode).toBe(204);
+    await outboxOf(app.platform.mailer)!.idle();
+
+    const rows = await logRows();
+    expect(rows.map((r) => r.kind)).toEqual(['security', 'security']);
+    const dump = JSON.stringify(rows);
+    for (const secret of [token, '#token=', '/redefinir', 'Joana', user.email, 'joana.segredo@']) expect(dump).not.toContain(secret);
+    for (const r of rows) {
+      expect(r.workspace_id).toBeNull();
+      expect(r.recipient).toBe('j***@teste.com');
+      expect(r.payload).toBeNull();
+      expect(r.ref).toBeNull();
+      expect(r.status).toBe('sent');
+    }
+    // Uma linha sem escritório nunca é listada nem reenviada por um dono (o painel filtra por workspace_id).
+    const again = await login(user.email, 'nova-senha-forte-9');
+    expect(again.statusCode).toBe(200);
+    const listed = await clientFor(app, again.json().token).get('/workspaces/current/email-log?page=1&pageSize=50');
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(listed.body)).not.toContain(String(rows[0]!.id));
+    for (const r of rows) expect(await outboxOf(app.platform.mailer)!.resend(wsId, String(r.id))).toBe(false);
+  });
+
+  it('falha no envio do reset: linha `failed` sem conteúdo nem token no erro; nada fica para nova tentativa', async () => {
+    const failing = createTestApp({
+      mailer: {
+        name: 'smtp',
+        delivers: true,
+        // Como o SMTP real (mailer-smtp.ts): só o código, nunca a mensagem.
+        send: async () => {
+          throw new Error('Falha ao enviar e-mail por SMTP (EENVELOPE 550)');
+        },
+      },
+    });
+    const a = await failing;
+    try {
+      await resetDb(a);
+      const user = await registerUser(a, 'Rita', 'rita.falha@teste.com');
+      const res = await a.inject({ method: 'POST', url: '/api/auth/password/forgot', payload: { email: user.email } });
+      expect(res.statusCode).toBe(204);
+      await outboxOf(a.platform.mailer)!.idle();
+      const [row] = (await admin().execute(sql`select * from email_log`)) as unknown as Row[];
+      expect(row).toMatchObject({ kind: 'security', status: 'failed', payload: null, recipient: 'r***@teste.com' });
+      expect(String(row!.last_error)).toBe('Falha ao enviar e-mail por SMTP (EENVELOPE 550)');
+      expect(JSON.stringify(row)).not.toMatch(/token=|redefinir|rita\.falha@|Rita/);
+    } finally {
+      await a.close();
+    }
+  });
+
+  it('ACHADO L4 [Média] — o e-mail de redefinição não passa à frente das entregas: um membro em massa atrasa ou derruba o link (DoS do reset)', async () => {
+    // Um membro manda 30 entregas/min, cada uma para até 6 e-mails do cliente (180/min); a fila sai a 60/min.
+    // Aqui: 40 mensagens de entrega já na fila e, depois, o pedido de redefinição.
+    const order: string[] = [];
+    const inner = { name: 'memory' as const, delivers: false, send: async (m: { subject: string }) => void order.push(m.subject) };
+    const queue = new OutboxMailer(inner, app.db, { gapMs: 5 });
+    const bulk = Array.from({ length: 40 }, (_, i) =>
+      queue.send({ to: `cliente${i}@cliente.com`, subject: `entrega ${i}`, text: 'x', meta: { kind: 'delivery' } }),
+    );
+    const reset = queue.send({ to: 'dona@teste.com', subject: 'Redefinição de senha — Efficio', text: 'link', meta: { kind: 'security' } });
+    await Promise.all([...bulk, reset]);
+    await queue.idle();
+    // Esperado: o e-mail de segurança passa à frente (fila própria ou prioridade). Obtido: sai por último
+    // (posição 40). No commit (fila única) ele espera tudo: 1800 na fila = 30 min, o link chega vencido. Na
+    // cópia de trabalho de 03/12 (fila `urgent` × `bulk`), entrega e reset caem na MESMA fila `urgent`: com
+    // 1 s entre e-mails e ≥ 20 entregas na frente, o reset é descartado após URGENT_MAX_WAIT_MS (204 e nada chega).
+    // Corrigido (03/12): fila própria para segurança; só passam à frente as entregas que já tinham entrado na fila.
+    expect(order.indexOf('Redefinição de senha — Efficio')).toBeLessThan(6);
+  }, 30_000);
+
+  it('ACHADO L5 [Média] — entregas esperam a fila dentro da transação e o registro precisa de outra conexão: o pool esgota e o login trava', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana.pool@teste.com');
+    const cli = await ana.post('/clients', {
+      name: 'Padaria Pool Ltda',
+      document: cnpj(41_000_017),
+      taxRegime: 'simples_nacional',
+      simplesAnnex: 'I',
+      contractStartDate: '2025-01-10',
+      email: 'financeiro@pool.com.br',
+    });
+    expect(cli.status, JSON.stringify(cli.body)).toBe(201);
+    const task = await myTask(ana, { title: 'Folha', clientId: cli.body.id, dueDate: '2026-10-30' });
+    const file = await ana.post(`/tasks/${task.body.id}/attachments`, { fileName: 'f.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    expect(file.status, JSON.stringify(file.body)).toBe(201);
+
+    // Entregas simultâneas (até o limite de 30/min por IP): cada uma segura uma conexão (transação do
+    // escritório) enquanto `OutboxMailer.send` espera o INSERT em email_log, que pede outra conexão do pool.
+    const sends = Array.from({ length: 12 }, () =>
+      ana.post(`/tasks/${task.body.id}/deliveries`, { channel: 'email', recipient: 'company', attachmentIds: [file.body.id] }),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    const started = Date.now();
+    const res = await login(ana.email, TEST_PASSWORD, '198.51.100.77');
+    const elapsed = Date.now() - started;
+    const results = await Promise.all(sends);
+    await outboxOf(app.platform.mailer)!.idle();
+    // Esperado: login responde normalmente (< 3 s) e as entregas dão 201.
+    // Obtido (12 entregas, pool de 4 nos testes): login levou 90 s e as 12 entregas deram 500 — o pool fica
+    // preso até o PostgreSQL derrubar as transações paradas (idle_in_transaction 30 s), em ondas. Controle: com o
+    // OutboxMailer num pool próprio, o mesmo teste passa.
+    expect({ login: res.statusCode, slow: elapsed > 3000, statuses: [...new Set(results.map((r) => r.status))] }).toEqual({
+      login: 200,
+      slow: false,
+      statuses: [201],
+    });
+  }, 120_000);
+});
+
+describe('fora do escopo de login (repassar a authz): validação das rotas do registro de e-mails', () => {
+  it('L6 [Baixa] (já corrigido na cópia de trabalho) — no commit os schemas de /email-log vinham de "zod" (undefined): query e :id sem validação', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana.schema@teste.com');
+    const page = await ana.get('/workspaces/current/email-log?page=abc&pageSize=999999');
+    const resend = await ana.post('/workspaces/current/email-log/nao-e-uuid/resend');
+    // Esperado: 400. No commit 90b1ce9: { page: 200, resend: 500 } (sem validação; pageSize sem teto).
+    expect({ page: page.status, resend: resend.status }).toEqual({ page: 400, resend: 400 });
   });
 });

@@ -31,9 +31,9 @@ const STATUS_TONE: Record<EmailStatus, 'success' | 'danger' | 'warning' | 'neutr
 };
 
 /** The day's count against the account's limit ("212 de 2.000"), amber from 80%, red when reached. */
-export function dailyTone(sent: number, limit: number): 'normal' | 'warning' | 'danger' {
+export function dailyTone(sent: number, limit: number, accountNearLimit = false): 'normal' | 'warning' | 'danger' {
   if (sent >= limit) return 'danger';
-  return sent >= limit * EMAIL_DAILY_WARNING_SHARE ? 'warning' : 'normal';
+  return accountNearLimit || sent >= limit * EMAIL_DAILY_WARNING_SHARE ? 'warning' : 'normal';
 }
 
 const nf = new Intl.NumberFormat('pt-BR');
@@ -47,7 +47,7 @@ export function EmailsTab() {
   const resend = useResendEmail();
   const data = query.data;
   const s = data?.summary;
-  const tone = s ? dailyTone(s.sentToday, s.dailyLimit) : 'normal';
+  const tone = s ? dailyTone(s.sentToday, s.dailyLimit, s.accountNearLimit) : 'normal';
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
   async function onResend(item: EmailLogEntry) {

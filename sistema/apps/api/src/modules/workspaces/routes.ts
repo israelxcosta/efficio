@@ -2,10 +2,10 @@
 // relies only on app decorations (db, platform, authenticate, switchSession), never on env.
 
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import { z } from 'zod';
 import {
   emailLogParamsSchema,
-  emailLogQuerySchema, z } from 'zod';
-import {
+  emailLogQuerySchema,
   auditExportQuerySchema,
   auditQuerySchema,
   deleteWorkspaceSchema,
@@ -131,7 +131,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
     return listEmailLog(app.db, req.workspaceId, req.query, { dailyLimit: app.platform.mailDailyLimit });
   });
 
-  app.post('/current/email-log/:id/resend', { schema: { params: emailLogParamsSchema } }, async (req, reply) => {
+  app.post('/current/email-log/:id/resend', { schema: { params: emailLogParamsSchema }, config: rateLimited(app.platform, 10, '1 minute') }, async (req, reply) => {
     assertPermission(req.access, 'members');
     assertSubscriptionAllowsWrite(req.access);
     const outbox = outboxOf(app.platform.mailer);

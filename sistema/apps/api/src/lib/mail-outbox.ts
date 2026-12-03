@@ -5,9 +5,13 @@
 // the ones the system can send again by itself (`retry: true`: the daily digest, the audit notice) are
 // queued and retried after 10 min, 30 min and 2 h (Gmail: wait ≥ 10 min after 4.7.28). After the last
 // attempt the office's owner is told by e-mail. Server-only: the demo never wraps its mailer.
+// Audit 03/12/2026: messages a person waits for go ahead of the batch ones and give up after
+// URGENT_MAX_WAIT_MS (below the 30 s idle-in-transaction limit); due rows are claimed atomically
+// (no message goes twice); rows left `sending` by a restart come back to the queue or show as failed.
 
-import { and, asc, eq, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, notInArray, sql } from 'drizzle-orm';
 import {
+  EMAIL_DAILY_LIMIT_DEFAULT,
   EMAIL_MAX_ATTEMPTS,
   EMAIL_RETRY_DELAYS_MS,
   type EmailKind,
@@ -18,6 +22,20 @@ import { getCipher } from './crypto/keyring';
 import type { MailMessage, MailMeta, Mailer } from './mailer';
 
 const TABLE = 'email_log';
+/** A message a person waits for (delivery, invite, password) gives up after this long in the queue. */
+export const URGENT_MAX_WAIT_MS = 20_000;
+/** At most this many messages wait in memory; beyond it a new one fails at once. */
+export const OUTBOX_MAX_QUEUE = 5000;
+/**
+ * Share of the account's daily limit (Google: 2000 per 24 h, for every office together) that routine
+ * e-mails may use; the rest is kept for invites, alerts and security e-mails (password reset).
+ */
+export const DAILY_ROUTINE_SHARE = 0.9;
+const RESERVED_KINDS: readonly EmailKind[] = ['security', 'invite', 'alert'];
+const LIMIT_RETRY_MS = 2 * 60 * 60_000;
+const LIMIT_TEXT = 'Limite diário de e-mails da conta atingido';
+/** A row still `sending` after this long (and not in this process) was cut by a restart. */
+export const STALE_SENDING_MS = 15 * 60_000;
 
 export type LoggedMessage = MailMessage;
 
@@ -42,7 +60,8 @@ export function errorText(error: unknown): string {
 
 /** Gmail/Workspace quota or rate errors: wait longer before the next attempt. */
 function isQuotaError(text: string): boolean {
-  return /4\.7\.28|sending limit|quota|rate limit|too many/i.test(text);
+  // Gmail: 4.7.28 / 4.7.0 (rate), 5.4.5 (daily limit); SMTP 421/450/451/452/454 (try later).
+  return /4\.7\.(?:28|0)\b|5\.4\.5|\((?:\w+ )?(?:421|450|451|452|454)\b|sending limit|quota|rate limit|too many/i.test(text);
 }
 
 /** Wait before attempt `attempts + 1` (attempts already made ≥ 1); a quota error waits at least 2 h. */
@@ -54,6 +73,10 @@ export function nextDelayMs(attempts: number, error: string): number {
 export interface OutboxOptions {
   /** Minimum gap between two messages (ms). Tests use 0. */
   gapMs?: number;
+  /** Messages per 24 h of the mail account (`MAIL_DAILY_LIMIT`; default 2000, Google Workspace). */
+  dailyLimit?: number;
+  /** How long a message a person waits for may wait in the queue (default URGENT_MAX_WAIT_MS). */
+  urgentMaxWaitMs?: number;
   now?: () => Date;
   log?: { warn: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void };
 }
@@ -61,12 +84,17 @@ export interface OutboxOptions {
 export class OutboxMailer implements Mailer {
   readonly name: Mailer['name'];
   readonly delivers: boolean;
-  private queue: (() => void)[] = [];
+  /** Waiting messages by priority: security (password reset), then the ones a person waits for, then batch. */
+  private readonly queues: [(() => void)[], (() => void)[], (() => void)[]] = [[], [], []];
   private busy = false;
+  /** Rows this process is sending now (never taken as interrupted by `recoverStale`). */
+  private readonly inflight = new Set<string>();
   private last = 0;
   private readonly pending = new Set<Promise<unknown>>();
   private readonly gapMs: number;
   private readonly now: () => Date;
+  private sent24h = 0;
+  private countedAt = 0;
 
   constructor(
     readonly inner: Mailer,
@@ -86,11 +114,15 @@ export class OutboxMailer implements Mailer {
 
   /**
    * One message at a time, at least `gapMs` apart. When the queue is free the message starts right away
-   * (synchronously), so a caller that does not wait still has it handed to the mailer.
+   * (synchronously), so a caller that does not wait still has it handed to the mailer. Priority 0
+   * (security) goes first, then 1 (a person waits for it), then 2 (batch); 0 and 1 fail after
+   * URGENT_MAX_WAIT_MS without starting.
    */
-  private paced<T>(fn: () => Promise<T>): Promise<T> {
+  private paced<T>(fn: () => Promise<T>, priority: 0 | 1 | 2 = 2): Promise<T> {
     return new Promise<T>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const run = () => {
+        if (timer) clearTimeout(timer);
         this.busy = true;
         const go = () => {
           let p: Promise<T>;
@@ -102,15 +134,28 @@ export class OutboxMailer implements Mailer {
           p.then(resolve, reject).finally(() => {
             this.last = Date.now();
             this.busy = false;
-            this.queue.shift()?.();
+            (this.queues[0].shift() ?? this.queues[1].shift() ?? this.queues[2].shift())?.();
           });
         };
         const wait = this.last + this.gapMs - Date.now();
         if (wait > 0) setTimeout(go, wait);
         else go();
       };
-      if (this.busy) this.queue.push(run);
-      else run();
+      if (!this.busy) return run();
+      if (this.queues[0].length + this.queues[1].length + this.queues[2].length >= OUTBOX_MAX_QUEUE) {
+        return reject(new Error('Fila de e-mails cheia; tente de novo em instantes.'));
+      }
+      const queue = this.queues[priority];
+      queue.push(run);
+      if (priority < 2) {
+        timer = setTimeout(() => {
+          const at = queue.indexOf(run);
+          if (at < 0) return;
+          queue.splice(at, 1);
+          reject(new Error('Fila de e-mails ocupada; tente de novo em instantes.'));
+        }, this.options.urgentMaxWaitMs ?? URGENT_MAX_WAIT_MS);
+        timer.unref?.();
+      }
     });
   }
 
@@ -120,10 +165,40 @@ export class OutboxMailer implements Mailer {
   }
 
   send(message: LoggedMessage): Promise<void> {
-    const job = this.deliver(message);
+    return this.track(this.deliver(message));
+  }
+
+  private track<T>(job: Promise<T>): Promise<T> {
     this.pending.add(job);
     void job.catch(() => undefined).finally(() => this.pending.delete(job));
     return job;
+  }
+
+  /** E-mails sent in the last 24 h by the whole server (counted at most once a minute, then kept up). */
+  private async sentLast24h(): Promise<number> {
+    if (Date.now() - this.countedAt > 60_000) {
+      const now = this.now().getTime();
+      const [row] = await this.db
+        .select({ n: sql<number>`count(*)`.mapWith(Number) })
+        .from(emailLog)
+        .where(
+          and(
+            sql`${emailLog.createdAt} > ${new Date(now - 25 * 3_600_000).toISOString()}::timestamptz`,
+            eq(emailLog.status, 'sent'),
+            sql`${emailLog.sentAt} > ${new Date(now - 24 * 3_600_000).toISOString()}::timestamptz`,
+          ),
+        );
+      this.sent24h = row?.n ?? 0;
+      this.countedAt = Date.now();
+    }
+    return this.sent24h;
+  }
+
+  /** Whether a message of this kind may go now without breaking the account's daily limit. */
+  private async withinLimit(kind: EmailKind): Promise<boolean> {
+    const limit = this.options.dailyLimit ?? EMAIL_DAILY_LIMIT_DEFAULT;
+    const ceiling = RESERVED_KINDS.includes(kind) ? limit : Math.floor(limit * DAILY_ROUTINE_SHARE);
+    return (await this.sentLast24h().catch(() => 0)) < ceiling;
   }
 
   private async deliver(message: LoggedMessage): Promise<void> {
@@ -134,14 +209,27 @@ export class OutboxMailer implements Mailer {
       this.options.log?.error({ err }, 'e-mail log insert failed');
       return null;
     });
-    let id: string | null = null;
+    let failure: { error: unknown } | null = null;
+    if (!(await this.withinLimit(info.kind))) {
+      // Over the daily limit: routine e-mails wait (the ones the system can send again) or fail at once.
+      failure = { error: new Error(`${LIMIT_TEXT}; tente de novo mais tarde.`) };
+      this.options.log?.warn({ kind: info.kind }, 'daily e-mail limit reached');
+    } else {
+      try {
+        await this.paced(() => this.inner.send(plain), info.kind === 'security' ? 0 : info.retry ? 2 : 1);
+      } catch (error) {
+        failure = { error };
+      }
+    }
+    const id = await recorded;
     try {
-      await this.paced(() => this.inner.send(plain));
-      id = await recorded;
-      if (id) await this.markSent(id);
-    } catch (error) {
-      id = id ?? (await recorded);
-      const text = errorText(error);
+      if (!failure) {
+        // Sent: a failure to log it is only logged (the e-mail must not go again nor the caller fail).
+        this.sent24h += 1;
+        if (id) await this.markSent(id).catch((err: unknown) => this.options.log?.error({ err, emailLogId: id }, 'e-mail log update failed'));
+        return;
+      }
+      const text = errorText(failure.error);
       if (id && info.retry) {
         await this.db
           .update(emailLog)
@@ -151,7 +239,9 @@ export class OutboxMailer implements Mailer {
         return;
       }
       if (id) await this.db.update(emailLog).set({ status: 'failed', attempts: 1, lastError: text, updatedAt: this.now() }).where(eq(emailLog.id, id));
-      throw error;
+      throw failure.error;
+    } finally {
+      if (id) this.inflight.delete(id);
     }
   }
 
@@ -159,12 +249,14 @@ export class OutboxMailer implements Mailer {
     const ws = meta.workspaceId ?? null;
     const cipher = ws ? await getCipher(ws) : null;
     const recipient = cipher ? await cipher.encrypt(TABLE, 'recipient', plain.to) : maskEmail(plain.to);
-    const subject = cipher ? await cipher.encrypt(TABLE, 'subject', plain.subject) : plain.subject;
+    // Without an office only the fixed subjects of the security e-mails are kept in clear text.
+    const subject = cipher ? await cipher.encrypt(TABLE, 'subject', plain.subject) : meta.kind === 'security' ? plain.subject : 'E-mail do sistema';
     const payload = cipher && meta.retry ? await cipher.encrypt(TABLE, 'payload', JSON.stringify(plain)) : null;
     const [row] = await this.db
       .insert(emailLog)
       .values({ workspaceId: ws, kind: meta.kind, recipient: recipient!, subject: subject!, status: 'sending', attempts: 0, payload, ref: meta.ref ?? null })
       .returning({ id: emailLog.id });
+    this.inflight.add(row!.id);
     return row!.id;
   }
 
@@ -177,39 +269,110 @@ export class OutboxMailer implements Mailer {
   }
 
   /**
-   * The rows due for a new attempt (at most `limit`), one at a time. A row that fails its last attempt
-   * becomes `failed` and the office's owner gets an e-mail. Returns how many were sent / failed for good.
+   * Rows left `sending` by a restart (older than STALE_SENDING_MS and not being sent by this process):
+   * back to the queue when their content is kept, otherwise shown as failed. Returns how many.
    */
-  async retryDue(limit = 50): Promise<{ sent: number; failed: number; retried: number }> {
-    const due = await this.db
-      .select()
+  async recoverStale(): Promise<number> {
+    const now = this.now();
+    const busy = [...this.inflight];
+    const rows = await this.db
+      .update(emailLog)
+      .set({
+        status: sql`case when ${emailLog.payload} is not null then 'retrying' else 'failed' end`,
+        nextAttemptAt: sql`case when ${emailLog.payload} is not null then ${now.toISOString()}::timestamptz else null end`,
+        lastError: sql`coalesce(${emailLog.lastError}, 'Envio interrompido (o servidor reiniciou)')`,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(emailLog.status, 'sending'),
+          lte(emailLog.updatedAt, new Date(now.getTime() - STALE_SENDING_MS)),
+          busy.length ? notInArray(emailLog.id, busy) : undefined,
+        ),
+      )
+      .returning({ id: emailLog.id });
+    if (rows.length) this.options.log?.warn({ count: rows.length }, 'interrupted e-mails recovered');
+    return rows.length;
+  }
+
+  /** The daily digest goes only to someone still in the office who still wants it. */
+  private async stillWanted(row: typeof emailLog.$inferSelect): Promise<boolean> {
+    if (row.kind !== 'digest' || !row.workspaceId || !row.ref?.startsWith('member:')) return true;
+    const [member] = await this.db
+      .select({ on: workspaceMembers.dailyDigest })
+      .from(workspaceMembers)
+      .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(workspaceMembers.userId, row.ref.slice('member:'.length))))
+      .limit(1);
+    return member?.on === true;
+  }
+
+  /**
+   * The rows due for a new attempt (at most `limit`), one at a time. Each row is claimed atomically
+   * (`sending`, FOR UPDATE SKIP LOCKED) before it goes, so two passes never send it twice. A row that
+   * fails its last attempt becomes `failed` and the office's owner gets an e-mail.
+   */
+  retryDue(limit = 50): Promise<{ sent: number; failed: number; retried: number }> {
+    return this.track(this.runRetries(limit));
+  }
+
+  private async runRetries(limit: number): Promise<{ sent: number; failed: number; retried: number }> {
+    await this.recoverStale();
+    const now = this.now();
+    const due = this.db
+      .select({ id: emailLog.id })
       .from(emailLog)
-      .where(and(eq(emailLog.status, 'retrying'), lte(emailLog.nextAttemptAt, this.now())))
+      .where(and(eq(emailLog.status, 'retrying'), lte(emailLog.nextAttemptAt, now)))
       .orderBy(asc(emailLog.nextAttemptAt))
-      .limit(limit);
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    const claimed = await this.db.update(emailLog).set({ status: 'sending', updatedAt: now }).where(inArray(emailLog.id, due)).returning();
+    claimed.sort((a, b) => (a.nextAttemptAt?.getTime() ?? 0) - (b.nextAttemptAt?.getTime() ?? 0));
+    for (const row of claimed) this.inflight.add(row.id);
     let sent = 0;
     let failed = 0;
     let retried = 0;
-    for (const row of due) {
-      const attempts = row.attempts + 1;
-      let plain: Payload | null = null;
+    for (const row of claimed) {
       try {
-        const cipher = row.workspaceId ? await getCipher(row.workspaceId) : null;
-        const json = cipher ? await cipher.decrypt(TABLE, 'payload', row.payload) : null;
-        plain = json ? (JSON.parse(json) as Payload) : null;
-      } catch (err) {
-        this.options.log?.error({ err, emailLogId: row.id }, 'e-mail payload unreadable');
-      }
-      if (!plain) {
-        await this.db.update(emailLog).set({ status: 'failed', payload: null, nextAttemptAt: null, lastError: 'Conteúdo indisponível para nova tentativa', updatedAt: this.now() }).where(eq(emailLog.id, row.id));
-        failed += 1;
-        continue;
-      }
-      try {
-        await this.paced(() => this.inner.send(plain!));
-        await this.markSent(row.id);
-        sent += 1;
-      } catch (error) {
+        const attempts = row.attempts + 1;
+        let plain: Payload | null = null;
+        try {
+          const cipher = row.workspaceId ? await getCipher(row.workspaceId) : null;
+          const json = cipher ? await cipher.decrypt(TABLE, 'payload', row.payload) : null;
+          plain = json ? (JSON.parse(json) as Payload) : null;
+        } catch (err) {
+          this.options.log?.error({ err, emailLogId: row.id }, 'e-mail payload unreadable');
+        }
+        if (!plain) {
+          await this.db.update(emailLog).set({ status: 'failed', payload: null, nextAttemptAt: null, lastError: 'Conteúdo indisponível para nova tentativa', updatedAt: this.now() }).where(eq(emailLog.id, row.id));
+          failed += 1;
+          continue;
+        }
+        if (!(await this.stillWanted(row))) {
+          await this.db.update(emailLog).set({ status: 'failed', payload: null, nextAttemptAt: null, lastError: 'Destinatário não recebe mais este e-mail', updatedAt: this.now() }).where(eq(emailLog.id, row.id));
+          failed += 1;
+          continue;
+        }
+        if (!(await this.withinLimit(row.kind))) {
+          // Not an attempt: back to the queue for later, the content kept.
+          await this.db
+            .update(emailLog)
+            .set({ status: 'retrying', lastError: LIMIT_TEXT, nextAttemptAt: new Date(this.now().getTime() + LIMIT_RETRY_MS), updatedAt: this.now() })
+            .where(eq(emailLog.id, row.id));
+          retried += 1;
+          continue;
+        }
+        let error: unknown = null;
+        try {
+          await this.paced(() => this.inner.send(plain!));
+        } catch (e) {
+          error = e ?? new Error('send failed');
+        }
+        if (!error) {
+          this.sent24h += 1;
+          await this.markSent(row.id).catch((err: unknown) => this.options.log?.error({ err, emailLogId: row.id }, 'e-mail log update failed'));
+          sent += 1;
+          continue;
+        }
         const text = errorText(error);
         if (attempts >= EMAIL_MAX_ATTEMPTS) {
           // Kept for a manual "Reenviar" until the daily clean-up drops it (EMAIL_PAYLOAD_DAYS).
@@ -219,10 +382,12 @@ export class OutboxMailer implements Mailer {
         } else {
           await this.db
             .update(emailLog)
-            .set({ attempts, lastError: text, nextAttemptAt: new Date(this.now().getTime() + nextDelayMs(attempts, text)), updatedAt: this.now() })
+            .set({ status: 'retrying', attempts, lastError: text, nextAttemptAt: new Date(this.now().getTime() + nextDelayMs(attempts, text)), updatedAt: this.now() })
             .where(eq(emailLog.id, row.id));
           retried += 1;
         }
+      } finally {
+        this.inflight.delete(row.id);
       }
     }
     return { sent, failed, retried };

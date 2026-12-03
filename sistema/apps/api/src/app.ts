@@ -134,10 +134,17 @@ export async function buildApp(options: BuildAppOptions = {}) {
   configureKeyring({ provider: await createKeyProvider(env, (m) => app.log.warn(m)), db });
   const basePlatform = { ...(await createPlatform(env)), ...options.platform };
   // Every e-mail goes through the log (lib/mail-outbox.ts): one at a time, retried when it can be.
+  // Its own small pool (audit 03/12/2026): a delivery waits for its e-mail inside the request's
+  // transaction, so logging it on the same pool could leave every connection waiting for another.
+  const mailPool = createDb(undefined, { max: 2 });
   const outbox =
     basePlatform.mailer instanceof OutboxMailer
       ? basePlatform.mailer
-      : new OutboxMailer(basePlatform.mailer, db, { gapMs: env.NODE_ENV === 'test' ? 0 : 1000, log: app.log });
+      : new OutboxMailer(basePlatform.mailer, mailPool.db, {
+          gapMs: env.NODE_ENV === 'test' ? 0 : 1000,
+          dailyLimit: basePlatform.mailDailyLimit ?? env.MAIL_DAILY_LIMIT,
+          log: app.log,
+        });
   app.decorate('platform', { ...basePlatform, mailer: outbox, mailDailyLimit: basePlatform.mailDailyLimit ?? env.MAIL_DAILY_LIMIT });
   // Daily maintenance (retention + recurring obligations, ~03:00 America/Sao_Paulo): a single API
   // instance on the VPS. Failures are logged; the API keeps serving.
@@ -184,6 +191,9 @@ export async function buildApp(options: BuildAppOptions = {}) {
   }
   const redis = env.REDIS_URL ? new Redis(env.REDIS_URL, { lazyConnect: false, maxRetriesPerRequest: 1 }) : null;
   app.addHook('onClose', async () => {
+    // E-mails already handed over finish and are logged (at most 10 s) before the pool closes.
+    await Promise.race([outbox.idle(), new Promise((r) => setTimeout(r, 10_000).unref?.())]);
+    await mailPool.client.end({ timeout: 5 });
     // Webhook syncs still running use the pool.
     await settleOpenFinanceJobs();
     await client.end({ timeout: 5 });

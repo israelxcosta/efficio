@@ -6,7 +6,7 @@
 // E-mails, with the day's count against the account's daily limit (Google Workspace: 2.000 per day).
 
 import { z } from 'zod';
-import { idSchema } from './schemas';
+import { idSchema, isoDateSchema } from './schemas';
 
 export const EMAIL_KINDS = ['digest', 'delivery', 'invite', 'audit_retention', 'review', 'alert', 'security', 'other'] as const;
 export type EmailKind = (typeof EMAIL_KINDS)[number];
@@ -49,7 +49,7 @@ export const emailLogQuerySchema = z.object({
   status: z.enum(EMAIL_STATUSES).optional(),
   kind: z.enum(EMAIL_KINDS).optional(),
   /** YYYY-MM-DD (America/Sao_Paulo). */
-  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  day: isoDateSchema.optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });
@@ -75,8 +75,14 @@ export interface EmailLogEntry {
 }
 
 export interface EmailLogSummary {
-  /** Sent today by the system (the account is shared: every office of the server counts). */
+  /** Sent today for this office (America/Sao_Paulo calendar day). */
   sentToday: number;
+  /**
+   * The mail account (shared by every office of the server) passed EMAIL_DAILY_WARNING_SHARE of its
+   * daily limit. Only a yes/no: the account's count would tell other offices' volume and whether a
+   * password reset went out (audit 03/12/2026).
+   */
+  accountNearLimit: boolean;
   dailyLimit: number;
   /** Failed for good in the last 7 days (this office). */
   failedLast7Days: number;

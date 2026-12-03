@@ -27,6 +27,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parseEnv as parseApiEnv } from '../src/env';
+import { errorText } from '../src/lib/mail-outbox';
+import { MemoryMailer } from '../src/lib/mailer';
+import { smtpTransportOptions } from '../src/lib/mailer-smtp';
+import { createTestApp, resetDb } from './helpers';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SISTEMA = path.resolve(here, '../../..');
@@ -1067,5 +1072,228 @@ describe('auditoria 02/12/2026 — backup a cada 4 h, Google Drive, entregas e a
       const c = withGoogle();
       expect(c.services.migrate!.environment!.GOOGLE_CLIENT_SECRET ?? '').toBe('');
     });
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Auditoria 03/12/2026 — e-mail pelo Google Workspace (smtp.gmail.com:465, senha de app), DNS no
+// Cloudflare, registro de e-mails com novas tentativas (timer de 60 s em app.ts), MAIL_DAILY_LIMIT.
+// Testes "ACHADO" afirmam a propriedade desejada e FALHAM até a correção (ficam falhando de propósito).
+// ------------------------------------------------------------------------------------------------
+
+describe('auditoria 03/12/2026 — e-mail, DNS no Cloudflare e fila de novas tentativas', () => {
+  const app = () => read('apps/api/src/app.ts');
+  const outbox = () => read('apps/api/src/lib/mail-outbox.ts');
+  const dns = () => read('docs/infra-dns-email.md');
+  const guia = () => read('docs/publicar-passo-a-passo.md');
+  const deploy = () => read('docs/deploy-hostinger.md');
+
+  // --- verificado e correto ---------------------------------------------------------------------
+
+  it('SMTP do Google: TLS implícito na 465 com certificado e nome verificados, TLS 1.2+, timeouts curtos, sem arquivo/URL nem log do diálogo', () => {
+    const o = smtpTransportOptions({ from: 'nao-responda@efficio.com.br', host: 'smtp.gmail.com', port: 465, secure: true, user: 'u', password: 'p' });
+    expect(o).toMatchObject({ host: 'smtp.gmail.com', port: 465, secure: true, disableFileAccess: true, disableUrlAccess: true, logger: false, debug: false });
+    expect(o.tls).toEqual({ rejectUnauthorized: true, minVersion: 'TLSv1.2', servername: 'smtp.gmail.com' });
+    expect(o.connectionTimeout + o.greetingTimeout + o.socketTimeout).toBeLessThanOrEqual(60_000);
+    // Porta 587 (sem TLS implícito): STARTTLS obrigatório.
+    expect(smtpTransportOptions({ from: 'a@b.c', host: 'h', port: 587, secure: false, user: 'u', password: 'p' }).requireTLS).toBe(true);
+  });
+
+  it('timer de novas tentativas: só com JOBS_ENABLED, sem execução sobreposta, unref() e parado no fechamento', () => {
+    const src = app();
+    const jobs = src.slice(src.indexOf('if (jobsEnabledOf(env))'), src.indexOf('const redis ='));
+    expect(jobs).toMatch(/setInterval\(/);
+    expect(jobs).toMatch(/if \(retrying\) return;/);
+    expect(jobs).toMatch(/\.finally\(\(\) => \(retrying = false\)\)/);
+    expect(jobs).toMatch(/retryTimer\.unref/);
+    expect(jobs).toMatch(/clearInterval\(retryTimer\)/);
+    // O lote é limitado (50) e cada envio respeita o intervalo mínimo (uma conexão por vez).
+    expect(outbox()).toMatch(/retryDue\(limit = 50\)/);
+    expect(src).toMatch(/gapMs: env\.NODE_ENV === 'test' \? 0 : 1000/);
+  });
+
+  it('erro do servidor de e-mail vai para o registro numa linha, sem endereços e com até 300 caracteres', () => {
+    const t = errorText(new Error('550-5.7.1 <cliente@exemplo.com.br>\r\nX-Injetado: 1 ' + 'a'.repeat(400)));
+    expect(t).not.toMatch(/[\r\n]/);
+    expect(t).not.toMatch(/cliente@exemplo/);
+    expect(t.length).toBeLessThanOrEqual(300);
+  });
+
+  it('MAIL_DAILY_LIMIT: inteiro de 1 a 1.000.000 (valores inválidos derrubam a inicialização)', () => {
+    const base = { DATABASE_URL: 'postgres://u:p@localhost:5432/x', JWT_SECRET: 'x'.repeat(40), NODE_ENV: 'test' };
+    expect(parseApiEnv({ ...base, MAIL_DAILY_LIMIT: '2000' }).MAIL_DAILY_LIMIT).toBe(2000);
+    expect(parseApiEnv(base).MAIL_DAILY_LIMIT).toBeUndefined();
+    for (const bad of ['0', '-1', '1.5', 'muito', '1000001']) expect(() => parseApiEnv({ ...base, MAIL_DAILY_LIMIT: bad }), bad).toThrow(/MAIL_DAILY_LIMIT/);
+  });
+
+  it('email_log (0039): a API recebe SELECT/INSERT/UPDATE/DELETE, nunca TRUNCATE/REFERENCES/TRIGGER; mesmos grants nos testes', () => {
+    const grants = read('deploy/sql/grants-api.sql');
+    expect(grants).toMatch(/^GRANT SELECT, INSERT, UPDATE, DELETE ON email_log TO efficio;$/m);
+    const grantLines = grants.split('\n').filter((l) => /^\s*GRANT\b/i.test(l)).join('\n');
+    expect(grantLines).not.toMatch(/TRUNCATE|REFERENCES|TRIGGER|ALL PRIVILEGES/i);
+    expect(read('apps/api/test/db-roles.ts')).toMatch(/email_log: \['select', 'insert', 'update', 'delete'\]/);
+    // Destinatário, assunto e conteúdo guardado para nova tentativa vão cifrados com a chave do escritório.
+    expect(outbox()).toMatch(/cipher\.encrypt\(TABLE, 'recipient'/);
+    expect(outbox()).toMatch(/cipher\.encrypt\(TABLE, 'payload'/);
+  });
+
+  it('DNS documentado: site "DNS only" (o Caddy emite o certificado), sem AAAA, SPF -all, DKIM 2048, DMARC p=reject', () => {
+    const d = dns();
+    expect(d).toMatch(/\| efficio\.com\.br \| A \| [\d.]+ \| DNS only \|/);
+    expect(d).toMatch(/\| www\.efficio\.com\.br \| A \| [\d.]+ \| DNS only \|/);
+    expect(d).not.toMatch(/\| AAAA \|/);
+    expect(d).toMatch(/v=spf1 include:_spf\.google\.com -all/);
+    expect(d).toMatch(/chave 2048 bits/);
+    expect(d).toMatch(/v=DMARC1; p=reject/);
+  });
+
+  it('.env.example e guias: nenhuma senha de app real (16 letras) versionada', () => {
+    for (const f of ['deploy/.env.example', 'apps/api/.env.example', 'docs/deploy-hostinger.md', 'docs/publicar-passo-a-passo.md', 'docs/infra-dns-email.md']) {
+      expect(read(f), f).not.toMatch(/SMTP_PASSWORD=['"]?(?:[a-z]{4} ?){4}['"]?\s*$/m);
+    }
+  });
+
+  // --- achados (falham até a correção) ------------------------------------------------------------
+
+  it('CORRIGIDO E1 (Média): a cota diária da conta do Google (2.000/dia, compartilhada por TODOS os escritórios) não é aplicada — um escritório esgota e para a redefinição de senha dos outros', async () => {
+    // MAIL_DAILY_LIMIT só aparece na tela (modules/workspaces/email-log.ts). As entregas aceitam 30/min por
+    // membro (deliveries/routes.ts:53), com vários e-mails por cliente: um membro sozinho passa de 2.000 em
+    // ~1 h e o Google suspende o envio da conta por até 24 h — convites, redefinição de senha e avisos de
+    // segurança param para todos. Correção mínima: no OutboxMailer, antes de entregar, contar os enviados
+    // nas últimas 24 h (email_log) e recusar/adiar os tipos não críticos acima de ~90% do limite (reservando
+    // a sobra para 'security' e 'invite'), mais um teto diário por escritório.
+    const inner = new MemoryMailer();
+    const a = await createTestApp({ mailer: inner, mailDailyLimit: 3 });
+    try {
+      for (let i = 0; i < 4; i++) {
+        await a.platform.mailer
+          .send({ to: `cliente${i}@exemplo.com.br`, subject: `Entrega ${i}`, text: 'x', meta: { kind: 'delivery' } })
+          .catch(() => undefined);
+      }
+      await a.platform.mailer.send({ to: 'dono@exemplo.com.br', subject: 'Redefinição de senha', text: 'x', meta: { kind: 'security' } }).catch(() => undefined);
+      const subjects = inner.outbox.map((m) => m.subject);
+      expect(subjects).toContain('Redefinição de senha');
+      expect(subjects.filter((s) => s.startsWith('Entrega')).length).toBeLessThan(4);
+    } finally {
+      await resetDb(a);
+      await a.close();
+    }
+  });
+
+  it.skipIf(!HAS_COMPOSE)('CORRIGIDO E2 (Baixa): MAIL_DAILY_LIMIT do .env não chega à API (falta no x-api-env do compose e no .env.example)', () => {
+    // O cabeçalho do compose manda: "Nova variável: acrescente aqui e no deploy/.env.example". Sem isso,
+    // quem ajustar o limite (ex.: conta com cota menor) vê sempre 2.000 em Configurações › E-mails.
+    const dir = sandbox();
+    const envFile = path.join(dir, '.env');
+    writeFileSync(envFile, `${read('deploy/.env.example')}\nMAIL_DAILY_LIMIT=500\n`);
+    const r = spawnSync('docker', ['compose', '--env-file', envFile, '-f', 'deploy/docker-compose.prod.yml', 'config', '--format', 'json'], {
+      cwd: SISTEMA,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? tmpdir() },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const c = JSON.parse(r.stdout) as Compose;
+    expect(c.services.api!.environment!.MAIL_DAILY_LIMIT).toBe('500');
+    expect(read('deploy/.env.example')).toMatch(/^MAIL_DAILY_LIMIT=/m);
+  });
+
+  it('CORRIGIDO E3 (Baixa): ao reiniciar a API (cada atualizar.sh) os e-mails em andamento se perdem e a linha fica "sending" para sempre', () => {
+    // server.ts: SIGTERM → app.close() → o pool do banco fecha sem esperar o OutboxMailer (idle() existe
+    // "para testes e desligamento", mas ninguém chama). retryDue só pega 'retrying': uma linha 'sending'
+    // (inclusive de e-mail com retry: true, como o resumo diário) nunca é reenviada nem marcada 'failed'.
+    // Correção: no onClose, `await outbox.idle()` (com teto de ~15 s) ANTES de fechar o banco; em retryDue,
+    // tratar 'sending' com mais de 15 min como tentativa falha (retrying se houver payload, senão failed).
+    const src = app();
+    const closeHooks = [...src.matchAll(/app\.addHook\('onClose', async \(\) => \{([\s\S]*?)\n {2,4}\}\);/g)].map((m) => m[1]!).join('\n');
+    expect(closeHooks).toMatch(/outbox\.idle\(\)/);
+    // Alguma rotina chamada pela fila trata as linhas 'sending' antigas (não só o INSERT inicial).
+    expect(outbox()).toMatch(/where\([\s\S]{0,200}eq\(emailLog\.status, 'sending'\)/);
+  });
+
+  it.skipIf(!HAS_GPG || !HAS_OPENSSL || !existsSync('/run/lock'))(
+    'CORRIGIDO E4 (Baixa): o backup do timer que cai durante o atualizar.sh roda o migrate da imagem NOVA com a API antiga no ar',
+    () => {
+      // atualizar.sh segura /run/lock/efficio-atualizar.lock (fd 9) do build ao `up`; backup.sh só usa a
+      // própria trava (fd 8). O primeiro backup do dia (02:30) roda `dc run --rm -T migrate` (limpeza de
+      // retenção) — se o build já trocou efficio-api:local, aplica as migrações novas antes do `up`, e o
+      // "backup antes de migrar" do atualizar.sh sai já migrado (é o P5 pelo outro lado).
+      // Correção: em backup.sh, só rodar o migrate se `flock -n` em /run/lock/efficio-atualizar.lock
+      // conseguir a trava (senão: "atualização em andamento, limpeza fica para o up").
+      const b = backupSandbox();
+      const r = spawnSync('flock', ['/run/lock/efficio-atualizar.lock', 'bash', path.join(b.root, 'deploy/scripts/backup.sh')], {
+        encoding: 'utf8',
+        env: { PATH: `${path.join(b.root, 'bin')}:${process.env.PATH ?? ''}`, HOME: b.root, TMPDIR: b.root, FAKE_DOCKER_LOG: path.join(b.root, 'docker.log'), FAKE_DUMP_MARKER: MARKER },
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(b.calls().filter((c) => / run --rm -T migrate/.test(c))).toEqual([]);
+    },
+  );
+
+  // Aceito (03/12/2026, igual ao P7): o migrate precisa passar no env.ts; contêiner parado, sem portas.
+  (HAS_COMPOSE ? it.fails : it.skip)('ACEITO E5 (Baixa): o contêiner migrate (fica parado, visível no docker inspect) recebe a senha de app do Google e o JWT_SECRET, que não usa', () => {
+    // Mesmo caso do P7 (Google Drive). A senha de app envia como @efficio.com.br com DKIM válido (phishing
+    // perfeito para os clientes) e lê a caixa nao-responda@. Correção mínima no serviço migrate:
+    // SMTP_PASSWORD: 'migrate-nao-envia' e JWT_SECRET com um valor fixo que passe no env.ts (ou um perfil de
+    // env próprio para o migrate, que não valide o mailer).
+    const c = compose();
+    const env = c.services.migrate!.environment!;
+    const api = c.services.api!.environment!;
+    expect(env.SMTP_PASSWORD).not.toBe(api.SMTP_PASSWORD);
+    expect(env.JWT_SECRET).not.toBe(api.JWT_SECRET);
+  });
+
+  it('CORRIGIDO E6 (Média): os guias não pedem verificação em duas etapas no Cloudflare (onde está o DNS) nem no administrador do Google Workspace', () => {
+    // Quem entra no Cloudflare troca o A (site falso com certificado válido emitido pelo próprio Caddy dele) e o
+    // MX (recebe os e-mails de voce@efficio.com.br, inclusive links de redefinição); o super administrador do
+    // Workspace redefine a senha de qualquer conta, cria senhas de app e lê a caixa nao-responda@.
+    // Correção: em publicar-passo-a-passo.md (passo 1) e deploy-hostinger.md (§1 e checklist §12), incluir
+    // "Cloudflare" e "administrador do Google (admin.google.com)" na lista de contas com duas etapas.
+    for (const [nome, texto] of [['publicar-passo-a-passo.md', guia()], ['deploy-hostinger.md', deploy()]] as const) {
+      const linhas2fa = texto.split('\n').filter((l) => /duas etapas/i.test(l)).join('\n');
+      expect(linhas2fa, nome).toMatch(/Cloudflare/);
+      expect(linhas2fa, nome).toMatch(/admin\.google\.com|administrador do Google|Workspace/i);
+    }
+  });
+
+  it('CORRIGIDO E7 (Baixa): o guia curto manda criar o DNS no registro.br com SPF ~all e DMARC p=quarantine (o domínio está no Cloudflare com -all e p=reject)', () => {
+    // Quem seguir o guia de novo (VPS novo, troca de IP) enfraquece a proteção contra e-mail falso em nome
+    // do domínio e edita uma zona que não vale. Correção: apontar para o Cloudflare e para os valores de
+    // docs/infra-dns-email.md.
+    const g = guia();
+    expect(g).not.toMatch(/include:_spf\.google\.com ~all/);
+    expect(g).not.toMatch(/p=quarantine/);
+    expect(g).toMatch(/Cloudflare/);
+  });
+
+  // Pendente do dono no painel do Cloudflare (docs/infra-dns-email.md, recomendações de 03/12/2026).
+  it.fails('PENDENTE DO DONO E8 (Baixa): DMARC com pct=50 e nenhum registro CAA na zona', () => {
+    // pct=50: metade das mensagens forjadas que falham no DMARC recebe só "quarantine" (spam), não "reject".
+    // Sem CAA, qualquer autoridade certificadora pode emitir para efficio.com.br. Correção no Cloudflare:
+    // DMARC sem pct (=100) e CAA `0 issue "letsencrypt.org"` (+ as do Cloudflare para mail./calendar., que
+    // são Proxied) e `0 iodef "mailto:contato@efficio.com.br"`.
+    const d = dns();
+    expect(d).not.toMatch(/p=reject; pct=(?!100)\d+/);
+    expect(d).toMatch(/\| CAA \|/);
+  });
+
+  // Pendente: gerar o SBOM de novo com o cdxgen (a geração foi bloqueada no ambiente da auditoria).
+  it.fails('PENDENTE E9 (Baixa): o SBOM (docs/security/sbom.cdx.json, 19/11) não bate com o lockfile — lista react-router 8.5.0, corrigido para 8.5.3 em 01/12', () => {
+    // Um scanner sobre o SBOM acusa as GHSA já corrigidas e não enxerga o que entrar depois.
+    // Correção: regerar o SBOM a cada mudança do pnpm-lock.yaml (ex.: `pnpm sbom` / cdxgen no CI).
+    const sbom = JSON.parse(read('docs/security/sbom.cdx.json')) as { components: { group?: string; name: string; version?: string }[] };
+    const inSbom = new Set(sbom.components.filter((c) => c.version).map((c) => `${c.group ? `${c.group}/` : ''}${c.name}@${c.version}`));
+    const lock = read('pnpm-lock.yaml');
+    const section = lock.split('\npackages:\n')[1]!.split('\nsnapshots:\n')[0]!;
+    const inLock = [...section.matchAll(/^ {2}'?(@?[^@\s']+)@([^:'(\s]+)'?:/gm)].map((m) => `${m[1]}@${m[2]}`);
+    expect(inLock.filter((p) => !inSbom.has(p))).toEqual([]);
+  });
+
+  it('CORRIGIDO E10 (Baixa): "Atualização com problema" (deploy-hostinger.md §13) só ensina a voltar com git, mas a produção instala por ZIP', () => {
+    // Sem .git em /opt/efficio/app, `git checkout <código>` falha no meio do incidente. Correção: um passo
+    // para ZIP — guardar o ZIP anterior, extrair numa pasta limpa, copiar o .env e rodar atualizar.sh;
+    // se a versão nova já migrou o banco, restaurar o backup "antes da atualização" (horarios/).
+    const s13 = deploy().slice(deploy().indexOf('## 13.'));
+    const item5 = s13.slice(s13.indexOf('5. **Atualização com problema**'), s13.indexOf('6. **'));
+    expect(item5).toMatch(/ZIP|pacote/);
   });
 });

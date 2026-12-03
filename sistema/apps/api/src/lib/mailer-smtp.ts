@@ -45,10 +45,18 @@ export interface SmtpTransport {
 
 export type SmtpTransportFactory = (options: SmtpTransportOptions) => SmtpTransport;
 
-/** Safe summary of a delivery failure: nodemailer's code and the SMTP reply code, nothing else. */
+/**
+ * Safe summary of a delivery failure: nodemailer's code, the SMTP reply code and the enhanced status
+ * code (`4.7.28`, `5.4.5`: lets the outbox tell a quota error and wait longer), nothing else.
+ */
 function deliveryError(error: unknown): Error {
-  const e = (error ?? {}) as { code?: unknown; responseCode?: unknown };
-  const parts = [typeof e.code === 'string' ? e.code : null, typeof e.responseCode === 'number' ? String(e.responseCode) : null];
+  const e = (error ?? {}) as { code?: unknown; responseCode?: unknown; response?: unknown };
+  const status = typeof e.response === 'string' ? /\b[245]\.\d{1,3}\.\d{1,3}\b/.exec(e.response)?.[0] ?? null : null;
+  const parts = [
+    typeof e.code === 'string' ? e.code : null,
+    typeof e.responseCode === 'number' ? String(e.responseCode) : null,
+    status,
+  ];
   const detail = parts.filter(Boolean).join(' ');
   return new Error(`Falha ao enviar e-mail por SMTP${detail ? ` (${detail})` : ''}`);
 }

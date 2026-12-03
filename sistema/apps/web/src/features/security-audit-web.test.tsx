@@ -27,6 +27,9 @@ import { mailtoUrl } from './onboarding/onboarding-logic';
 import PublicOnboardingPage from './onboarding/pages/public-onboarding';
 import PublicDeliveryPage from './deliveries/pages/public-delivery';
 import { HOME_BOARD, HOME_BOARD_NO_FEES } from './tasks/home-board';
+import { EmailsTab } from './settings/tabs/emails-tab';
+import { settingsTabsFor } from './settings/pages/settings';
+import type { EmailLogResponse } from '@effinance/shared';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 const WEB = fileURLToPath(new URL('../..', import.meta.url));
@@ -448,5 +451,67 @@ describe('auditoria 02/12/2026 — entregas, Drive, grupo do WhatsApp e log do C
     expect(text).toMatch(/deliveryTokenSchema\.safeParse\(token\)/);
     // saveBlob baixa como anexo e neutraliza tipos ativos (HTML/SVG) — `lib/api.ts`.
     expect(text).toMatch(/saveBlob\(file\.blob, file\.fileName\)/);
+  });
+});
+
+describe('auditoria 03/12/2026 — Configurações › E-mails e sino de notificações', () => {
+  const evil = `<img src=x onerror=alert(1)>"'<script>alert(2)</script>`;
+  const log = (over: Partial<EmailLogResponse['items'][number]> = {}): EmailLogResponse => ({
+    summary: { sentToday: 3, accountNearLimit: false, dailyLimit: 2000, failedLast7Days: 1, retrying: 0 },
+    items: [
+      {
+        id: ID,
+        kind: 'delivery',
+        to: `x@y.com${evil}`,
+        subject: `Assunto ${evil}`,
+        status: 'failed',
+        attempts: 1,
+        error: `550 ${evil}`,
+        createdAt: '2026-12-03T10:00:00Z',
+        sentAt: null,
+        nextAttemptAt: null,
+        canResend: true,
+        ...over,
+      },
+    ],
+    total: 1,
+    page: 1,
+    pageSize: 50,
+  });
+  const render = (data: EmailLogResponse) => {
+    const qc = new QueryClient();
+    qc.setQueryData([...qk.emailLog, 'page=1&pageSize=50'], data);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <EmailsTab />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+
+  it('OK: assunto, destinatário e erro do servidor viram texto (React escapa; sem links nem HTML cru)', () => {
+    const html = render(log());
+    expect(html).toContain('Assunto &lt;img src=x onerror=alert(1)&gt;');
+    expect(html).toContain('550 &lt;img');
+    expect(html).not.toMatch(/<img|<script/i);
+    expect(html).not.toMatch(/<a\b|href=/);
+  });
+
+  it('OK: a aba E-mails só existe para quem tem `members` (o servidor também exige `members`)', () => {
+    expect(settingsTabsFor(true, true, false)).not.toContain('emails');
+    expect(settingsTabsFor(false, false, true)).toContain('emails');
+  });
+
+  it('OK: o sino só consulta o registro de e-mails com `members` e navega para um caminho fixo', () => {
+    const text = sources.find((s) => s.path === 'components/layout/notifications.tsx')!.text;
+    expect(text).toMatch(/useEmailLog\(\{ status: 'failed', pageSize: 1 \}, can\('members'\)\)/);
+    expect(text).toContain("navigate('/configuracoes?aba=emails')");
+  });
+
+  it('OK: o registro de e-mails sai do cache ao trocar de sessão/espaço (chave sob `workspace`, removida por applySession)', () => {
+    expect(qk.emailLog[0]).toBe('workspace');
+    const auth = sources.find((s) => s.path === 'features/auth/auth-context.tsx')!.text;
+    expect(auth).toMatch(/qc\.removeQueries\(notMe\)/);
   });
 });

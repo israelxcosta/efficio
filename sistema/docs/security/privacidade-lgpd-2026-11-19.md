@@ -39,6 +39,7 @@ dos seus clientes e o Efficio a **operador** (precisa de contrato de operador / 
 | CNPJ consultado | Cliente | Preencher cadastro | IX | enviado à BrasilAPI | n/a | Não guardado lá por nós |
 | Logs do proxy (Caddy) e da API (pino) | Todos | Operação | IX | `docker logs` (driver local, 5×10 MB) | Não | Até rotação (~dias) |
 | Backups (pg_dump) | Todos | Recuperação | IX | VPS (14 diários + 8 semanais) e rclone (diários 60 d, semanais 365 d) | gpg AES-256 + campos já cifrados | Até 1 ano |
+| Destinatário e assunto do e-mail, tipo, situação, erro (saneado), `ref`; conteúdo só enquanto há nova tentativa | Usuários, clientes e contatos que recebem e-mails do sistema | Comprovar e acompanhar o envio, tentar de novo, avisar falhas (incluído em 03/12/2026) | V (contrato) e IX (legítimo interesse) | `email_log` (migrações 0039/0040) | Sim, chave do escritório (sem escritório: endereço mascarado, sem conteúdo) | 90 dias; conteúdo até 7 dias |
 
 Operadores reais em produção: Hostinger (VPS e SMTP), BrasilAPI (CNPJ), Google Drive/OneDrive (backup,
 se `RCLONE_REMOTE`; transferência internacional, art. 33). Desligados hoje: Mercado Pago

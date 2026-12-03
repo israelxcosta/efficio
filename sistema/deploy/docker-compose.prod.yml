@@ -49,6 +49,9 @@ x-api-env: &api-env
   SMTP_USER: ${SMTP_USER:?preencha SMTP_USER no .env}
   SMTP_PASSWORD: ${SMTP_PASSWORD:?preencha SMTP_PASSWORD no .env}
   MAIL_FROM: ${MAIL_FROM:?preencha MAIL_FROM no .env}
+  # E-mails por 24 h da conta (Google Workspace: 2000). O sistema para os e-mails de rotina em 90% e
+  # guarda o resto para convites, avisos e redefinição de senha.
+  MAIL_DAILY_LIMIT: ${MAIL_DAILY_LIMIT:-2000}
   SIGNUP_ENABLED: 'false'
   REQUIRE_MFA: 'true'
   JOBS_ENABLED: 'true'

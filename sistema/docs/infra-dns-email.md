@@ -37,3 +37,12 @@ O sistema envia pela conta **nao-responda@efficio.com.br** via `smtp.gmail.com:4
   dia; erro 4.7.28 = cota/ritmo excedido (esperar ≥ 10 min).
 - Observação: `mail.` e `calendar.` estão "Proxied" no Cloudflare. Se o endereço personalizado
   mail.efficio.com.br não abrir o Gmail, trocar para "DNS only".
+
+## Recomendações da auditoria de 03/12/2026 (fazer no painel do Cloudflare)
+- DMARC: trocar para `v=DMARC1; p=reject; rua=mailto:…` (tirar o `pct=50`: hoje metade dos e-mails
+  falsos só vai para o spam).
+- Criar registro **CAA** `efficio.com.br` → `0 issue "letsencrypt.org"` (só o Let's Encrypt, usado pelo
+  Caddy, pode emitir certificado para o domínio).
+- Verificação em duas etapas na conta do Cloudflare e no admin.google.com; nenhum outro membro com acesso.
+- `MAIL_DAILY_LIMIT` (padrão 2000) no `.env`: o sistema para os e-mails de rotina em 90% do limite de
+  24 h da conta e guarda o resto para convites, avisos e redefinição de senha.

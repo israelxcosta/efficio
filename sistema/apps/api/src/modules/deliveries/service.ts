@@ -255,6 +255,14 @@ export async function createDelivery(
     '{escritorio}': officeName,
   });
 
+  // Concluding first (audit 03/12/2026): a refusal (not allowed to edit the task, missing steps)
+  // stops here, before any e-mail reaches the client with a link that would never exist.
+  let concluded = false;
+  if (input.conclude && OPEN_STATUSES.includes(task.status)) {
+    await changeTaskStatus(ctx, taskId, 'done');
+    concluded = true;
+  }
+
   let openUrl: string | null = null;
   let message: string;
   if (input.channel === 'email') {
@@ -293,11 +301,6 @@ export async function createDelivery(
     openUrl = input.recipient === 'group' ? dest.to : `https://wa.me/${dest.to}?text=${encodeURIComponent(message)}`;
   }
 
-  let concluded = false;
-  if (input.conclude && OPEN_STATUSES.includes(task.status)) {
-    await changeTaskStatus(ctx, taskId, 'done');
-    concluded = true;
-  }
   return { delivery: await toView(ctx, row!, names, createdAt), url, message, openUrl, clientId: task.clientId, concluded };
 }
 

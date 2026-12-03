@@ -134,10 +134,17 @@ fi
 # (AUDIT_LOG_RETENTION_MONTHS) saem aqui, DEPOIS do backup do dia, pelo serviço "migrate" (dono).
 # Nunca antes de atualizar: a imagem nova já está construída e o migrate aplicaria as migrações novas
 # com a API antiga no ar (o `up` do atualizar.sh cuida delas).
+# Nem durante uma atualização em andamento (mesma trava do atualizar.sh, auditoria 03/12/2026).
 if (( diario == 1 )) && (( ANTES_DE_ATUALIZAR == 0 )); then
-  echo "==> Limpeza de retenção (registro de auditoria além do prazo)"
-  if ! dc run --rm -T migrate </dev/null >/dev/null 2>&1; then
-    echo "AVISO: a limpeza de retenção falhou (será refeita na próxima atualização)." >&2
+  exec 8>/run/lock/efficio-atualizar.lock
+  if flock -n 8; then
+    echo "==> Limpeza de retenção (registro de auditoria além do prazo)"
+    if ! dc run --rm -T migrate </dev/null >/dev/null 2>&1; then
+      echo "AVISO: a limpeza de retenção falhou (será refeita na próxima atualização)." >&2
+    fi
+    flock -u 8
+  else
+    echo "AVISO: atualização em andamento; a limpeza de retenção fica para amanhã." >&2
   fi
 fi
 

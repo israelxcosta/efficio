@@ -1588,10 +1588,23 @@ Todo e-mail do sistema passa por `lib/mail-outbox.ts` (`OutboxMailer`, embrulha 
 
 | Método | Rota | Corpo/consulta | Resposta | Permissão |
 |---|---|---|---|---|
-| GET | `/api/workspaces/current/email-log` | `emailLogQuerySchema` (status, kind, day, page, pageSize) | `EmailLogResponse` (resumo do dia: `sentToday` do servidor × `dailyLimit` = `MAIL_DAILY_LIMIT` ou 2.000; falhas em 7 dias; na fila) | `members` (proprietário) |
+| GET | `/api/workspaces/current/email-log` | `emailLogQuerySchema` (status, kind, day, page, pageSize) | `EmailLogResponse` (resumo do dia: `sentToday` do escritório × `dailyLimit` = `MAIL_DAILY_LIMIT` ou 2.000; `accountNearLimit`; falhas em 7 dias; na fila) | `members` (proprietário) |
 | POST | `/api/workspaces/current/email-log/:id/resend` | — | 202; 422 se não puder (sem conteúdo, outro escritório) | `members` |
 
 O sino mostra "E-mails não enviados" ao proprietário quando há falhas nos últimos 7 dias.
+
+
+**Auditoria de 03/12/2026 (migração 0040):**
+- Três filas: segurança (redefinição de senha) primeiro, depois o que alguém espera na tela (entregas,
+  convites; desistem em 20 s), depois o lote (pendências diárias, novas tentativas). Teto de 5.000 na fila.
+- Limite da conta (`MAIL_DAILY_LIMIT`, padrão 2000 por 24 h, todos os escritórios): a rotina para em 90%
+  (pendências esperam 2 h; entrega falha com a mensagem na tela); o resto é para convites, avisos e segurança.
+- Pool de conexões próprio (2): a entrega espera o e-mail dentro da transação dela.
+- `retryDue` reserva cada linha (`FOR UPDATE SKIP LOCKED`): nunca envia duas vezes. Linhas `sending`
+  com mais de 15 min (cortadas por reinício) voltam à fila ou viram falha. Pendências não vão a quem saiu
+  do escritório ou desligou o e-mail diário.
+- Painel: `sentToday` é só do escritório; a conta aparece só como `accountNearLimit`. "Reenviar": 10/min.
+- 0040: CHECK de texto cifrado nas linhas de escritório e sem conteúdo nas linhas sem escritório.
 
 ## Google Drive do escritório (migração 0035)
 

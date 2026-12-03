@@ -383,6 +383,13 @@ export const emailLog = pgTable(
     check('email_log_status_chk', sql`${t.status} in ('sending', 'sent', 'retrying', 'failed')`),
     check('email_log_attempts_chk', sql`${t.attempts} between 0 and 10`),
     check('email_log_retry_chk', sql`${t.status} <> 'retrying' or (${t.nextAttemptAt} is not null and ${t.payload} is not null)`),
+    // Audit 03/12/2026 (migration 0040): an office's rows are always ciphertext (`v1.<iv>.<ct>`), and a
+    // row of no office never keeps content (there is no key to encrypt it with).
+    check(
+      'email_log_encrypted_chk',
+      sql`${t.workspaceId} is null or (${t.recipient} ~ '^v1[.][A-Za-z0-9_-]{16}[.][A-Za-z0-9_-]{23,}$' and ${t.subject} ~ '^v1[.][A-Za-z0-9_-]{16}[.][A-Za-z0-9_-]{23,}$' and (${t.payload} is null or ${t.payload} ~ '^v1[.][A-Za-z0-9_-]{16}[.][A-Za-z0-9_-]{23,}$'))`,
+    ),
+    check('email_log_payload_office_chk', sql`${t.workspaceId} is not null or ${t.payload} is null`),
   ],
 );
 

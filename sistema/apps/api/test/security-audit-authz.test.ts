@@ -22,7 +22,9 @@ import * as clientsService from '../src/modules/clients/service';
 import * as creditCardsService from '../src/modules/credit-cards/service';
 import * as goalsService from '../src/modules/goals/service';
 import * as transfersService from '../src/modules/transfers/service';
-import type { MemoryMailer } from '../src/lib/mailer';
+import type { MailMessage, Mailer, MemoryMailer } from '../src/lib/mailer';
+import { OutboxMailer, outboxOf } from '../src/lib/mail-outbox';
+import { runDailyDigest } from '../src/jobs/daily-digest';
 import { FakeDriveProvider } from '../src/modules/drive/provider';
 import { signState } from '../src/modules/drive/service';
 import { settleOpenFinanceJobs } from '../src/modules/open-finance/webhooks';
@@ -1054,5 +1056,279 @@ describe('auditoria 02/12/2026 — membros, entregas ao cliente e Google Drive',
       expect([...fake.files.values()].map((f) => f.name)).toEqual(['ana.pdf']);
       expect(ok(await eve.get('/drive')).connected).toBe(false);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Auditoria 03/12/2026 (do zero): inventário de rotas, registro de e-mails (email_log, fora do RLS),
+// entregas, e-mail diário, foto de membro e as rotas com id que a varredura BOLA ainda não cobria.
+// ---------------------------------------------------------------------------------------------------
+
+describe('auditoria 03/12/2026 — inventário, registro de e-mails, entregas e e-mail diário', () => {
+  const PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABACAIAAAAS6ev4AAAAtklEQVR42u3cYQnAIBCAUUuYwlT2McmCWUMjCIIHO558AcY9Njh/rNTWlbhiBIAFWIAFWIAFWIABC7AAC7AAKwh4PTsYAAuwAAMGDBgw4BfAy7l6JQADPo045lMDFTBgwIABAwYMGLA1yRVE8osOowcswAIMGDBgwIABpwWOedDxzV8HGDBgwIABAwYMGLCVyR4MGDBgwAIswIABAwbsJywCLMACLMACDFiABViABViABRiwkrUBk0U/aDulaGkAAAAASUVORK5CYII=';
+  const outbox = () => outboxOf(app.platform.mailer)!;
+  const sent = () => (app.platform.mailer as unknown as MemoryMailer).outbox;
+  const emailRows = (ws: string) =>
+    admin().execute(sql`select id, status, attempts, next_attempt_at, payload is not null as kept from email_log where workspace_id = ${ws} order by created_at, id`) as unknown as Promise<
+      Record<string, unknown>[]
+    >;
+  let seq = 73_000_000;
+
+  async function clientWithEmail(owner: Client, email: string) {
+    seq += 13;
+    const res = await owner.post('/clients', {
+      name: `Cliente ${seq} Ltda`,
+      tradeName: `Cliente ${seq}`,
+      document: cnpj(seq),
+      taxRegime: 'simples_nacional',
+      simplesAnnex: 'I',
+      contractStartDate: '2025-01-10',
+      email,
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return res.body.id as string;
+  }
+
+  /** A digest row of office `ws` that failed every attempt and keeps its content (canResend). */
+  async function failedDigest(ws: string, to: string, subject: string) {
+    const flaky = new OutboxMailer(
+      { name: 'memory', delivers: false, send: async () => { throw new Error('421 4.7.28 rate'); } } as Mailer,
+      app.db,
+      { gapMs: 0 },
+    );
+    await flaky.send({ to, subject, text: subject, meta: { kind: 'digest', workspaceId: ws, retry: true } });
+    await admin().execute(sql`update email_log set status = 'failed', attempts = 4, next_attempt_at = null where workspace_id = ${ws} and status = 'retrying'`);
+    const [row] = await admin().execute<{ id: string }>(sql`select id from email_log where workspace_id = ${ws} and status = 'failed' order by created_at desc limit 1`);
+    return row!.id;
+  }
+
+  // ------------------------------------------------------------------------- inventário de rotas
+
+  it('inventário: toda rota fora da lista pública exige sessão (401 sem cookie), inclusive as novas', async () => {
+    const lines = app.printRoutes({ commonPrefix: false }).split('\n').filter(Boolean);
+    const stack: string[] = [];
+    const routes: [string, string][] = [];
+    for (const l of lines) {
+      const at = l.search(/[├└]── /);
+      const depth = at / 4;
+      const m = l.slice(at + 4).match(/^(.*?)(?: \(([^)]*)\))?$/)!;
+      stack[depth] = (depth ? stack[depth - 1]! : '') + m[1]!;
+      stack.length = depth + 1;
+      for (const method of m[2]?.split(', ') ?? []) if (method !== 'HEAD' && method !== 'OPTIONS') routes.push([method, stack[depth]!]);
+    }
+    expect(routes.length).toBeGreaterThan(250);
+    const PUBLIC = [
+      /^\/api\/health/,
+      /^\/api\/auth\/(register|refresh|login|logout|mfa\/verify|password\/forgot|password\/reset)$/,
+      /^\/api\/public\//,
+      /^\/api\/invites\/:token$/,
+      /^\/api\/billing\/(plans|webhooks\/mercadopago)$/,
+      /^\/api\/open-finance\/webhooks\//,
+    ];
+    const fill = (path: string) =>
+      path
+        .replace(':month', '2026-10')
+        .replace(':period', '2026-10')
+        .replace(':year', '2026')
+        .replace(':regime', 'simples_nacional')
+        .replace(':token', 'x'.repeat(43))
+        .replace(':cnpj', cnpj(12_345_678))
+        .replace(':cep', '01001000')
+        .replace(':code', '4711302')
+        .replace(/:[a-zA-Z]+/g, () => randomUUID());
+    const open: string[] = [];
+    for (const [method, path] of routes) {
+      if (PUBLIC.some((r) => r.test(path))) continue;
+      const res = await app.inject({ method: method as Method, url: fill(path), payload: method === 'GET' || method === 'DELETE' ? undefined : {} });
+      // Cobrança desligada (BILLING_ENABLED off): as rotas pagas respondem 404 como se não existissem.
+      if (res.statusCode === 404 && /^\/api\/billing\//.test(path)) continue;
+      if (res.statusCode !== 401) open.push(`${method} ${path} → ${res.statusCode}`);
+    }
+    expect(open, 'rotas que respondem sem sessão').toEqual([]);
+  });
+
+  // ------------------------------------------------------------------------- registro de e-mails
+
+  it('email_log: B não lista nem reenvia e-mail de A; Sócio, Administrador e Colaboradora: 403 (nem com ajuste)', async () => {
+    const o = await office(app);
+    const socio = await member(app, o.ana, 'partner', 'Paulo Sócio');
+    const eve = await registerUser(app, 'Eve Outra');
+    const aWs = await workspaceOf(o.ana);
+    const eWs = await workspaceOf(eve);
+    const aFailed = await failedDigest(aWs, `equipe-${MARK.toLowerCase()}@a.com`, `Pendências ${MARK}`);
+    const eFailed = await failedDigest(eWs, 'equipe@eve.com', 'Pendências de Eve');
+    // Tenta conceder `members` por ajuste (descartado) para Bruno.
+    await o.ana.put(`/workspaces/current/members/${o.bruno.userId}/permissions`, { overrides: { members: true } });
+    const before = await emailRows(aWs);
+
+    // Eve: a lista só tem as linhas dela; o id de A não reenvia nada (422 como "não pode ser reenviado").
+    const eveList = ok(await eve.get('/workspaces/current/email-log'));
+    expect(eveList.items.map((i: any) => i.id)).toEqual([eFailed]);
+    expect(JSON.stringify(eveList)).not.toContain(MARK);
+    for (const q of ['?status=failed', '?kind=digest', '?day=2026-10-20', `?kind=digest&status=failed`]) {
+      expect(JSON.stringify((await eve.get(`/workspaces/current/email-log${q}`)).body)).not.toContain(MARK);
+    }
+    expect((await eve.post(`/workspaces/current/email-log/${aFailed}/resend`)).status).toBe(422);
+    // Quem não é dono, no próprio escritório: 403 em listar e reenviar.
+    for (const who of [socio, o.bruno, o.carla]) {
+      expect((await who.get('/workspaces/current/email-log')).status).toBe(403);
+      expect((await who.post(`/workspaces/current/email-log/${aFailed}/resend`)).status).toBe(403);
+    }
+    expect(await emailRows(aWs)).toEqual(before);
+    // E a dona de A não alcança o de Eve.
+    expect((await o.ana.post(`/workspaces/current/email-log/${eFailed}/resend`)).status).toBe(422);
+    expect((await emailRows(eWs))[0]).toMatchObject({ id: eFailed, status: 'failed' });
+  });
+
+  it('ACHADO M1: "sentToday" conta o servidor inteiro e vira oráculo — o dono de qualquer escritório descobre se um e-mail tem conta e vê a atividade dos outros', async () => {
+    const victim = await registerUser(app, 'Vítima de Outro Escritório');
+    const eve = await registerUser(app, 'Eve Atacante');
+    const count = async () => (await eve.get('/workspaces/current/email-log')).body.summary.sentToday as number;
+    const forgot = async (email: string) => {
+      expect((await app.inject({ method: 'POST', url: '/api/auth/password/forgot', payload: { email } })).statusCode).toBe(204);
+      await outbox().idle();
+    };
+    const c0 = await count();
+    await forgot(`ninguem-${randomUUID()}@teste.com`);
+    const c1 = await count();
+    await forgot(victim.email);
+    const c2 = await count();
+    // A rota de "esqueci a senha" responde igual e no mesmo tempo (CWE-208) — mas o contador entrega.
+    expect({ desconhecido: c1 - c0, existente: c2 - c1 }, 'o contador do painel distingue conta existente de inexistente').toEqual({
+      desconhecido: 0,
+      existente: 0,
+    });
+  });
+
+  it('B1 (corrigido só na cópia de trabalho; no commit 90b1ce9 os schemas vinham de "zod" = undefined): registro de e-mails valida página, filtros e id', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const noQuery = await ana.get('/workspaces/current/email-log');
+    const huge = await ana.get('/workspaces/current/email-log?pageSize=1000000');
+    const badStatus = await ana.get('/workspaces/current/email-log?status=qualquer');
+    const badId = await ana.post('/workspaces/current/email-log/nao-e-um-uuid/resend');
+    expect(
+      { semQuery: [noQuery.status, noQuery.body?.page, noQuery.body?.pageSize], pageSizeEnorme: huge.status, statusInvalido: badStatus.status, idInvalido: badId.status },
+      'contrato: página 1/50 por padrão, 400 fora dos limites, 400 para id que não é UUID',
+    ).toEqual({ semQuery: [200, 1, 50], pageSizeEnorme: 400, statusInvalido: 400, idInvalido: 400 });
+  });
+
+  it('B2 (falhava no commit 90b1ce9; corrigido na cópia de trabalho por `stillWanted`): e-mail diário em nova tentativa não chega a quem já foi removido do escritório', async () => {
+    const o = await office(app);
+    const aWs = await workspaceOf(o.ana);
+    expect((await o.ana.post('/tasks', { title: `Folha ${MARK}`, assigneeId: o.bruno.userId, departmentId: o.pessoal, dueDate: '2026-10-19' })).status).toBe(201);
+    ok(await o.ana.put(`/workspaces/current/members/${o.bruno.userId}/daily-digest`, { dailyDigest: true }), [200]);
+    // O envio das 08:00 falha (cota do Google) e entra na fila de novas tentativas.
+    const delivered: MailMessage[] = [];
+    let failing = true;
+    const inner: Mailer = { name: 'memory', delivers: false, send: async (m) => { if (failing) throw new Error('421 4.7.28 rate'); delivered.push(m); } } as Mailer;
+    const queue = new OutboxMailer(inner, app.db, { gapMs: 0 });
+    await runDailyDigest({ db: app.db, mailer: queue, appUrl: 'https://efficio.com.br', log: { info() {}, warn() {}, error() {} }, now: () => new Date('2026-10-20T11:00:00Z') });
+    await queue.idle();
+    expect((await emailRows(aWs)).some((r) => r.status === 'retrying')).toBe(true);
+    // Bruno sai do escritório antes da nova tentativa.
+    expect((await o.ana.del(`/workspaces/current/members/${o.bruno.userId}?replacementId=${o.ana.userId}`)).status).toBe(204);
+    failing = false;
+    await admin().execute(sql`update email_log set next_attempt_at = now() - interval '1 second' where status = 'retrying'`);
+    await queue.retryDue();
+    const leaked = delivered.filter((m) => m.to === o.bruno.email && m.text.includes(MARK));
+    expect(leaked.length, 'tarefas do escritório enviadas a um ex-membro').toBe(0);
+  });
+
+  // ------------------------------------------------------------------------- entregas
+
+  it('M2 (falhava no commit 90b1ce9; corrigido na cópia de trabalho): "Concluir com envio" na tarefa de outra pessoa é recusado (403) antes de qualquer e-mail ao cliente', async () => {
+    const o = await office(app);
+    const client = await clientWithEmail(o.ana, 'cliente-m2@teste.com');
+    const task = ok(await myTask(o.ana, { title: 'Guias de outubro', clientId: client, dueDate: '2026-10-30' }));
+    const file = ok(await o.carla.post(`/tasks/${task.id}/attachments`, { fileName: 'guia.pdf', contentType: 'application/pdf', content: PDF_BASE64 }));
+    sent().length = 0;
+    const res = await o.carla.post(`/tasks/${task.id}/deliveries`, { channel: 'email', recipient: 'company', attachmentIds: [file.id], conclude: true });
+    await outbox().idle();
+    const toClient = sent().filter((m) => m.to === 'cliente-m2@teste.com');
+    const [deliveries] = await admin().execute<{ n: number }>(sql`select count(*)::int as n from task_deliveries where task_id = ${task.id}`);
+    expect(res.status).toBe(403);
+    expect({ emailsAoCliente: toClient.length, entregasGravadas: deliveries!.n }, 'recusada antes de qualquer envio').toEqual({ emailsAoCliente: 0, entregasGravadas: 0 });
+  });
+
+  // ------------------------------------------------------------------------- e-mail diário
+
+  it('e-mail diário: quem está em dois escritórios recebe um e-mail por escritório, cada um só com as próprias tarefas daquele escritório', async () => {
+    const a = await office(app);
+    const eve = await registerUser(app, 'Eve Outra');
+    const eveDept = await ownDepartment(eve);
+    // Carla também é colaboradora no escritório de Eve.
+    const invite = ok(await eve.post('/workspaces/current/invites', { email: a.carla.email, role: 'viewer' }));
+    expect((await a.carla.post(`/invites/${invite.inviteUrl.split('/convite/')[1]}/accept`)).status).toBe(200);
+    ok(await eve.put(`/tasks/members/${a.carla.userId}/department`, { departmentId: eveDept }), [200]);
+    ok(await eve.put(`/workspaces/current/members/${a.carla.userId}/daily-digest`, { dailyDigest: true }), [200]);
+    ok(await a.ana.put(`/workspaces/current/members/${a.carla.userId}/daily-digest`, { dailyDigest: true }), [200]);
+    ok(await a.ana.post('/tasks', { title: 'Tarefa A de Carla', assigneeId: a.carla.userId, departmentId: a.fiscal, dueDate: '2026-10-20' }));
+    ok(await a.ana.post('/tasks', { title: `Tarefa A de Bruno ${MARK}`, assigneeId: a.bruno.userId, departmentId: a.pessoal, dueDate: '2026-10-20' }));
+    ok(await eve.post('/tasks', { title: 'Tarefa E de Carla', assigneeId: a.carla.userId, departmentId: eveDept, dueDate: '2026-10-20' }));
+    ok(await eve.post('/tasks', { title: 'Tarefa E de Eve', assigneeId: eve.userId, dueDate: '2026-10-20' }));
+    const mails: MailMessage[] = [];
+    const mailer = { name: 'memory', delivers: false, send: async (m: MailMessage) => void mails.push(m) } as Mailer;
+    await runDailyDigest({ db: app.db, mailer, appUrl: 'https://efficio.com.br', log: { info() {}, warn() {}, error() {} }, now: () => new Date('2026-10-20T11:00:00Z') });
+    const toCarla = mails.filter((m) => m.to === a.carla.email);
+    expect(toCarla).toHaveLength(2);
+    const fromA = toCarla.find((m) => m.text.includes('Tarefa A de Carla'))!;
+    const fromE = toCarla.find((m) => m.text.includes('Tarefa E de Carla'))!;
+    expect(fromA.text).not.toContain('Tarefa E de');
+    expect(fromE.text).not.toContain('Tarefa A de');
+    for (const m of toCarla) expect(m.text).not.toContain(MARK);
+    expect(fromA.meta?.workspaceId).toBe(await workspaceOf(a.ana));
+    expect(fromE.meta?.workspaceId).toBe(await workspaceOf(eve));
+  });
+
+  // ------------------------------------------------------------------------- foto de membro, ids restantes
+
+  it('BOLA: foto, papel, permissões, e-mail diário, remoção, convite e sessão com ids de outro escritório; listas novas sem dado de A', async () => {
+    const o = await twoOffices();
+    const i = o.ids;
+    const socio = await member(app, o.ana, 'partner', 'Paulo Sócio');
+    const aInvite = ok(await o.ana.post('/workspaces/current/invites', { email: `pendente-${randomUUID()}@teste.com`, role: 'viewer' })).id as string;
+    const anaSession = (ok(await o.ana.get('/auth/sessions')) as any[])[0].id as string;
+    const before = await tenantSnapshot(o.aWs);
+    const [membersBefore] = await admin().execute(sql`select json_agg(m order by user_id)::text as j from workspace_members m where workspace_id = ${o.aWs}`);
+    ok(await o.carla.put('/profile/photo', { photo: PNG }));
+    const photoOf = async () => [...(await admin().execute(sql`select updated_at::text as at from user_photos where user_id = ${o.carla.userId}`))];
+    const photoBefore = await photoOf();
+
+    const probes: Probe[] = [
+      ['PUT', `/workspaces/current/members/${o.carla.userId}/photo`, { photo: PNG }],
+      ['DELETE', `/workspaces/current/members/${o.carla.userId}/photo`],
+      ['PATCH', `/workspaces/current/members/${o.carla.userId}`, { role: 'editor' }],
+      ['DELETE', `/workspaces/current/members/${o.carla.userId}`],
+      ['GET', `/workspaces/current/members/${o.carla.userId}/permissions`],
+      ['PUT', `/workspaces/current/members/${o.carla.userId}/permissions`, { overrides: { finance: true } }],
+      ['PUT', `/workspaces/current/members/${o.carla.userId}/daily-digest`, { dailyDigest: true }],
+      ['DELETE', `/workspaces/current/invites/${aInvite}`],
+      ['DELETE', `/auth/sessions/${anaSession}`],
+    ];
+    const accepted: string[] = [];
+    for (const p of probes) {
+      const res = await call(o.b, p);
+      if (res.status !== 404) accepted.push(`${p[0]} ${p[1]} → ${res.status} ${JSON.stringify(res.body)}`);
+    }
+    expect(accepted, 'ids de A aceitos por B').toEqual([]);
+    // Dono de A sobre quem não é membro de A (só de B): 404; Sócio de A sobre membro de A: 403.
+    expect((await o.ana.put(`/workspaces/current/members/${o.b.userId}/photo`, { photo: PNG })).status).toBe(404);
+    expect((await socio.put(`/workspaces/current/members/${o.carla.userId}/photo`, { photo: PNG })).status).toBe(403);
+    // Sessão de Ana segue válida; nada de A mudou.
+    expect((await o.ana.get('/auth/me')).status).toBe(200);
+    expect(await tenantSnapshot(o.aWs)).toEqual(before);
+    const [membersAfter] = await admin().execute(sql`select json_agg(m order by user_id)::text as j from workspace_members m where workspace_id = ${o.aWs}`);
+    expect(membersAfter).toEqual(membersBefore);
+    expect(await photoOf()).toEqual(photoBefore);
+    expect((await admin().execute(sql`select count(*)::int as n from workspace_invites where id = ${aInvite}`))[0]).toEqual({ n: 1 });
+
+    // Listas novas de B sem dado de A: registro de e-mails, modelos de envio, Drive, retenção da auditoria.
+    for (const url of ['/workspaces/current/email-log', '/deliveries/templates', '/drive', '/workspaces/current/audit/retention', '/open-finance/connections']) {
+      const res = await o.b.get(url);
+      const text = JSON.stringify(res.body ?? '');
+      expect(res.status, url).toBeLessThan(500);
+      expect(text.includes(MARK) || Object.values(i).some((id) => text.includes(id)), url).toBe(false);
+    }
   });
 });

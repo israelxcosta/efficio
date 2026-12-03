@@ -7,7 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { EMAIL_MAX_ATTEMPTS } from '@effinance/shared';
 import type { App } from '../src/app';
 import { purgeExpiredSecurityRows } from '../src/db/retention';
-import { errorText, maskEmail, nextDelayMs, outboxOf, type OutboxMailer } from '../src/lib/mail-outbox';
+import { errorText, maskEmail, nextDelayMs, OutboxMailer, outboxOf } from '../src/lib/mail-outbox';
+import { createSmtpMailer } from '../src/lib/mailer-smtp';
 import type { MailMessage, Mailer } from '../src/lib/mailer';
 import { admin, createTestApp, registerUser, resetDb } from './helpers';
 import { member, workspaceOf } from './task-helpers';
@@ -131,8 +132,8 @@ describe('e-mail log', () => {
       ['invite', expect.stringContaining('@teste.com'), expect.stringContaining('Convite'), 'sent'],
     ]);
     expect(JSON.stringify(res.body)).not.toContain('segredo@outro.com');
-    expect(res.body.summary).toMatchObject({ dailyLimit: 2000, failedLast7Days: 1, retrying: 0 });
-    expect(res.body.summary.sentToday).toBeGreaterThanOrEqual(3);
+    // This office's sent e-mails only (the alert, the delivery, the invite); the account only as near/not near.
+    expect(res.body.summary).toMatchObject({ sentToday: 3, accountNearLimit: false, dailyLimit: 2000, failedLast7Days: 1, retrying: 0 });
     const failed = res.body.items.find((i: any) => i.status === 'failed');
     expect(failed.canResend).toBe(true);
     expect(res.body.items.find((i: any) => i.kind === 'delivery').canResend).toBe(false);
@@ -145,7 +146,9 @@ describe('e-mail log', () => {
     expect((await other.post(`/workspaces/current/email-log/${failed.id}/resend`)).status).toBe(422);
     const resent = await ana.post(`/workspaces/current/email-log/${failed.id}/resend`);
     expect(resent.status).toBe(202);
+    // "Reenviar" already started a pass in the background; wait for every pass to finish.
     await outbox.retryDue();
+    await outbox.idle();
     const again = (await ana.get('/workspaces/current/email-log?kind=digest')).body.items[0];
     expect(again).toMatchObject({ status: 'sent', canResend: false });
     expect((await ana.post(`/workspaces/current/email-log/${failed.id}/resend`)).status).toBe(422);
@@ -162,5 +165,100 @@ describe('e-mail log', () => {
     const result = await purgeExpiredSecurityRows(admin());
     expect(result.emailLog).toBe(1);
     expect((await rows()).map((r) => [r.status, r.kept])).toEqual([['failed', false]]);
+  });
+});
+
+describe('e-mail log: audit 03/12/2026', () => {
+  /** Holds each message until `release()`; records the order the messages were handed over. */
+  class GateMailer implements Mailer {
+    readonly name = 'memory' as const;
+    readonly delivers = false;
+    readonly order: string[] = [];
+    private waiting: (() => void)[] = [];
+    async send(message: MailMessage) {
+      await new Promise<void>((r) => this.waiting.push(r));
+      this.order.push(message.to);
+    }
+    release() {
+      for (const r of this.waiting.splice(0)) r();
+    }
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 30));
+
+  it('a message a person waits for goes ahead of the batch and gives up when the queue does not move', async () => {
+    const ana = await registerUser(app, 'Ana Fila');
+    const ws = await workspaceOf(ana);
+    const gate = new GateMailer();
+    const box = new OutboxMailer(gate, admin(), { gapMs: 0, urgentMaxWaitMs: 200 });
+    const digest = (to: string) => box.send({ to, subject: 'Pendências', text: 'x', meta: { kind: 'digest', workspaceId: ws, retry: true } });
+    const all = [digest('d1@x.com'), digest('d2@x.com'), digest('d3@x.com')];
+    const urgent = box.send({ to: 'cliente@x.com', subject: 'Guias', text: 'x', meta: { kind: 'delivery', workspaceId: ws } });
+    for (let i = 0; i < 4; i++) {
+      await tick();
+      gate.release();
+    }
+    await Promise.all([...all, urgent]);
+    // The one already going finishes; the delivery goes next, ahead of the digests still waiting.
+    expect(gate.order[1]).toBe('cliente@x.com');
+    expect([...gate.order].sort()).toEqual(['cliente@x.com', 'd1@x.com', 'd2@x.com', 'd3@x.com']);
+    // The mail server hangs: the delivery gives up after the wait and is logged as failed.
+    void digest('d4@x.com');
+    await expect(box.send({ to: 'cliente2@x.com', subject: 'Guias', text: 'x', meta: { kind: 'delivery', workspaceId: ws } })).rejects.toThrow(/Fila de e-mails ocupada/);
+    gate.release();
+    await tick();
+    gate.release();
+    await box.idle();
+    expect(gate.order).not.toContain('cliente2@x.com');
+    expect((await rows()).find((r) => r.kind === 'delivery' && r.status === 'failed')).toBeTruthy();
+  });
+
+  it('a new attempt of the daily e-mail does not reach someone who left the office or turned it off', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const ws = await workspaceOf(ana);
+    const bruno = await member(app, ana, 'editor', 'Bruno Equipe');
+    const brunoId = (await bruno.get('/auth/me')).body.user.id as string;
+    mailer.outbox.length = 0;
+    mailer.failures = 1;
+    await outbox.send({ to: bruno.email, subject: 'Suas pendências', text: 'x', meta: { kind: 'digest', workspaceId: ws, ref: `member:${brunoId}`, retry: true } });
+    await admin().execute(sql`update workspace_members set daily_digest = false where user_id = ${brunoId}`);
+    await dueNow();
+    expect(await outbox.retryDue()).toEqual({ sent: 0, failed: 1, retried: 0 });
+    expect(mailer.outbox).toHaveLength(0);
+    expect((await rows())[1]).toMatchObject({ kind: 'digest', status: 'failed', kept: false, last_error: 'Destinatário não recebe mais este e-mail' });
+  });
+
+  it('the account\'s daily limit: routine e-mails stop at 90%, the rest is kept for security e-mails', async () => {
+    const ana = await registerUser(app, 'Ana Limite');
+    const ws = await workspaceOf(ana);
+    const inner = new FlakyMailer();
+    const box = new OutboxMailer(inner, admin(), { gapMs: 0, dailyLimit: 10 });
+    for (let i = 0; i < 9; i++) await box.send({ to: `c${i}@x.com`, subject: 'Guias', text: 'x', meta: { kind: 'delivery', workspaceId: ws } });
+    await expect(box.send({ to: 'c9@x.com', subject: 'Guias', text: 'x', meta: { kind: 'delivery', workspaceId: ws } })).rejects.toThrow(/Limite diário/);
+    // The daily e-mail waits for later instead of failing; a password reset still goes.
+    await box.send({ to: 'eq@x.com', subject: 'Pendências', text: 'x', meta: { kind: 'digest', workspaceId: ws, retry: true } });
+    await box.send({ to: 'ana@x.com', subject: 'Redefinir senha', text: 'x', meta: { kind: 'security' } });
+    expect(inner.outbox.map((m) => m.to)).toEqual([...Array.from({ length: 9 }, (_, i) => `c${i}@x.com`), 'ana@x.com']);
+    const digest = (await rows()).find((r) => r.kind === 'digest')!;
+    expect(digest).toMatchObject({ status: 'retrying', kept: true });
+    expect(digest.last_error).toMatch(/Limite diário/);
+  });
+
+  it('a Gmail quota answer (4.7.28) keeps its code through the SMTP mailer and waits 2 h', async () => {
+    const ana = await registerUser(app, 'Ana Cota');
+    const ws = await workspaceOf(ana);
+    const smtp = await createSmtpMailer(
+      { from: 'nao-responda@efficio.com.br', host: 'smtp.invalid', port: 465, secure: true, user: 'u', password: 'p' },
+      () => ({
+        async sendMail() {
+          throw Object.assign(new Error('Message failed'), { code: 'EMESSAGE', responseCode: 421, response: '421-4.7.28 Unusual rate of unsolicited mail from <a@b.c>' });
+        },
+      }),
+    );
+    const box = new OutboxMailer(smtp, admin(), { gapMs: 0 });
+    const before = Date.now();
+    await box.send({ to: 'eq@x.com', subject: 'Pendências', text: 'x', meta: { kind: 'digest', workspaceId: ws, retry: true } });
+    const [row] = (await admin().execute(sql`select last_error, next_attempt_at from email_log`)) as unknown as { last_error: string; next_attempt_at: Date }[];
+    expect(row!.last_error).toBe('Falha ao enviar e-mail por SMTP (EMESSAGE 421 4.7.28)');
+    expect(new Date(row!.next_attempt_at).getTime() - before).toBeGreaterThanOrEqual(2 * 60 * 60_000 - 5_000);
   });
 });

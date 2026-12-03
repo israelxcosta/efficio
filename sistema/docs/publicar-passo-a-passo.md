@@ -1,6 +1,6 @@
 # Publicar o Efficio — passo a passo curto
 
-Domínio no **registro.br**, servidor na **Hostinger** (VPS) e e-mail no **Google**. Leva umas 2 horas.
+Domínio no **registro.br** com o DNS no **Cloudflare**, servidor na **Hostinger** (VPS) e e-mail no **Google**. Leva umas 2 horas.
 Detalhes e solução de problemas: `deploy-hostinger.md`.
 
 Troque `IP-DO-VPS` pelo IP do servidor. Comandos com `PS>` vão no **PowerShell do seu computador**; os
@@ -11,7 +11,8 @@ demais, **no servidor**.
 1. Contrate um **VPS KVM 1** (ou KVM 2, para mais folga).
 2. Escolha **localização: Brasil** e **sistema: Ubuntu 24.04** (sem painel ou aplicativo).
 3. Anote o **IP** em hPanel → VPS → visão geral.
-4. Ative a **verificação em duas etapas** na conta da Hostinger e no registro.br.
+4. Ative a **verificação em duas etapas** na Hostinger, no registro.br, no **Cloudflare** e no **admin.google.com**
+   (quem entra no Cloudflare troca o IP do site e o MX, e passa a receber os links de redefinição de senha).
 
 ## 2. Chave SSH (10 min)
 
@@ -23,20 +24,18 @@ PS> Get-Content $HOME\.ssh\id_ed25519.pub
 Quando pedir, crie uma **frase-senha** e guarde-a no gerenciador de senhas (a chave dá acesso total
 ao servidor). Copie a linha mostrada e cole em hPanel → VPS → **Chaves SSH** → Adicionar. Teste com `PS> ssh root@IP-DO-VPS`.
 
-## 3. registro.br: apontar o domínio (10 min + espera)
+## 3. Cloudflare: apontar o domínio (10 min + espera)
 
-1. registro.br → **Domínios** → `efficio.com.br` → **DNS**.
-2. Se aparecer **Configurar zona DNS**, ative o **modo avançado**. Se os servidores DNS forem
-   `ns1.dns-parking.com`/`ns2.dns-parking.com`, faça o mesmo em hPanel → Domínios → DNS.
-3. **Nova entrada**: tipo **A**, nome **vazio**, valor **IP-DO-VPS**.
-4. **Nova entrada**: tipo **A**, nome **www**, valor **IP-DO-VPS**.
-5. **Salvar alterações**. Não mexa nos registros **MX** e **TXT** que já existem (são do e-mail do Google).
-6. Proteção contra e-mail falso em nome do domínio: confira se existe um TXT com
-   `v=spf1 include:_spf.google.com ~all` (se não existir, crie, com nome vazio). Em admin.google.com →
-   Apps → Google Workspace → Gmail → **Autenticar e-mail**, gere a chave DKIM, crie o TXT que ele mostrar
-   e clique em **Iniciar autenticação**. Depois crie um TXT com nome **`_dmarc`** e valor
-   `v=DMARC1; p=quarantine`.
-7. Confira (pode levar algumas horas): `PS> nslookup efficio.com.br` mostra o IP do VPS.
+O DNS de `efficio.com.br` fica no **Cloudflare** (não no registro.br). Valores atuais e as regras do
+e-mail: `docs/infra-dns-email.md`.
+
+1. dash.cloudflare.com → `efficio.com.br` → **DNS** → **Records**.
+2. Registro **A** `efficio.com.br` → **IP-DO-VPS**, **DNS only** (nuvem cinza: o Caddy emite o certificado).
+3. Registro **A** `www` → **IP-DO-VPS**, **DNS only**.
+4. Não mexa nos registros **MX** e **TXT** do Google. Eles devem ficar como em `infra-dns-email.md`:
+   SPF `v=spf1 include:_spf.google.com -all`, DKIM `google._domainkey` (2048 bits) e DMARC
+   `v=DMARC1; p=reject` (sem `pct`). Recomendado: um registro **CAA** `0 issue "letsencrypt.org"`.
+5. Confira (pode levar algumas horas): `PS> nslookup efficio.com.br` mostra o IP do VPS.
 
 ## 4. Google: senha de app do e-mail que envia (5 min)
 

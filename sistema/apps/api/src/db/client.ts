@@ -26,11 +26,13 @@ export const RUNTIME_SESSION_SETTINGS = {
 export interface CreateDbOptions {
   /** `migrator`: DDL, backfill and VACUUM can legitimately run long — no session limits. */
   purpose?: 'runtime' | 'migrator';
+  /** Pool size (default 10; 4 in tests). */
+  max?: number;
 }
 
 export function createDb(url: string = env.DATABASE_URL, options: CreateDbOptions = {}) {
   const client = postgres(url, {
-    max: env.NODE_ENV === 'test' ? 4 : 10,
+    max: options.max ?? (env.NODE_ENV === 'test' ? 4 : 10),
     ssl: sslOptions(),
     onnotice: () => {},
     connection: options.purpose === 'migrator' ? { application_name: 'efficio-migrate' } : { ...RUNTIME_SESSION_SETTINGS },

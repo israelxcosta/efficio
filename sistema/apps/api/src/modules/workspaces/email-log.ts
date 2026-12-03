@@ -1,11 +1,13 @@
 // Configurações › E-mails (owner, 03/12/2026): the office's outgoing e-mails with the day's count against
-// the account's daily limit. Owner only (`members`); rows of other offices never appear (the day's count
-// is the whole server's, because the mail account is shared — a number, no addresses).
+// the account's daily limit. Owner only (`members`); rows of other offices never appear. The day's count
+// is this office's; the shared account shows only "near the limit" (audit 03/12/2026: the server's count
+// told whether a password reset went out, i.e. whether an address has an account).
 
 import { and, desc, eq, gte, sql, type SQL } from 'drizzle-orm';
 import {
   dateInTimeZone,
   EMAIL_DAILY_LIMIT_DEFAULT,
+  EMAIL_DAILY_WARNING_SHARE,
   TASK_TIME_ZONE,
   type EmailLogEntry,
   type EmailLogResponse,
@@ -34,7 +36,8 @@ export async function listEmailLog(
     q.kind ? eq(emailLog.kind, q.kind) : undefined,
     q.day ? sql`${DAY(emailLog.createdAt)} = ${q.day}` : undefined,
   );
-  const [rows, [total], [sentToday], [failed], [retrying]] = await Promise.all([
+  const dailyLimit = options.dailyLimit ?? EMAIL_DAILY_LIMIT_DEFAULT;
+  const [rows, [total], [sentToday], [account], [failed], [retrying]] = await Promise.all([
     db
       .select()
       .from(emailLog)
@@ -43,7 +46,14 @@ export async function listEmailLog(
       .limit(q.pageSize)
       .offset((q.page - 1) * q.pageSize),
     db.select({ n: count }).from(emailLog).where(where),
-    db.select({ n: count }).from(emailLog).where(and(eq(emailLog.status, 'sent'), sql`${DAY(emailLog.sentAt)} = ${today}`)),
+    db
+      .select({ n: count })
+      .from(emailLog)
+      .where(and(eq(emailLog.workspaceId, workspaceId), eq(emailLog.status, 'sent'), sql`${DAY(emailLog.sentAt)} = ${today}`)),
+    db
+      .select({ n: count })
+      .from(emailLog)
+      .where(and(eq(emailLog.status, 'sent'), gte(emailLog.sentAt, new Date(now.getTime() - 86_400_000)))),
     db
       .select({ n: count })
       .from(emailLog)
@@ -69,7 +79,8 @@ export async function listEmailLog(
   return {
     summary: {
       sentToday: sentToday?.n ?? 0,
-      dailyLimit: options.dailyLimit ?? EMAIL_DAILY_LIMIT_DEFAULT,
+      accountNearLimit: (account?.n ?? 0) >= dailyLimit * EMAIL_DAILY_WARNING_SHARE,
+      dailyLimit,
       failedLast7Days: failed?.n ?? 0,
       retrying: retrying?.n ?? 0,
     },
