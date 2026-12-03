@@ -108,18 +108,24 @@ ambiente desta auditoria. `pnpm audit` está limpo, e o lockfile tem react-route
   - as 20 regressões anteriores passam.
 - **Servidor:** Dockerfiles, compose, Caddy, SMTP com TLS verificado, dependências fixadas, backups (sem mudança, testes verdes).
 
-## Evidência final
+## Evidência final (código do pacote v2026.12.8)
 - `pnpm -r typecheck`: código de saída 0.
-- Web: 92 arquivos, 947 testes. Build de produção e build do demo: OK.
-- API: suíte completa verde (ver o commit). Testes dos agentes:
+- **API, suíte completa:** 97 arquivos, 908 testes passando. As 4 falhas esperadas são documentadas: a antiga de dados e E5, E8 e E9. Há 1 teste pulado (shellcheck).
+- **Web:** 92 arquivos, 947 testes. Build de produção e build do demo: OK.
+- **Testes dos agentes:**
   - login: 25 de 25;
   - permissões: 32 de 32;
-  - dados: 33, mais 1 falha esperada antiga;
-  - servidor: 83, mais 3 falhas esperadas (E5, E8 e E9, acima);
+  - dados: 33, mais 1 falha esperada;
+  - servidor: 83, mais 3 falhas esperadas;
   - HTML: 5 de 5;
   - revisão: 5 de 5;
-  - registro de e-mails: 9 de 9.
-- **API compilada (`tsup`) iniciada com `node dist/server.js`:** migrações 0000–0040 aplicadas, `/api/health/ready` responde `ok`, o registro de e-mails sem login dá 401 e não aparece aviso de schema faltando.
+  - registro de e-mails: 9 de 9;
+  - convite de novo: 2 de 2.
+- **API compilada (`tsup`) iniciada com `node dist/server.js` num banco novo:**
+  - migrações 0000–0040 aplicadas;
+  - `/api/health/ready` responde `ok`;
+  - nenhum erro nem aviso de schema no log.
+- **Varreduras:** `pnpm audit --prod` com 0 vulnerabilidades; semgrep só com falsos positivos já triados; nenhum segredo; `shellcheck` limpo.
 
 **Não testado aqui:** o servidor real e o Google de verdade. A lista do que conferir no servidor está no
 relatório do agente de produção, reproduzida no guia (`deploy-hostinger.md`, checklist).
