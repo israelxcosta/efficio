@@ -103,7 +103,8 @@ function SavedStamp({ state }: { state: Stamp }) {
 
 /**
  * Task sheet of the Gestão (spec §9), driven by the URL: `?tarefa=<id>` shows and edits a task (each
- * field saves on its own), `?nova=1` creates one and then stays open in edit mode. Mounted once by
+ * field saves on its own), `?nova=1` creates one and closes (owner, 03/12/2026: the toast offers "Abrir").
+ * Mounted once by
  * the Gestão layout, so it opens over Início, Tarefas, Clientes and Cadastros.
  */
 export function TaskSheetHost() {
@@ -125,7 +126,8 @@ export function TaskSheetHost() {
       isNew={isNew}
       params={params}
       onClose={close}
-      onCreated={(id) => setParams(withSheetParams(params, { tarefa: id }), { replace: true })}
+      onCreated={close}
+      onOpenCreated={(id) => setParams(withSheetParams(params, { tarefa: id }))}
     />
   );
 }
@@ -137,9 +139,11 @@ interface TaskSheetProps {
   params: URLSearchParams;
   onClose: () => void;
   onCreated: (id: string) => void;
+  /** The "Abrir" of the creation toast. */
+  onOpenCreated: (id: string) => void;
 }
 
-function TaskSheet({ open, taskId, isNew, params, onClose, onCreated }: TaskSheetProps) {
+function TaskSheet({ open, taskId, isNew, params, onClose, onCreated, onOpenCreated }: TaskSheetProps) {
   const options = useTaskOptions();
   const detail = useTask(isNew ? null : taskId);
   const { canWriteTasks } = usePermissions();
@@ -160,6 +164,7 @@ function TaskSheet({ open, taskId, isNew, params, onClose, onCreated }: TaskShee
         options={options.data}
         onClose={onClose}
         onCreated={onCreated}
+        onOpenCreated={onOpenCreated}
       />
     );
   }
@@ -1218,12 +1223,14 @@ function NewTaskSheet({
   options,
   onClose,
   onCreated,
+  onOpenCreated,
 }: {
   open: boolean;
   params: URLSearchParams;
   options: TaskOptionsResponse | undefined;
   onClose: () => void;
   onCreated: (id: string) => void;
+  onOpenCreated: (id: string) => void;
 }) {
   const duplicateId = params.get('duplicar');
   const copy = useTask(isUuid(duplicateId) ? duplicateId : null);
@@ -1293,7 +1300,7 @@ function NewTaskSheet({
     setRepeatErrs({});
     try {
       const task = await create.mutateAsync(input);
-      toast.success(newTaskCreatedToast(input));
+      toast.success(newTaskCreatedToast(input), { action: { label: 'Abrir', onClick: () => onOpenCreated(task.id) } });
       onCreated(task.id);
     } catch (error) {
       if (error instanceof ApiRequestError) {
