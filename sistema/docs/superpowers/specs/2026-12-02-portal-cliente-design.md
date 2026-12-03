@@ -1,7 +1,8 @@
 # Portal do cliente — projeto (rascunho para aprovação, 02/12/2026)
 
 Elaborado com o agente `especialista-portal-cliente-contabil` a partir do código atual. Situação:
-**aguardando as decisões do dono (seção 8)**; nada foi construído.
+**decisões do dono tomadas em 03/12/2026 (seção 8)**; aguardando a aprovação deste documento; nada
+foi construído.
 
 ## 1. Intenção
 
@@ -43,7 +44,8 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
   **Aguardando você** (pedido mais urgente) com **Enviar arquivo**; lista das obrigações com situação
   (Concluída / Em andamento / Aguardando você / A fazer), vencimento, valor da guia quando houver e o
   anexo para baixar; rodapé "5 de 7 concluídas · 9 documentos"; **Nova solicitação** e **Falar com o
-  escritório**. Tocar uma guia mostra **Apurada → Enviada → Paga** (ver decisão 5). Meta interna e
+  escritório**. Tocar uma guia mostra **Apurada → Enviada → Paga**: o cliente toca **Marcar como paga**
+  e anexa o **comprovante (obrigatório)**; a guia fica "Paga em 18/10" com o comprovante. Meta interna e
   atraso do escritório nunca aparecem.
 - **Calendário de vencimentos**: por mês (lista; grade no computador), guias a pagar, salários até o
   5º dia útil, datas em que o cliente age (envio de documentos, variáveis da folha) e a situação de
@@ -66,7 +68,7 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
 - **Convite e login**: tela do convite da landing ("Efficio Contabilidade convidou você…",
   Entrar / Criar conta com o e-mail fixo) → senha → duas etapas → Início.
 
-## 4. Visibilidade (recomendado: B)
+## 4. Visibilidade (decidido: só o liberado)
 
 - **Obrigações**: ocorrências das recorrentes com "Aparece no portal" (ligado por padrão nas voltadas
   ao cliente, desligado nas internas).
@@ -80,7 +82,8 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
 ## 5. Dados novos (linhas gerais)
 
 - `portal_users` (espaço, `user_id` reaproveitando contas com senha e duas etapas, `client_id`,
-  acesso ao Pessoal, revogado em) e `portal_invites` (como os convites atuais, com `client_id`).
+  acesso ao Pessoal, revogado em) — **um acesso por empresa** (único por espaço + `client_id`); a
+  mesma pessoa pode ser o acesso de mais de uma empresa (seletor de CNPJ) e `portal_invites` (como os convites atuais, com `client_id`).
 - Marcas: `client_visible` em recorrentes, tarefas e anexos; origem do anexo (escritório/cliente);
   visibilidade e autor nas mensagens.
 - Pedidos: itens na recorrente (rótulo, dia de envio, dia-limite); pedidos por cliente e mês de
@@ -91,6 +94,10 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
   processo, **quem faz** (escritório ou cliente), **documentos pedidos** (para etapas do cliente) e
   **"Mostrar ao cliente"** (ligado por padrão; desligado esconde a etapa e ela não conta na barra).
   A barra conta as etapas visíveis concluídas sobre o total de visíveis.
+- Guia paga: na tarefa da obrigação, `paid_at`, quem marcou e o anexo do comprovante (origem
+  cliente, visível); valor da guia opcional, informado pela equipe.
+- Arquivos no Drive: em `task_attachments`, a chave do arquivo no Drive passa a ser o endereço
+  principal e o conteúdo no banco vira temporário (apagado após a cópia confirmada).
 - Admissão: registro com estado (rascunho / enviada / em andamento / concluída) e os dados do
   empregado num bloco cifrado (campos essenciais do eSocial S-2200: identificação, endereço,
   dependentes, deficiência, contrato, cargo/CBO, salário, jornada; mais banco/Pix, VT e ASO).
@@ -120,27 +127,39 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
   S-2200 até o dia anterior ao início (regra geral do eSocial); início próximo demais mostra "prazo
   curto".
 
+- **Arquivos (decidido: no Drive)**: todo arquivo (envio do cliente e anexo da equipe) é conferido no
+  servidor (tipo e tamanho), enviado ao Drive na pasta `<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>` e o
+  conteúdo local é apagado após a confirmação. Portal e links de entrega baixam do Drive pela conta
+  do escritório (o cliente não precisa de conta Google; nada é compartilhado pelo Google). Drive
+  desconectado ou fora do ar: o arquivo fica no servidor e a rotina diária reenvia antes de apagar.
+  O sistema localiza o arquivo pela chave (mover/renomear no Drive não quebra; apagar no Drive mostra
+  "arquivo removido do Drive"). Só enxerga arquivos que ele mesmo criou (escopo `drive.file`): os
+  documentos "Da empresa" entram pelo sistema. Anexos antigos migram aos poucos pela rotina diária.
+
 ## 7. Segurança e LGPD
 
 Login separado do da equipe (sessão própria, cookie em `/api/portal`); papel de banco próprio com RLS
-por `workspace_id` + `client_id` + visível; testes de isolamento no padrão dos atuais; duas etapas;
+por `workspace_id` + `client_id` + visível; testes de isolamento no padrão dos atuais; **duas etapas
+obrigatórias para todo cliente** (cadastradas no primeiro acesso); **Pessoal só para o acesso marcado**
+(salários, holerites, admissão);
 uploads com a verificação atual (10 MB, tipo pela assinatura; fotos HEIC do iPhone convertidas no
 navegador); auditoria de login, convite, envio e download; dados sensíveis do empregado (raça/cor,
 deficiência) cifrados com base na obrigação legal; apagar o bloco da admissão 90 dias após concluída
 (a confirmar); termo de uso no primeiro acesso.
 
-## 8. Decisões do dono (pendentes)
+## 8. Decisões do dono (03/12/2026)
 
-1. **Visibilidade A ou B** (recomendado B) e quais recorrentes nascem visíveis.
-2. **Quando o cliente não envia**: lembretes (sugestão: 2 dias antes, no dia, e a cada 3 dias até 3
-   vezes), quando avisar o responsável e o proprietário, e se a tarefa passa sozinha a "Aguardando
-   cliente".
-3. **Calendário**: mostrar também o prazo legal das declarações (reverte a regra de 20/11 do
-   onboarding) ou só guias a pagar e datas em que o cliente age (recomendado).
-4. **Usuários por empresa**: quantos, se só quem for marcado vê o Pessoal (salários, holerites), se o
-   cliente convida colegas, e se as duas etapas são obrigatórias.
-5. **Etapa "Paga"**: o cliente marca a guia como paga (com comprovante) e a equipe informa o valor, ou
-   o fluxo para em "Enviada".
+1. **Visibilidade**: só o liberado (seção 4). Recorrentes do catálogo voltadas ao cliente nascem
+   visíveis; internas, não (chamada do construtor, ajustável por recorrente).
+2. **Cliente não envia**: lembrete 2 dias antes, no dia e a cada 3 dias (até 3 vezes); 1 dia após o
+   prazo, aviso ao responsável no e-mail das 08h; após 5 dias, aviso ao proprietário. A tarefa passa
+   sozinha a "Aguardando cliente" (nunca rebaixa uma "Em andamento").
+3. **Calendário**: guias a pagar, salários e as datas em que o cliente age; **sem** prazo legal das
+   declarações (mantém a regra de 20/11).
+4. **Usuários**: **um acesso por empresa**, convidado pelo escritório (o cliente não convida); Pessoal
+   só se marcado no convite; **duas etapas obrigatórias para todos**.
+5. **Guia paga**: o cliente marca como paga e o **comprovante é obrigatório**.
+6. **Arquivos**: no Google Drive do escritório, sem cópia permanente no servidor (seção 6).
 
 ## 9. Abordagens consideradas
 
@@ -155,16 +174,16 @@ deficiência) cifrados com base na obrigação legal; apagar o bloco da admissã
 
 | Fase | Conteúdo | Esforço |
 |---|---|---|
-| F0 Fundação | usuários e convites do portal, sessão, RLS com testes, casca `/portal`, convite/aceite/duas etapas, revogação | > 1 semana |
+| F0 Fundação | usuários e convites do portal, sessão, RLS com testes, casca `/portal`, convite/aceite/duas etapas, revogação; arquivos no Drive (conteúdo local temporário, download pelo Drive) | > 1 semana |
 | F1 Ver | marcas "Mostrar no portal", marca automática nas entregas, Início, Calendário, Documentos, processos com barra de progresso | 3–5 dias + 1–2 dias |
-| F2 Pendências e pedido automático | itens na recorrente, etapas do cliente nos processos, job das 07h, e-mail diário em lote, envio por item, lembretes, aviso no resumo | > 1 semana |
+| F2 Pendências e pedido automático | itens na recorrente, etapas do cliente nos processos, job das 07h, e-mail diário em lote, envio por item, lembretes, aviso no resumo, guia paga com comprovante | > 1 semana |
 | F3 Solicitações e conversa | tipos por departamento, tarefa do portal, mensagens visíveis, avisos | 3–5 dias |
 | F4 Admissão | assistente, cifra, processo do Pessoal, documentos → pedidos | 3–5 dias |
-| F5 Extras | "Paga" e valor da guia, HEIC, calendário .ics, vários CNPJs | 1–2 dias cada |
+| F5 Extras | valor da guia, HEIC, calendário .ics | 1–2 dias cada |
 
 ## 11. Riscos
 
-Armazenamento (extratos e fotos dentro do banco: cota de 2 GB por espaço num VPS de 50 GB; avaliar
-servir os envios a partir do Drive); limite diário de e-mails do SMTP da Hostinger; clientes que
+Espaço da conta Google do escritório (15 GB grátis ou o do plano Workspace); Drive desconectado
+deixa arquivos temporários no servidor até reconectar; arquivo apagado à mão no Drive some do portal; limite diário de e-mails do SMTP da Hostinger; clientes que
 continuam no WhatsApp (baixa manual); marcação errada (reduzido pela opção B); fila por departamento
 obrigatória; calendário limitado a +2 competências; sem antivírus nos uploads.
