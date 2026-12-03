@@ -108,7 +108,8 @@ computador e barra inferior no celular (Início · Documentos · Solicitações 
 - **Convite**: ficha do cliente → aba Portal → Convidar (e-mail sugerido do cadastro); link de 7 dias;
   aceite cria ou usa a conta, exige duas etapas; revogação a qualquer momento; inativar o cliente
   revoga tudo.
-- **Pedido automático**: job diário às 07h cria os pedidos do dia; a tarefa "A fazer" passa a
+- **Pedido automático** (link sem login + portal, sincronizados — decisão 7): job diário às 07h cria
+  os pedidos do dia; a tarefa "A fazer" passa a
   "Aguardando cliente"; **um e-mail por cliente** (empresa + e-mails adicionais + usuários do portal)
   com um botão "Enviar" por documento; lembretes no mesmo lote (decisão 2); atrasados entram no
   resumo das 08h do responsável. O arquivo enviado vira anexo da tarefa e vai ao Drive pela regra
@@ -160,6 +161,35 @@ deficiência) cifrados com base na obrigação legal; apagar o bloco da admissã
    só se marcado no convite; **duas etapas obrigatórias para todos**.
 5. **Guia paga**: o cliente marca como paga e o **comprovante é obrigatório**.
 6. **Arquivos**: no Google Drive do escritório, sem cópia permanente no servidor (seção 6).
+7. **Link do e-mail de pedido**: **não exige login**. Cada e-mail traz um link próprio que só mostra e
+   aceita os documentos daquele pedido (nada mais da empresa), vale para clientes ainda sem portal e
+   para quem recebe pelos e-mails adicionais. O cliente com portal também pode enviar por lá. **Os dois
+   caminhos ficam sincronizados**: o estado é do item do pedido; se enviou pelo portal e depois abre o
+   link, vê "Enviado pelo portal em 18/10" (e vice-versa: "Enviado pelo link do e-mail em 18/10"), e
+   pode acrescentar arquivos enquanto o item estiver aberto.
+8. **Aba Empregados**: lista das admissões e pedidos do Pessoal feitos pelo portal (rascunho, enviada,
+   em andamento, concluída). Férias e Rescisão: nome do empregado digitado. Sem quadro de empregados
+   por enquanto.
+9. **Sem a marca Pessoal**: guias (FGTS, INSS/DARF) aparecem; ficam escondidos salários, holerites,
+   admissões, variáveis da folha, férias e rescisões.
+
+### Chamadas do construtor (ajustáveis pelo dono)
+
+- **Qual é o Pessoal**: marca "Departamento Pessoal" no cadastro de departamentos (um por espaço). O
+  que for do departamento marcado fica escondido de quem não tem a marca, **exceto as guias**.
+- **Guias**: entidade própria ligada à tarefa (uma tarefa pode ter várias: FGTS, DARF, IRRF): tipo,
+  vencimento (padrão = vencimento da tarefa), valor opcional, arquivo da guia, situação Apurada →
+  Enviada (arquivo visível ao cliente) → Paga (data, quem marcou e comprovante obrigatório). Só guias
+  entram como "a pagar" no calendário.
+- **Processos**: marca "Aparece no portal" no modelo e no processo; **desligada** nos processos que já
+  existem e nos modelos atuais (o dono liga em Abertura, Admissão etc.); os criados pelo portal nascem
+  ligados. A marca por etapa só vale dentro de processo visível.
+- **Link do e-mail**: token em hash, escopo = os itens daquele e-mail; vale até todos os itens fecharem
+  ou 30 dias após o prazo; limite de tamanho e tipo igual ao portal; auditoria de cada envio.
+- **Calendário**: mantém a janela atual de geração (até 2 meses à frente); estender fica para depois.
+- **Admissão**: bloco cifrado apagado 90 dias após concluída; os documentos ficam na tarefa e no Drive.
+- **Termo de uso**: texto redigido pelo construtor para revisão do dono antes da F0 ir ao ar; aceite
+  registrado com a versão do termo.
 
 ## 9. Abordagens consideradas
 
