@@ -63,6 +63,27 @@ Pertence ao **funcionário** (duas equipes usam o mesmo 12x36 em dias alternados
 horário é do tipo 2, 6 ou 9, aparece **"Início do ciclo"** (data). Em branco = **automático**: primeiro dia com
 marcação do funcionário no sistema; sem nenhuma marcação, considera-se o 1º dia do mês apurado.
 
+### Descanso: DSR ou folga comum (decisão do Claude)
+- Tipo 2: os dias de descanso do ciclo são **folga** (o DSR e os feriados já estão compensados — CLT art. 59-A, par. único);
+  trabalho nesses dias usa a tabela "Folga".
+- Tipos 3 e 7: as folgas da semana (1, ou 2 com a EC 141/2026, que fala em dois repousos remunerados) são **DSR**.
+- Tipo 6: o dia fixo é **DSR**; na semana do domingo periódico, o domingo é o **DSR** e o dia fixo vira **folga**.
+- Tipo 9: conforme a marca de cada dia do ciclo.
+
+### Folga automática nos tipos 3 e 7 (decisão do Claude, guiada pelo anti-objetivo de não gerar falta indevida)
+- A semana é de segunda a domingo. Dias vazios recebem a folga em ordem, até o limite de folgas da semana; os seguintes são falta.
+- **Não gastam** a folga: feriado, ausência abonada (atestado, férias…) e dias fora do período apurado (são ignorados).
+- **Gasta** a folga: ocorrência de folga lançada pelo "+" (ou FOLGA/DSR importado), nesse dia.
+- Em dia de falta, o previsto é o **primeiro horário da lista** (horário principal), usado também em
+  "Preencher vazios com o previsto" e no abono por horas.
+
+### Início do ciclo: gravado, não recalculado (decisão do Claude)
+- Se o funcionário não tem início informado, ao **gravar a primeira marcação** (digitação ou importação) o sistema grava
+  essa data como início do ciclo, e ela passa a aparecer no cadastro (editável). Importar meses mais antigos depois não
+  muda a âncora.
+- O primeiro dia trabalhado é o **dia 1 do ciclo** (tipos 2 e 9).
+- Sem início e sem marcações: o cartão mostra um aviso "Informe o início do ciclo" e o cálculo assume o dia 1 do mês.
+
 ### Sinalização do 7º dia (decidido)
 Mantém a contagem atual de dias seguidos trabalhados (com a correção de dias fora do período apurado): ao 7º dia
 consecutivo com marcação, alerta no cartão e dobra (OJ 410) na apuração. Vale para todos os tipos.
@@ -71,11 +92,14 @@ consecutivo com marcação, alerta no cartão e dobra (OJ 410) na apuração. Va
 Ausência abonada → feriado (exceto tipo 2 com feriados compensados) → horário do funcionário.
 Feriado em dia sem marcação nos tipos 3/7 não consome a folga da semana.
 
-## Migração (decidida)
+## Migração (decidida; detalhes por decisão do Claude)
 - Jornadas existentes (`dias` por dia da semana) → modo fixa, tipo **4** se domingo é folga/DSR, senão **5**.
-- Escalas em uso por funcionários → novo horário variável: ciclo [trabalho, folga…] com um único horário → tipo **2**
-  (dias de trabalho/folga do ciclo); outros → tipo **9**. O `dataBase` da escala vira o **início do ciclo** do
-  funcionário; `escalaId` é limpo. A migração roda uma vez ao carregar os dados (marca `versao: 2`).
+- Escalas em uso por funcionários: **tipo 2** somente quando o ciclo é *1 dia de trabalho seguido só de folgas*
+  (12x36, 24x48, 24x72) com um único horário; **todas as demais** (6x1, 5x2, 5x1, 4x2…) → **tipo 9**, preservando a marca
+  DSR de cada dia do ciclo. `feriadoCompensado` é guardado no horário (tipos 2 e 9). O `dataBase` da escala vira o
+  **início do ciclo** do funcionário; `escalaId` é limpo. Roda uma vez ao carregar os dados (marca `versao: 2`).
+- `db.planejado` (escalas geradas e aplicadas antes da remoção do gerador) é **mantido** com a prioridade atual,
+  para não alterar meses já apurados.
 
 ## Restrições
 - SPA estática existente (`ponto/js`), dados em `localStorage`, testes `node --test` no motor (`js/engine.js`).
