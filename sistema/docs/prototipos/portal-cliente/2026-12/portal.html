@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Portal do cliente — telas</title>
+<style>
+@font-face { font-family: 'Geist'; src: url('geist.woff2') format('woff2'); font-weight: 100 900; }
+:root {
+  --ink: #0a1838; --ink-soft: #24335a; --lime: #cdff8c; --card: #f4f7f9; --line: #dde3e7;
+  --surface: #fff; --muted-surface: #f6f7f9; --border: #e4e7ec; --fg: #14171f; --muted: #5b616b; --faint: #b3b8c0;
+  --data: #2f5fbf; --data-soft: #dbe5f7; --success: #18794a; --success-soft: #e6f4ec;
+  --warning: #95600f; --warning-soft: #fdf3dc; --danger: #cc3333; --danger-soft: #fbeaea;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Geist', system-ui, sans-serif; color: var(--fg); background: #e9edf1; font-size: 14px; line-height: 1.4; }
+ul { list-style: none; }
+svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.screen { width: 1440px; height: 900px; display: grid; grid-template-columns: 248px 1fr; background: var(--card); overflow: hidden; margin-bottom: 40px; }
+.phone { width: 390px; height: 844px; background: var(--card); overflow: hidden; display: flex; flex-direction: column; margin-bottom: 40px; position: relative; }
+/* sidebar */
+.side { background: var(--ink); color: #fff; padding: 24px 16px; display: flex; flex-direction: column; gap: 6px; }
+.logo { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; padding: 0 10px 18px; }
+.logo sup { font-size: 11px; font-weight: 500; }
+.company { margin: 0 4px 18px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, #fff 8%, transparent); }
+.company b { display: block; font-size: 14px; }
+.company span { font-size: 12px; color: #94a3b8; }
+.nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: color-mix(in srgb, #fff 75%, transparent); font-weight: 500; text-decoration: none; }
+.nav a.on { background: var(--lime); color: var(--ink); font-weight: 600; }
+.nav a .count { margin-left: auto; background: var(--warning-soft); color: var(--warning); font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
+.side .foot { margin-top: auto; padding: 12px; border-top: 1px solid color-mix(in srgb, #fff 14%, transparent); font-size: 12.5px; color: #94a3b8; display: flex; align-items: center; gap: 10px; }
+.avatar { width: 30px; height: 30px; border-radius: 999px; background: var(--lime); color: var(--ink); display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+/* main */
+.main { padding: 28px 36px; overflow: hidden; display: flex; flex-direction: column; gap: 18px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.sub { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.stack { display: flex; flex-direction: column; gap: 18px; }
+/* ui fragments (landing) */
+.ui { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.ui-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 12px; }
+.ui-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.ui-sub { font-size: 12.5px; color: var(--muted); }
+.rows > li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px 18px; border-top: 1px solid var(--border); }
+.rows.plain > li { grid-template-columns: minmax(0, 1fr) auto; }
+.rt { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rm { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--muted-surface); color: var(--muted); }
+.badge.done { background: var(--success-soft); color: var(--success); }
+.badge.doing { background: var(--data-soft); color: var(--data); }
+.badge.wait { background: var(--warning-soft); color: var(--warning); }
+.badge.late { background: var(--danger-soft); color: var(--danger); }
+.glyph { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 999px; border: 1.5px solid var(--border); color: var(--muted); position: relative; overflow: hidden; }
+.glyph svg { width: 12px; height: 12px; stroke-width: 3; }
+.glyph.done { border-color: var(--success); background: var(--success); color: #fff; }
+.glyph.doing { border-color: var(--data); }
+.glyph.doing::after { content: ''; position: absolute; inset: 0 50% 0 0; background: var(--data); }
+.glyph.wait { border-color: var(--warning); border-style: dashed; }
+.ui-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 18px; font-size: 12.5px; color: var(--muted); background: var(--muted-surface); border-top: 1px solid var(--border); }
+.callout { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 18px 14px; padding: 12px 14px; border-radius: 12px; background: var(--warning-soft); }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; font-weight: 600; white-space: nowrap; background: var(--ink); color: #fff; border: 1px solid var(--ink); }
+.btn.sm { height: 30px; padding: 0 12px; font-size: 12.5px; }
+.btn.outline { background: var(--surface); color: var(--fg); border-color: var(--border); }
+.btn.lime { background: var(--lime); color: var(--ink); border-color: var(--lime); }
+.btn.wide { width: 100%; justify-content: center; height: 42px; font-size: 14px; }
+.attach { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--data); white-space: nowrap; font-weight: 500; }
+.attach svg { width: 13px; height: 13px; }
+.monthnav { display: flex; gap: 6px; }
+.monthnav .btn { height: 32px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.pill.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; }
+/* progress */
+.prog { height: 8px; border-radius: 999px; background: var(--muted-surface); overflow: hidden; border: 1px solid var(--border); }
+.prog > i { display: block; height: 100%; background: var(--ink); border-radius: 999px; }
+.prog.lime > i { background: linear-gradient(90deg, var(--ink), var(--ink-soft)); }
+.proc { padding: 14px 18px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.proc .line1 { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+/* steps */
+.steps { padding: 6px 22px 18px; }
+.step { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; position: relative; padding: 10px 0; }
+.step::before { content: ''; position: absolute; left: 13px; top: 34px; bottom: -10px; width: 2px; background: var(--border); }
+.step:last-child::before { display: none; }
+.step.done::before { background: var(--success); }
+.step .glyph { width: 28px; height: 28px; font-size: 12px; font-weight: 700; }
+.step .glyph svg { width: 14px; height: 14px; }
+.step.cur .glyph { border-color: var(--warning); border-style: dashed; color: var(--warning); background: var(--warning-soft); }
+.step .who { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.step .docs { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 8px; background: var(--muted-surface); border: 1px solid var(--border); font-size: 12px; }
+.chip.ok { background: var(--success-soft); border-color: transparent; color: var(--success); }
+.chip svg { width: 12px; height: 12px; }
+/* calendar */
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); }
+.cal .wd { padding: 8px 10px; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; border-top: 1px solid var(--border); }
+.cal .c { min-height: 104px; padding: 7px 8px; border-top: 1px solid var(--border); border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.cal .c:nth-child(7n) { border-right: 0; }
+.cal .c.off { background: var(--muted-surface); }
+.cal .c.out .d { color: var(--faint); }
+.cal .d { font-size: 12.5px; font-weight: 600; }
+.cal .c.today .d { background: var(--ink); color: #fff; width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; }
+.ev { font-size: 11.5px; font-weight: 600; padding: 3px 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev.pay { background: var(--data-soft); color: var(--data); }
+.ev.paid { background: var(--success-soft); color: var(--success); text-decoration: line-through; text-decoration-thickness: 1px; }
+.ev.you { background: var(--warning-soft); color: var(--warning); }
+.ev.sal { background: #efe9fb; color: #5b3fb0; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); align-items: center; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+/* documents */
+.folders { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 0 18px 16px; }
+.folder { border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 6px; background: var(--surface); }
+.folder.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.folder .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--card); display: grid; place-items: center; color: var(--ink); }
+.ftype { width: 34px; height: 40px; border-radius: 6px; background: var(--danger-soft); color: var(--danger); display: grid; place-items: center; font-size: 9.5px; font-weight: 800; }
+.ftype.img { background: var(--data-soft); color: var(--data); }
+.ftype.xml { background: var(--success-soft); color: var(--success); }
+.rows.files > li { grid-template-columns: 34px minmax(0, 1fr) 140px 110px auto; }
+/* forms */
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 12.5px; font-weight: 600; color: var(--fg); }
+.input { height: 40px; border: 1px solid var(--border); border-radius: 10px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; background: var(--surface); color: var(--fg); font-size: 14px; }
+.input.ph { color: var(--faint); }
+.input.area { height: 96px; align-items: flex-start; padding-top: 10px; }
+.input.focus { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 12%, transparent); }
+.form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; padding: 4px 18px 18px; }
+.form .full { grid-column: 1 / -1; }
+.drop { border: 1.5px dashed var(--border); border-radius: 12px; padding: 18px; display: flex; align-items: center; gap: 14px; background: var(--muted-surface); color: var(--muted); font-size: 13px; }
+.drop .ic { width: 38px; height: 38px; border-radius: 10px; background: var(--surface); display: grid; place-items: center; color: var(--ink); border: 1px solid var(--border); }
+.stepper { display: flex; gap: 8px; padding: 0 18px 16px; }
+.stepper .s { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.stepper .s i { height: 4px; border-radius: 999px; background: var(--border); }
+.stepper .s.done i, .stepper .s.cur i { background: var(--ink); }
+.stepper .s span { font-size: 12px; color: var(--muted); font-weight: 500; }
+.stepper .s.cur span { color: var(--ink); font-weight: 700; }
+.deptgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 0 18px 16px; }
+.dept { border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; gap: 10px; align-items: center; }
+.dept.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.dept .ic { width: 32px; height: 32px; border-radius: 9px; background: var(--card); display: grid; place-items: center; }
+/* request items */
+.req { border-top: 1px solid var(--border); padding: 14px 18px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px 16px; align-items: center; }
+.req .files { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+.okbox { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--success-soft); color: var(--success); font-size: 13px; font-weight: 600; }
+.modal-wrap { position: absolute; inset: 0; background: color-mix(in srgb, var(--ink) 45%, transparent); display: grid; place-items: center; }
+.modal { width: 520px; background: var(--surface); border-radius: 18px; overflow: hidden; box-shadow: 0 30px 60px -20px rgba(10,24,56,.5); }
+.flow { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr; align-items: center; padding: 6px 18px 16px; }
+.flow .st { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.flow .st .b { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--muted-surface); border: 1px solid var(--border); }
+.flow .st.ok .b { background: var(--success); color: #fff; border-color: var(--success); }
+.flow .st.cur .b { background: var(--lime); color: var(--ink); border-color: var(--lime); }
+.flow .ln { height: 2px; background: var(--border); }
+.flow .ln.ok { background: var(--success); }
+/* phone */
+.ph-top { background: var(--ink); color: #fff; padding: 50px 18px 18px; }
+.ph-top .logo { padding: 0; font-size: 22px; }
+.ph-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; flex: 1; overflow: hidden; }
+.tabbar { height: 76px; background: var(--surface); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; padding-bottom: 14px; }
+.tabbar a { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; color: var(--muted); font-weight: 500; text-decoration: none; }
+.tabbar a.on { color: var(--ink); font-weight: 700; }
+.tabbar .plus { width: 46px; height: 46px; border-radius: 14px; background: var(--ink); color: var(--lime); display: grid; place-items: center; margin-top: -18px; }
+.tabbar svg { width: 20px; height: 20px; }
+/* auth */
+.auth { width: 1440px; height: 900px; display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 40px; overflow: hidden; }
+.auth .art { background: var(--ink); color: #fff; padding: 56px; display: flex; flex-direction: column; justify-content: space-between; }
+.auth .art h2 { font-size: 44px; font-weight: 500; letter-spacing: -0.03em; line-height: 1.08; max-width: 480px; }
+.auth .art h2 em { font-style: normal; background: var(--lime); color: var(--ink); padding: 0 8px; border-radius: 8px; }
+.auth .pane { background: #fff; display: grid; place-items: center; }
+.authcard { width: 420px; display: flex; flex-direction: column; gap: 16px; }
+.code { display: flex; gap: 10px; }
+.code span { width: 54px; height: 60px; border: 1px solid var(--border); border-radius: 12px; display: grid; place-items: center; font-size: 24px; font-weight: 600; }
+.code span.f { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 12%, transparent); }
+.public { width: 1440px; height: 900px; background: var(--card); display: flex; flex-direction: column; align-items: center; padding: 40px; gap: 18px; margin-bottom: 40px; overflow: hidden; }
+.public .bar { width: 760px; display: flex; justify-content: space-between; align-items: center; }
+.small { font-size: 12px; color: var(--muted); }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; }
+.kpi b { display: block; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.kpi span { font-size: 12.5px; color: var(--muted); }
+.kpi.warn b { color: var(--warning); }
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></symbol>
+  <symbol id="msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 3.5a4 4 0 0 1 0 9M22 21a7 7 0 0 0-4-6.3"/></symbol>
+  <symbol id="steps" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.3-8.3"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="cam" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="calc" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></symbol>
+  <symbol id="send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="paid" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="bldg" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
+<!-- reusable sidebar -->
+<template id="side">
+  <aside class="side">
+    <div class="logo">efficio<sup>®</sup></div>
+    <div class="company"><b>Padaria Pão Quente Ltda.</b><span>12.345.678/0001-90 · Simples Nacional</span></div>
+    <nav class="nav">
+      <a data-k="inicio"><svg><use href="#home"/></svg>Início</a>
+      <a data-k="pend"><svg><use href="#inbox"/></svg>Pendências<span class="count">2</span></a>
+      <a data-k="cal"><svg><use href="#cal"/></svg>Calendário</a>
+      <a data-k="docs"><svg><use href="#folder"/></svg>Documentos</a>
+      <a data-k="proc"><svg><use href="#steps"/></svg>Processos</a>
+      <a data-k="sol"><svg><use href="#msg"/></svg>Solicitações</a>
+      <a data-k="emp"><svg><use href="#users"/></svg>Empregados</a>
+    </nav>
+    <div class="foot"><span class="avatar">MS</span><span>Marina Souza<br>Sócia</span></div>
+  </aside>
+</template>
+
+<!-- 1. INÍCIO -->
+<section class="screen" id="s-inicio" data-nav="inicio">
+  <div class="main">
+    <div class="top">
+      <div><p class="h1">Bom dia, Marina</p><p class="sub">Obrigações de novembro de 2026</p></div>
+      <div style="display:flex;gap:8px"><span class="btn outline"><svg><use href="#msg"/></svg>Falar com o escritório</span><span class="btn"><svg><use href="#plus"/></svg>Nova solicitação</span></div>
+    </div>
+    <div class="kpis">
+      <div class="kpi warn"><b>2</b><span>aguardando você</span></div>
+      <div class="kpi"><b>R$ 2.418,77</b><span>guias a pagar em novembro</span></div>
+      <div class="kpi"><b>5 de 8</b><span>obrigações concluídas</span></div>
+      <div class="kpi"><b>11</b><span>documentos de outubro</span></div>
+    </div>
+    <div class="grid2">
+      <div class="ui">
+        <div class="ui-head">
+          <div><p class="ui-title">Padaria Pão Quente Ltda.</p><p class="ui-sub">Simples Nacional · obrigações de novembro de 2026</p></div>
+          <span class="monthnav"><span class="btn outline sm"><svg><use href="#left"/></svg></span><span class="btn outline sm">novembro</span><span class="btn outline sm"><svg><use href="#right"/></svg></span></span>
+        </div>
+        <div class="callout">
+          <span><span class="badge wait">Aguardando você</span><span class="rt" style="display:block;margin-top:5px">Extratos bancários de outubro</span><span class="rm">pedidos em 01/11 · para o balancete · prazo 10/11</span></span>
+          <span class="btn sm">Enviar arquivo</span>
+        </div>
+        <ul class="rows">
+          <li><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="rt" style="display:block">Folha de outubro</span><span class="rm">até o 5º dia útil · 06/11</span></span><span class="attach"><svg><use href="#clip"/></svg>4 holerites</span></li>
+          <li><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="rt" style="display:block">DAS do Simples Nacional</span><span class="rm">vence 20/11 · R$ 1.248,31</span></span><span class="badge done"><svg><use href="#paid"/></svg>Paga em 18/11</span></li>
+          <li><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="rt" style="display:block">FGTS Digital</span><span class="rm">vence 20/11 · R$ 576,00</span></span><span class="attach"><svg><use href="#clip"/></svg>guia</span></li>
+          <li><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="rt" style="display:block">DCTFWeb · DARF previdenciário</span><span class="rm">vence 20/11 · R$ 594,46</span></span><span class="attach"><svg><use href="#clip"/></svg>guia</span></li>
+          <li><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="rt" style="display:block">eSocial: eventos do mês</span><span class="rm">enviado em 12/11</span></span><span class="attach"><svg><use href="#clip"/></svg>recibo</span></li>
+          <li><span class="glyph doing"></span><span><span class="rt" style="display:block">Balancete de outubro</span><span class="rm">previsto para 30/11</span></span><span class="badge doing">Em andamento</span></li>
+          <li><span class="glyph wait"></span><span><span class="rt" style="display:block">Variáveis da folha de novembro</span><span class="rm">envie até 25/11</span></span><span class="badge wait">Aguardando você</span></li>
+        </ul>
+        <div class="ui-foot"><span>5 de 8 concluídas · 1 em andamento · 2 aguardando você</span><span>11 documentos</span></div>
+      </div>
+      <div class="stack">
+        <div class="ui">
+          <div class="ui-head"><div><p class="ui-title">Processos em andamento</p><p class="ui-sub">2 abertos</p></div></div>
+          <div class="proc">
+            <div class="line1"><span class="rt">Admissão · João Pereira</span><span class="rm">início 01/12</span></div>
+            <div class="prog"><i style="width:40%"></i></div>
+            <div class="line1"><span class="rm">2 de 5 etapas · atual: Documentos do empregado</span><span class="badge wait">Aguardando você</span></div>
+            <div><span class="btn sm">Enviar documentos</span></div>
+          </div>
+          <div class="proc">
+            <div class="line1"><span class="rt">Alteração contratual · novo endereço</span><span class="rm">prevista 15/12</span></div>
+            <div class="prog"><i style="width:62%"></i></div>
+            <div class="line1"><span class="rm">5 de 8 etapas · atual: Registro na Junta</span><span class="badge doing">Com o escritório</span></div>
+          </div>
+        </div>
+        <div class="ui">
+          <div class="ui-head"><div><p class="ui-title">Próximos vencimentos</p><p class="ui-sub">guias a pagar</p></div><span class="attach">Ver calendário</span></div>
+          <ul class="rows plain">
+            <li><span><span class="rt" style="display:block">FGTS Digital</span><span class="rm">20/11 · sexta-feira</span></span><span class="num rt">R$ 576,00</span></li>
+            <li><span><span class="rt" style="display:block">DARF previdenciário</span><span class="rm">20/11 · sexta-feira</span></span><span class="num rt">R$ 594,46</span></li>
+            <li><span><span class="rt" style="display:block">Salários de novembro</span><span class="rm">até 07/12 · 5º dia útil</span></span><span class="badge">Lembrete</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. PENDÊNCIAS -->
+<section class="screen" id="s-pend" data-nav="pend">
+  <div class="main">
+    <div class="top"><div><p class="h1">Pendências do escritório</p><p class="sub">O que precisamos de você</p></div></div>
+    <div class="grid2">
+      <div class="stack">
+        <div class="ui">
+          <div class="ui-head"><div><p class="ui-title">Documentos de outubro</p><p class="ui-sub">pedidos em 01/11 · prazo 10/11</span></p></div><span class="badge late">3 dias de atraso</span></div>
+          <div class="req">
+            <span><span class="rt" style="display:block">Extratos bancários · Itaú e Inter</span><span class="rm">Balancete de outubro · Contábil</span></span>
+            <span style="display:flex;gap:8px"><span class="btn outline sm">Sem movimento</span><span class="btn sm"><svg><use href="#up"/></svg>Enviar arquivos</span></span>
+            <div class="files"><span class="chip ok"><svg><use href="#check"/></svg>extrato-itau-outubro.pdf</span><span class="chip">Inter: falta enviar</span></div>
+          </div>
+          <div class="req">
+            <span><span class="rt" style="display:block">Notas fiscais de compra</span><span class="rm">Fiscal · XML ou PDF</span></span>
+            <span><span class="badge done">Recebido</span></span>
+            <div class="files"><div class="okbox" style="width:100%"><svg><use href="#check"/></svg>Enviado pelo link do e-mail em 04/11 por financeiro@paoquente.com.br · 6 arquivos</div></div>
+          </div>
+          <div class="req">
+            <span><span class="rt" style="display:block">Variáveis da folha de novembro</span><span class="rm">horas extras, faltas, comissões · Pessoal · envie até 25/11</span></span>
+            <span class="btn sm"><svg><use href="#up"/></svg>Enviar arquivos</span>
+          </div>
+        </div>
+        <div class="ui">
+          <div class="ui-head"><div><p class="ui-title">Admissão · João Pereira</p><p class="ui-sub">etapa 2 de 5 · Documentos do empregado</p></div><span class="badge wait">Aguardando você</span></div>
+          <div class="req">
+            <span><span class="rt" style="display:block">RG, CPF e comprovante de residência</span><span class="rm">foto ou PDF</span></span>
+            <span class="btn sm"><svg><use href="#cam"/></svg>Enviar</span>
+          </div>
+          <div class="req">
+            <span><span class="rt" style="display:block">Carteira de trabalho digital (print)</span><span class="rm">tela do app</span></span>
+            <span><span class="badge done">Recebido</span></span>
+          </div>
+        </div>
+      </div>
+      <div class="ui">
+        <div class="ui-head"><div><p class="ui-title">Enviar arquivos</p><p class="ui-sub">Extratos bancários · Inter</p></div></div>
+        <div style="padding:0 18px 18px;display:flex;flex-direction:column;gap:12px">
+          <div class="drop"><span class="ic"><svg><use href="#up"/></svg></span><span><b style="color:var(--fg)">Arraste os arquivos ou toque para escolher</b><br>PDF, imagem, XML, planilha · até 10 MB cada</span></div>
+          <ul class="rows plain" style="border:1px solid var(--border);border-radius:12px">
+            <li style="border-top:0"><span style="display:flex;gap:10px;align-items:center"><span class="ftype">PDF</span><span><span class="rt" style="display:block">extrato-inter-outubro.pdf</span><span class="rm">412 KB</span></span></span><span class="badge done">Pronto</span></li>
+          </ul>
+          <span class="btn wide">Enviar 1 arquivo</span>
+          
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. CALENDÁRIO -->
+<section class="screen" id="s-cal" data-nav="cal">
+  <div class="main">
+    <div class="top">
+      <div><p class="h1">Calendário de vencimentos</p><p class="sub">Novembro de 2026</p></div>
+      <div style="display:flex;gap:10px;align-items:center">
+        <div class="pills"><span class="pill on">Todos</span><span class="pill">Fiscal</span><span class="pill">Pessoal</span><span class="pill">Contábil</span></div>
+        <span class="monthnav"><span class="btn outline sm"><svg><use href="#left"/></svg></span><span class="btn outline sm">novembro</span><span class="btn outline sm"><svg><use href="#right"/></svg></span></span>
+      </div>
+    </div>
+    <div class="ui">
+      <div class="cal" id="calgrid"></div>
+      <div class="ui-foot"><span class="legend"><span><i style="background:var(--data-soft)"></i>guia a pagar</span><span><i style="background:var(--success-soft)"></i>paga</span><span><i style="background:var(--warning-soft)"></i>você envia</span><span><i style="background:#efe9fb"></i>salários</span></span><span>R$ 2.418,77 em guias · 1 paga</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. DOCUMENTOS -->
+<section class="screen" id="s-docs" data-nav="docs">
+  <div class="main">
+    <div class="top">
+      <div><p class="h1">Documentos</p><p class="sub">Outubro de 2026 · 11 arquivos</p></div>
+      <div style="display:flex;gap:10px;align-items:center"><span class="input ph" style="width:280px"><span style="display:flex;gap:8px;align-items:center"><svg><use href="#search"/></svg>Buscar documento</span></span>
+      <span class="monthnav"><span class="btn outline sm"><svg><use href="#left"/></svg></span><span class="btn outline sm">outubro</span><span class="btn outline sm"><svg><use href="#right"/></svg></span></span></div>
+    </div>
+    <div class="ui">
+      <div class="ui-head"><div><p class="ui-title">Pastas</p></div></div>
+      <div class="folders">
+        <div class="folder on"><span class="ic"><svg><use href="#folder"/></svg></span><span class="rt">Todos</span><span class="rm">11 arquivos</span></div>
+        <div class="folder"><span class="ic"><svg><use href="#calc"/></svg></span><span class="rt">Fiscal</span><span class="rm">4 arquivos</span></div>
+        <div class="folder"><span class="ic"><svg><use href="#users"/></svg></span><span class="rt">Pessoal</span><span class="rm">5 arquivos</span></div>
+        <div class="folder"><span class="ic"><svg><use href="#bldg"/></svg></span><span class="rt">Da empresa</span><span class="rm">contrato, CNPJ, alvará</span></div>
+      </div>
+      <ul class="rows files">
+        <li><span class="ftype">PDF</span><span><span class="rt" style="display:block">Guia DAS · competência 10/2026</span><span class="rm">Fiscal · DAS do Simples Nacional</span></span><span class="rm">enviado em 15/11</span><span class="badge done">Paga</span><span class="btn outline sm"><svg><use href="#down"/></svg>Baixar</span></li>
+        <li><span class="ftype">PDF</span><span><span class="rt" style="display:block">Holerites de outubro (4)</span><span class="rm">Pessoal · Folha de outubro</span></span><span class="rm">enviado em 06/11</span><span></span><span class="btn outline sm"><svg><use href="#down"/></svg>Baixar</span></li>
+        <li><span class="ftype">PDF</span><span><span class="rt" style="display:block">Guia FGTS Digital</span><span class="rm">Pessoal · FGTS Digital</span></span><span class="rm">enviado em 07/11</span><span class="badge doing">A pagar</span><span class="btn outline sm"><svg><use href="#down"/></svg>Baixar</span></li>
+        <li><span class="ftype">PDF</span><span><span class="rt" style="display:block">Recibo eSocial · eventos de outubro</span><span class="rm">Pessoal · eSocial</span></span><span class="rm">enviado em 12/11</span><span></span><span class="btn outline sm"><svg><use href="#down"/></svg>Baixar</span></li>
+        <li><span class="ftype xml">XML</span><span><span class="rt" style="display:block">Notas fiscais de compra (6)</span><span class="rm">Fiscal · enviados por você</span></span><span class="rm">enviado em 04/11</span><span class="badge">Por você</span><span class="btn outline sm"><svg><use href="#down"/></svg>Baixar</span></li>
+        <li><span class="ftype">PDF</span><span><span class="rt" style="display:block">extrato-itau-outubro.pdf</span><span class="rm">Contábil · enviados por você</span></span><span class="rm">enviado em 13/11</span><span class="badge">Por você</span><span class="btn outline sm"><svg><use href="#down"/></svg>Baixar</span></li>
+        <li><span class="ftype">PDF</span><span><span class="rt" style="display:block">Recibo da DCTFWeb · 10/2026</span><span class="rm">Fiscal · DCTFWeb</span></span><span class="rm">enviado em 14/11</span><span></span><span class="btn outline sm"><svg><use href="#down"/></svg>Baixar</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 5. PROCESSO (barra de progresso) -->
+<section class="screen" id="s-proc" data-nav="proc">
+  <div class="main">
+    <div class="top"><div><p class="h1">Admissão · João Pereira</p><p class="sub">Pessoal · início do trabalho em 01/12/2026</p></div><span class="btn outline"><svg><use href="#msg"/></svg>Falar com o escritório</span></div>
+    <div class="grid2">
+      <div class="ui">
+        <div class="ui-head" style="flex-direction:column;align-items:stretch;gap:10px">
+          <div class="line1" style="display:flex;justify-content:space-between"><p class="ui-title">2 de 5 etapas</p><span class="badge wait">Aguardando você</span></div>
+          <div class="prog" style="height:10px"><i style="width:40%"></i></div>
+        </div>
+        <div class="steps">
+          <div class="step done"><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="who">Você</span><span class="rt" style="display:block">Cadastro do empregado</span><span class="rm">enviado em 18/11</span></span><span class="badge done">Concluída</span></div>
+          <div class="step done"><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="who">Escritório</span><span class="rt" style="display:block">Conferência dos dados</span><span class="rm">concluída em 19/11</span></span><span class="badge done">Concluída</span></div>
+          <div class="step cur"><span class="glyph">3</span><span><span class="who">Você</span><span class="rt" style="display:block">Documentos do empregado</span><span class="rm">envie até 24/11</span>
+            <span class="docs"><span class="chip ok"><svg><use href="#check"/></svg>Carteira de trabalho digital</span><span class="chip">RG e CPF</span><span class="chip">Comprovante de residência</span><span class="chip">ASO admissional</span></span></span><span class="btn sm">Enviar documentos</span></div>
+          <div class="step"><span class="glyph">4</span><span><span class="who">Escritório</span><span class="rt" style="display:block">Registro no eSocial</span><span class="rm">até 30/11</span></span><span class="badge">A fazer</span></div>
+          <div class="step"><span class="glyph">5</span><span><span class="who">Escritório</span><span class="rt" style="display:block">Contrato e ficha para assinatura</span><span class="rm">até 01/12</span></span><span class="badge">A fazer</span></div>
+        </div>
+      </div>
+      <div class="stack">
+        <div class="ui">
+          <div class="ui-head"><div><p class="ui-title">Outros processos</p></div></div>
+          <div class="proc"><div class="line1"><span class="rt">Alteração contratual · novo endereço</span><span class="rm">15/12</span></div><div class="prog"><i style="width:62%"></i></div><span class="rm">5 de 8 etapas · Registro na Junta</span></div>
+          <div class="proc"><div class="line1"><span class="rt">Abertura de filial · Sumaré</span><span class="badge done">Concluído</span></div><div class="prog"><i style="width:100%;background:var(--success)"></i></div><span class="rm">7 de 7 etapas · concluído em 28/10</span></div>
+        </div>
+        <div class="ui">
+          <div class="ui-head"><div><p class="ui-title">Conversa</p><p class="ui-sub">com o Departamento Pessoal</p></div></div>
+          <ul class="rows plain">
+            <li><span><span class="rt" style="display:block">Ana · Escritório</span><span class="rm" style="white-space:normal">O ASO pode ser feito na clínica conveniada, até o dia 28.</span></span><span class="rm">19/11</span></li>
+            <li><span><span class="rt" style="display:block">Você</span><span class="rm" style="white-space:normal">Combinado, agendado para 26/11.</span></span><span class="rm">19/11</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. NOVA SOLICITAÇÃO -->
+<section class="screen" id="s-sol" data-nav="sol">
+  <div class="main">
+    <div class="top"><div><p class="h1">Solicitações</p><p class="sub">3 abertas · 12 encerradas</p></div><span class="btn"><svg><use href="#plus"/></svg>Nova solicitação</span></div>
+    <div class="grid2">
+      <div class="ui">
+        <div class="ui-head"><div><p class="ui-title">Nova solicitação</p></div></div>
+        <div style="padding:0 18px 8px" class="small"><b style="color:var(--fg);font-size:12.5px">Departamento</b></div>
+        <div class="deptgrid">
+          <div class="dept on"><span class="ic"><svg><use href="#users"/></svg></span><span><span class="rt" style="display:block">Pessoal</span><span class="rm">folha, férias, rescisão</span></span></div>
+          <div class="dept"><span class="ic"><svg><use href="#calc"/></svg></span><span><span class="rt" style="display:block">Fiscal</span><span class="rm">guias, notas, impostos</span></span></div>
+          <div class="dept"><span class="ic"><svg><use href="#steps"/></svg></span><span><span class="rt" style="display:block">Contábil</span><span class="rm">balancete, relatórios</span></span></div>
+          <div class="dept"><span class="ic"><svg><use href="#bldg"/></svg></span><span><span class="rt" style="display:block">Societário</span><span class="rm">alterações, certidões</span></span></div>
+          <div class="dept"><span class="ic"><svg><use href="#lock"/></svg></span><span><span class="rt" style="display:block">Legalização</span><span class="rm">alvarás, licenças</span></span></div>
+          <div class="dept"><span class="ic"><svg><use href="#msg"/></svg></span><span><span class="rt" style="display:block">Outro assunto</span><span class="rm">falar com o escritório</span></span></div>
+        </div>
+        <div class="form">
+          <div class="field"><label>Tipo</label><div class="input">Férias <svg><use href="#down"/></svg></div></div>
+          <div class="field"><label>Empregado</label><div class="input focus">Carla Mendes</div></div>
+          <div class="field"><label>Início das férias</label><div class="input">05/01/2027</div></div>
+          <div class="field"><label>Dias</label><div class="input">20 + 10 de abono</div></div>
+          <div class="field full"><label>Observações</label><div class="input area ph">Opcional</div></div>
+          <div class="field full"><label>Anexos</label><div class="drop" style="padding:12px"><span class="ic"><svg><use href="#clip"/></svg></span>Arraste ou toque para anexar</div></div>
+          <div class="full" style="display:flex;justify-content:flex-end;gap:8px"><span class="btn outline">Cancelar</span><span class="btn">Enviar solicitação</span></div>
+        </div>
+      </div>
+      <div class="ui">
+        <div class="ui-head"><div><p class="ui-title">Minhas solicitações</p></div><div class="pills"><span class="pill on">Abertas</span><span class="pill">Encerradas</span></div></div>
+        <ul class="rows">
+          <li><span class="glyph wait"></span><span><span class="rt" style="display:block">2ª via da guia do ISS</span><span class="rm">Fiscal · aberta em 14/11</span></span><span class="badge wait">Responder</span></li>
+          <li><span class="glyph doing"></span><span><span class="rt" style="display:block">Rescisão · Pedro Lima</span><span class="rm">Pessoal · aberta em 10/11</span></span><span class="badge doing">Em andamento</span></li>
+          <li><span class="glyph"></span><span><span class="rt" style="display:block">Certidão negativa municipal</span><span class="rm">Societário · aberta em 16/11</span></span><span class="badge">Recebida</span></li>
+          <li><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="rt" style="display:block">Recálculo do DAS de setembro</span><span class="rm">Fiscal · encerrada em 08/11</span></span><span class="badge done">Concluída</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. CADASTRO DE EMPREGADO -->
+<section class="screen" id="s-emp" data-nav="emp">
+  <div class="main">
+    <div class="top"><div><p class="h1">Cadastro de empregado</p><p class="sub">início em 01/12 · envie até 24/11</p></div><div style="display:flex;gap:8px"><span class="btn outline">Salvar rascunho</span><span class="btn">Continuar</span></div></div>
+    <div class="ui">
+      <div class="ui-head"><div><p class="ui-title">Passo 1 de 4</p></div></div>
+      <div class="stepper"><div class="s cur"><i></i><span>Dados pessoais</span></div><div class="s"><i></i><span>Contrato</span></div><div class="s"><i></i><span>Documentos</span></div><div class="s"><i></i><span>Revisão e envio</span></div></div>
+      <div class="form" style="grid-template-columns:repeat(4,1fr)">
+        <div class="field" style="grid-column:span 2"><label>Nome completo</label><div class="input">João Pereira da Silva</div></div>
+        <div class="field"><label>CPF</label><div class="input">123.456.789-09</div></div>
+        <div class="field"><label>Data de nascimento</label><div class="input">14/03/1998</div></div>
+        <div class="field"><label>Sexo</label><div class="input">Masculino <svg><use href="#down"/></svg></div></div>
+        <div class="field"><label>Raça/cor</label><div class="input">Parda <svg><use href="#down"/></svg></div></div>
+        <div class="field"><label>Estado civil</label><div class="input">Solteiro <svg><use href="#down"/></svg></div></div>
+        <div class="field"><label>Grau de instrução</label><div class="input">Médio completo <svg><use href="#down"/></svg></div></div>
+        <div class="field"><label>Nacionalidade</label><div class="input">Brasileira</div></div>
+        <div class="field"><label>Naturalidade</label><div class="input">Mogi Guaçu/SP</div></div>
+        <div class="field"><label>Nome da mãe</label><div class="input">Maria Pereira</div></div>
+        <div class="field"><label>Pessoa com deficiência</label><div class="input">Não <svg><use href="#down"/></svg></div></div>
+        <div class="field"><label>CEP</label><div class="input focus">13840-000</div></div>
+        <div class="field" style="grid-column:span 2"><label>Endereço</label><div class="input">Rua das Palmeiras, 120</div></div>
+        <div class="field"><label>Bairro</label><div class="input">Centro</div></div>
+        <div class="field"><label>Celular</label><div class="input">(19) 99876-5432</div></div>
+        <div class="field" style="grid-column:span 2"><label>E-mail</label><div class="input ph">Opcional</div></div>
+        <div class="field full"><label>Dependentes</label><div class="input" style="justify-content:flex-start;gap:8px"><span class="chip">Lucas · filho · 12/05/2020</span><span class="attach"><svg><use href="#plus"/></svg>Adicionar dependente</span></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 8. GUIA: MARCAR COMO PAGA -->
+<section class="screen" id="s-paid" data-nav="inicio" style="position:relative">
+  <div class="main" style="filter:saturate(.9)">
+    <div class="top"><div><p class="h1">Bom dia, Marina</p><p class="sub">Obrigações de novembro de 2026</p></div></div>
+    <div class="ui" style="height:600px"></div>
+  </div>
+  <div class="modal-wrap">
+    <div class="modal">
+      <div class="ui-head" style="padding:20px 22px 8px"><div><p class="ui-title" style="font-size:18px">FGTS Digital · competência 10/2026</p><p class="ui-sub">vence 20/11/2026 · R$ 576,00</p></div><svg style="color:var(--muted)"><use href="#x"/></svg></div>
+      <div class="flow">
+        <div class="st ok"><span class="b"><svg><use href="#calc"/></svg></span>Apurada</div><span class="ln ok"></span>
+        <div class="st ok"><span class="b"><svg><use href="#send"/></svg></span>Enviada · 07/11</div><span class="ln"></span>
+        <div class="st cur"><span class="b"><svg><use href="#paid"/></svg></span>Paga</div>
+      </div>
+      <div style="padding:0 22px 22px;display:flex;flex-direction:column;gap:14px">
+        <span class="btn outline" style="justify-content:center"><svg><use href="#down"/></svg>Baixar guia</span>
+        <div class="field"><label>Data do pagamento</label><div class="input">18/11/2026</div></div>
+        <div class="field"><label>Comprovante de pagamento</label>
+          <div class="drop" style="padding:12px"><span class="ic"><svg><use href="#up"/></svg></span><span><b style="color:var(--fg)">comprovante-fgts.pdf</b><br>188 KB</span><span class="badge done" style="margin-left:auto">Pronto</span></div></div>
+        <span class="btn wide">Marcar como paga</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 9. LINK DO E-MAIL (sem login) -->
+<section class="public" id="s-link">
+  <div class="bar"><div class="logo" style="color:var(--ink);padding:0">efficio<sup>®</sup></div><span class="small">Envio seguro · Efficio Contabilidade</span></div>
+  <div class="ui" style="width:760px">
+    <div class="ui-head" style="padding:22px 22px 8px"><div><p class="ui-title" style="font-size:20px">Documentos para Padaria Pão Quente Ltda.</p><p class="ui-sub">pedido de 01/11/2026 · prazo 10/11</p></div><span class="badge wait">2 de 4 recebidos</span></div>
+    <div class="req" style="padding:16px 22px"><span><span class="rt" style="display:block">Extratos bancários de outubro</span><span class="rm">Itaú e Inter</span></span><span class="btn sm"><svg><use href="#up"/></svg>Enviar arquivos</span></div>
+    <div class="req" style="padding:16px 22px"><span><span class="rt" style="display:block">Notas fiscais de compra</span><span class="rm">XML ou PDF</span></span><span class="badge done">Recebido</span>
+      <div class="files"><div class="okbox" style="width:100%"><svg><use href="#check"/></svg>Já enviado pelo portal em 04/11 por Marina Souza · 6 arquivos</div></div></div>
+    <div class="req" style="padding:16px 22px"><span><span class="rt" style="display:block">Folha de ponto de outubro</span><span class="rm">PDF ou foto</span></span><span class="badge done">Recebido</span>
+      <div class="files"><div class="okbox" style="width:100%"><svg><use href="#check"/></svg>Enviado por este link em 05/11 · 1 arquivo</div></div></div>
+    <div class="req" style="padding:16px 22px"><span><span class="rt" style="display:block">Variáveis da folha</span><span class="rm">horas extras, faltas, comissões</span></span><span style="display:flex;gap:8px"><span class="btn outline sm">Sem movimento</span><span class="btn sm"><svg><use href="#up"/></svg>Enviar arquivos</span></span></div>
+    <div class="ui-foot" style="padding:13px 22px"><span>Prazo 10/11</span><span style="display:flex;gap:6px;align-items:center"><svg><use href="#lock"/></svg>Acesse também pelo portal</span></div>
+  </div>
+</section>
+
+<!-- 10. CONVITE / LOGIN / 2 ETAPAS -->
+<section class="auth" id="s-login">
+  <div class="art"><div class="logo" style="padding:0">efficio<sup>®</sup></div><h2>Sua empresa e o escritório no <em>mesmo lugar</em>.</h2><p class="small" style="color:#94a3b8">Efficio Contabilidade · Mogi Guaçu/SP</p></div>
+  <div class="pane">
+    <div class="authcard">
+      <span class="badge doing" style="align-self:flex-start">Convite</span>
+      <p class="h1" style="font-size:28px">Convite para Padaria Pão Quente Ltda.</p>
+      <p class="sub" style="font-size:14px">Efficio Contabilidade convidou você para o portal do cliente.</p>
+      <div class="field"><label>E-mail</label><div class="input" style="background:var(--muted-surface)">marina@paoquente.com.br <svg style="color:var(--muted)"><use href="#lock"/></svg></div></div>
+      <div class="field"><label>Crie uma senha</label><div class="input focus">••••••••••••</div></div>
+      <div class="field"><label>Confirme a senha</label><div class="input">••••••••••••</div></div>
+      <span class="btn wide">Criar conta e continuar</span>
+      <p class="small" style="text-align:center">Já tem conta? <b style="color:var(--ink)">Entrar</b></p>
+    </div>
+  </div>
+</section>
+<section class="auth" id="s-2fa">
+  <div class="art"><div class="logo" style="padding:0">efficio<sup>®</sup></div><h2>Sua empresa e o escritório no <em>mesmo lugar</em>.</h2><p class="small" style="color:#94a3b8">Efficio Contabilidade · Mogi Guaçu/SP</p></div>
+  <div class="pane">
+    <div class="authcard">
+      <span class="badge" style="align-self:flex-start">Passo 2 de 2</span>
+      <p class="h1" style="font-size:28px">Verificação em duas etapas</p>
+      <div style="display:flex;gap:16px;align-items:center"><div style="width:132px;height:132px;border:1px solid var(--border);border-radius:12px;display:grid;grid-template-columns:repeat(11,1fr);padding:10px;gap:1px" id="qr"></div><p class="sub" style="font-size:13.5px">Leia o código com o Google Authenticator ou outro app e digite os 6 números.</p></div>
+      <div class="code"><span>4</span><span>8</span><span>2</span><span class="f">1</span><span></span><span></span></div>
+      <span class="btn wide">Confirmar</span>
+    </div>
+  </div>
+</section>
+
+<!-- 11. CELULAR -->
+<section class="phone" id="s-phone">
+  <div class="ph-top">
+    <div style="display:flex;justify-content:space-between;align-items:center"><div class="logo">efficio<sup>®</sup></div><span class="avatar">MS</span></div>
+    <p style="margin-top:14px;font-weight:600">Padaria Pão Quente Ltda.</p><p class="small" style="color:#94a3b8">novembro de 2026</p>
+  </div>
+  <div class="ph-body">
+    <div class="ui"><div class="callout" style="margin:12px"><span><span class="badge wait">Aguardando você</span><span class="rt" style="display:block;margin-top:5px">Extratos de outubro</span><span class="rm">prazo 10/11</span></span><span class="btn sm"><svg><use href="#cam"/></svg>Enviar</span></div></div>
+    <div class="ui"><div class="proc" style="border-top:0"><div class="line1"><span class="rt">Admissão · João Pereira</span></div><div class="prog"><i style="width:40%"></i></div><span class="rm">2 de 5 etapas · Documentos do empregado</span></div></div>
+    <div class="ui">
+      <ul class="rows">
+        <li style="border-top:0"><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="rt" style="display:block">DAS do Simples</span><span class="rm">R$ 1.248,31 · 20/11</span></span><span class="badge done">Paga</span></li>
+        <li><span class="glyph done"><svg><use href="#check"/></svg></span><span><span class="rt" style="display:block">FGTS Digital</span><span class="rm">R$ 576,00 · 20/11</span></span><span class="attach"><svg><use href="#clip"/></svg>guia</span></li>
+        <li><span class="glyph doing"></span><span><span class="rt" style="display:block">Balancete de outubro</span><span class="rm">30/11</span></span><span class="badge doing">Em andamento</span></li>
+      </ul>
+      <div class="ui-foot"><span>5 de 8 concluídas</span><span>11 documentos</span></div>
+    </div>
+  </div>
+  <nav class="tabbar">
+    <a class="on"><svg><use href="#home"/></svg>Início</a>
+    <a><svg><use href="#folder"/></svg>Documentos</a>
+    <a><span class="plus"><svg><use href="#plus"/></svg></span></a>
+    <a><svg><use href="#msg"/></svg>Solicitações</a>
+    <a><svg><use href="#users"/></svg>Empregados</a>
+  </nav>
+</section>
+
+<script>
+// sidebars
+document.querySelectorAll('.screen').forEach((s) => {
+  const t = document.getElementById('side').content.cloneNode(true);
+  t.querySelector(`[data-k="${s.dataset.nav}"]`)?.classList.add('on');
+  s.prepend(t);
+});
+// calendar (Nov 2026 starts Sunday)
+const g = document.getElementById('calgrid');
+['dom','seg','ter','qua','qui','sex','sáb'].forEach((w) => g.insertAdjacentHTML('beforeend', `<div class="wd">${w}</div>`));
+const ev = {
+  6: [['sal','Folha: holerites'],['you','Enviar extratos (pedido)']],
+  10: [['you','Prazo: extratos bancários']],
+  13: [['you','Prazo: notas de compra']],
+  16: [['pay','ISS · R$ 0,00 · sem movimento']],
+  20: [['paid','DAS · R$ 1.248,31'],['pay','FGTS · R$ 576,00'],['pay','DARF prev. · R$ 594,46']],
+  25: [['you','Variáveis da folha']],
+  30: [['sal','Adiantamento 13º']],
+};
+for (let d = 1; d <= 35; d++) {
+  const day = d <= 30 ? d : d - 30;
+  const out = d > 30;
+  const wk = (d - 1) % 7;
+  const cls = ['c', wk === 0 || wk === 6 ? 'off' : '', out ? 'out' : '', d === 18 ? 'today' : ''].join(' ');
+  const items = (!out && ev[day] || []).map(([k, t]) => `<span class="ev ${k}">${t}</span>`).join('');
+  g.insertAdjacentHTML('beforeend', `<div class="${cls}"><span class="d">${day}</span>${items}</div>`);
+}
+// fake QR
+const q = document.getElementById('qr');
+for (let i = 0; i < 121; i++) q.insertAdjacentHTML('beforeend', `<i style="background:${(i * 7 + (i % 5) * 3) % 3 === 0 || [0,1,2,11,13,22,23,24,8,9,10,19,21,30,31,32,88,89,90,99,101,110,111,112].includes(i) ? '#0a1838' : 'transparent'};border-radius:1px"></i>`);
+</script>
+</body>
+</html>
