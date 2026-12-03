@@ -78,15 +78,27 @@ document.getElementById('menuBtn').addEventListener('click', () => document.body
 document.querySelector('.main').addEventListener('click', (e) => {
   if (!e.target.closest('#menuBtn')) document.body.classList.remove('nav-open');
 });
-// menu lateral retraído (só ícones); abre ao passar o mouse ou fica fixo pelo botão
-const pin = document.getElementById('pinBtn');
-const setPin = (on) => {
-  document.body.classList.toggle('nav-pinned', on);
-  pin.setAttribute('aria-pressed', String(on));
-  pin.querySelector('.lbl').textContent = on ? 'Recolher menu' : 'Manter menu aberto';
+// menu só com ícones: a descrição aparece numa etiqueta ao passar o mouse (ou ao focar pelo teclado)
+const tip = document.createElement('div');
+tip.className = 'nav-tip';
+tip.setAttribute('role', 'tooltip');
+document.body.appendChild(tip);
+const mostrarTip = (a) => {
+  const r = a.getBoundingClientRect();
+  tip.textContent = a.dataset.tip || a.textContent.trim();
+  tip.style.left = `${r.right + 12}px`;
+  tip.style.top = `${r.top + r.height / 2}px`;
+  tip.classList.add('on');
 };
-// o menu sempre começa retraído (só ícones)
-const pinned = false;
-setPin(pinned);
-pin.addEventListener('click', () => setPin(!document.body.classList.contains('nav-pinned')));
+const esconderTip = () => tip.classList.remove('on');
+const nav = document.getElementById('nav');
+nav.addEventListener('mouseover', (e) => {
+  const a = e.target.closest('a');
+  if (a) mostrarTip(a);
+});
+nav.addEventListener('mouseleave', esconderTip);
+nav.addEventListener('focusin', (e) => e.target.closest('a') && mostrarTip(e.target.closest('a')));
+nav.addEventListener('focusout', esconderTip);
+nav.addEventListener('scroll', esconderTip);
+nav.addEventListener('click', esconderTip);
 render();
