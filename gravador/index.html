@@ -44,5 +44,5 @@ function add(blob){
   $('lista').prepend(li);$('t').textContent='00:00'}
 let dp;addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('inst').style.display='block'});
 $('inst').onclick=()=>{dp&&dp.prompt();$('inst').style.display='none'};
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
 </script></body></html>
