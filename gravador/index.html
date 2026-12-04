@@ -66,7 +66,8 @@ function stopMeter(){cancelAnimationFrame(raf);$('lvl').style.width='0';ac&&ac.c
 async function listar(){try{const v=$('mic').value,ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
  $('mic').innerHTML='<option value="">Microfone padrão</option>'+ds.filter(d=>d.deviceId!=='default'&&d.deviceId!=='communications').map((d,i)=>`<option value="${d.deviceId}">${(d.label||'Microfone '+(i+1)).replace(/[<>&"]/g,'')}</option>`).join('');$('mic').value=v;
  const vo=$('out').value,os=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audiooutput'&&d.deviceId!=='default'&&d.deviceId!=='communications');
- $('out').innerHTML='<option value="">Saída de som padrão</option>'+os.map((d,i)=>`<option value="${d.deviceId}">${(d.label||'Saída '+(i+1)).replace(/[<>&"]/g,'')}</option>`).join('');$('out').value=vo}catch(e){}}
+ $('out').innerHTML='<option value="">Saída de som padrão</option>'+os.map((d,i)=>`<option value="${d.deviceId}">${(d.label||'Saída '+(i+1)).replace(/[<>&"]/g,'')}</option>`).join('');const bt=/holl?y\s*land|lark|bluetooth|hands-?free|viva-?voz|headset|fone de ouvido|mark/i;
+ if(vo)$('out').value=vo;else{const sp=os.find(d=>d.label&&!bt.test(d.label));if(sp){$('out').value=sp.deviceId;document.querySelectorAll('audio').forEach(sink)}}}catch(e){}}
 navigator.mediaDevices&&(listar(),navigator.mediaDevices.addEventListener('devicechange',listar));
 let dp;addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('inst').style.display='block'});
 $('inst').onclick=()=>{dp&&dp.prompt();$('inst').style.display='none'};
