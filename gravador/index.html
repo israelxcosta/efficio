@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gravador de Voz</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#c81e3c">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;align-items:center;padding:24px 16px}
+h1{font-size:1.3rem;margin:0 0 16px}input{width:100%;max-width:420px;padding:12px;border-radius:10px;border:1px solid #444;background:#222;color:#eee;font-size:1rem}
+#rec{margin:24px 0 8px;width:120px;height:120px;border-radius:50%;border:0;background:#c81e3c;color:#fff;font-size:1rem;font-weight:700;cursor:pointer}
+#rec.on{animation:p 1s infinite}@keyframes p{50%{box-shadow:0 0 0 18px #c81e3c33}}
+#t{font-variant-numeric:tabular-nums;font-size:1.4rem;margin-bottom:8px}#msg{color:#f88;min-height:1.2em;text-align:center}
+#inst{display:none;margin:8px 0;padding:8px 16px;border-radius:8px;border:1px solid #c81e3c;background:none;color:#eee}
+ul{list-style:none;padding:0;width:100%;max-width:420px}li{background:#1c1c1c;border-radius:10px;padding:10px;margin:8px 0}
+li b{display:block;margin-bottom:6px;word-break:break-all}audio{width:100%}.a{display:flex;gap:8px;margin-top:6px}
+.a a,.a button{flex:1;text-align:center;padding:8px;border-radius:8px;border:0;background:#333;color:#eee;text-decoration:none;font-size:.9rem;cursor:pointer}
+</style></head><body>
+<h1>🎙️ Gravador de Voz</h1>
+<input id="nome" placeholder="Nome da gravação (ex: fala_01)">
+<button id="rec">GRAVAR</button><div id="t">00:00</div><div id="msg"></div>
+<button id="inst">Instalar app</button>
+<ul id="lista"></ul>
+<script>
+const $=id=>document.getElementById(id);let mr,chunks=[],stream,t0,tick,n=1;
+const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
+const ext=mime.includes('mp4')?'m4a':mime.includes('ogg')?'ogg':'webm';
+const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+$('rec').onclick=async()=>{
+  $('msg').textContent='';
+  if(mr&&mr.state==='recording'){mr.stop();return}
+  if(!navigator.mediaDevices||!window.MediaRecorder){$('msg').textContent='Navegador sem suporte a gravação.';return}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
+  catch(e){$('msg').textContent='Permita o acesso ao microfone.';return}
+  chunks=[];mr=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+  mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  mr.onstop=()=>{clearInterval(tick);stream.getTracks().forEach(x=>x.stop());$('rec').classList.remove('on');$('rec').textContent='GRAVAR';
+    const blob=new Blob(chunks,{type:mr.mimeType||mime||'audio/webm'});add(blob)};
+  mr.start();t0=Date.now();$('rec').classList.add('on');$('rec').textContent='PARAR';
+  tick=setInterval(()=>$('t').textContent=fmt(Math.floor((Date.now()-t0)/1000)),250)};
+function add(blob){
+  const nome=($('nome').value.trim()||'gravacao_'+String(n).padStart(2,'0')).replace(/[^\w\-]+/g,'_');n++;$('nome').value='';
+  const url=URL.createObjectURL(blob),li=document.createElement('li');
+  li.innerHTML=`<b></b><audio controls src="${url}"></audio><div class="a"><a download="${nome}.${ext}" href="${url}">Baixar</a><button>Apagar</button></div>`;
+  li.querySelector('b').textContent=`${nome}.${ext} (${$('t').textContent})`;
+  li.querySelector('button').onclick=()=>{URL.revokeObjectURL(url);li.remove()};
+  $('lista').prepend(li);$('t').textContent='00:00'}
+let dp;addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('inst').style.display='block'});
+$('inst').onclick=()=>{dp&&dp.prompt();$('inst').style.display='none'};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
