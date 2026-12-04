@@ -14,8 +14,9 @@ li b{display:block;margin-bottom:6px;word-break:break-all}audio{width:100%}.a{di
 .a a,.a button{flex:1;text-align:center;padding:8px;border-radius:8px;border:0;background:#333;color:#eee;text-decoration:none;font-size:.9rem;cursor:pointer}
 </style></head><body>
 <h1>🎙️ Gravador de Voz</h1>
+<select id="mic" style="width:100%;max-width:420px;padding:12px;border-radius:10px;background:#222;color:#eee;border:1px solid #444;font-size:1rem;margin-bottom:8px"><option value="">Microfone padrão</option></select>
 <input id="nome" placeholder="Nome da gravação (ex: fala_01)">
-<button id="rec">GRAVAR</button><div id="t">00:00</div><div id="msg"></div>
+<button id="rec">GRAVAR</button><div style="width:100%;max-width:420px;height:10px;background:#333;border-radius:5px;margin-bottom:8px"><div id="lvl" style="height:100%;width:0;background:#3c3;border-radius:5px"></div></div><div id="t">00:00</div><div id="msg"></div>
 <button id="inst">Instalar app</button>
 <ul id="lista"></ul>
 <script>
@@ -27,13 +28,15 @@ $('rec').onclick=async()=>{
   $('msg').textContent='';
   if(mr&&mr.state==='recording'){mr.stop();return}
   if(!navigator.mediaDevices||!window.MediaRecorder){$('msg').textContent='Navegador sem suporte a gravação.';return}
-  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
-  catch(e){$('msg').textContent='Permita o acesso ao microfone.';return}
+  try{const id=$('mic').value;stream=await navigator.mediaDevices.getUserMedia({audio:id?{deviceId:{exact:id}}:true})}
+  catch(e){$('msg').textContent='Erro no microfone: '+e.name+'. Verifique se está conectado e selecionado.';listar();return}
+  listar();meter(stream);
   chunks=[];mr=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
   mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
-  mr.onstop=()=>{clearInterval(tick);stream.getTracks().forEach(x=>x.stop());$('rec').classList.remove('on');$('rec').textContent='GRAVAR';
+  mr.onstop=()=>{clearInterval(tick);stopMeter();if(!chunks.length){$('msg').textContent='Nenhum áudio captado. Escolha outro microfone na lista.';stream.getTracks().forEach(x=>x.stop());$('rec').classList.remove('on');$('rec').textContent='GRAVAR';return}stream.getTracks().forEach(x=>x.stop());$('rec').classList.remove('on');$('rec').textContent='GRAVAR';
     const blob=new Blob(chunks,{type:mr.mimeType||mime||'audio/webm'});add(blob)};
-  mr.start();t0=Date.now();$('rec').classList.add('on');$('rec').textContent='PARAR';
+  mr.onerror=e=>$('msg').textContent='Erro: '+(e.error&&e.error.name);
+  mr.start(250);t0=Date.now();$('rec').classList.add('on');$('rec').textContent='PARAR';
   tick=setInterval(()=>$('t').textContent=fmt(Math.floor((Date.now()-t0)/1000)),250)};
 function add(blob){
   const nome=($('nome').value.trim()||'gravacao_'+String(n).padStart(2,'0')).replace(/[^\w\-]+/g,'_');n++;$('nome').value='';
@@ -42,6 +45,13 @@ function add(blob){
   li.querySelector('b').textContent=`${nome}.${ext} (${$('t').textContent})`;
   li.querySelector('button').onclick=()=>{URL.revokeObjectURL(url);li.remove()};
   $('lista').prepend(li);$('t').textContent='00:00'}
+let ac,raf;
+function meter(st){try{ac=new (window.AudioContext||window.webkitAudioContext)();const an=ac.createAnalyser();an.fftSize=512;ac.createMediaStreamSource(st).connect(an);const d=new Uint8Array(an.fftSize);
+ const f=()=>{an.getByteTimeDomainData(d);let m=0;for(const v of d)m=Math.max(m,Math.abs(v-128));$('lvl').style.width=Math.min(100,m*1.6)+'%';raf=requestAnimationFrame(f)};f()}catch(e){}}
+function stopMeter(){cancelAnimationFrame(raf);$('lvl').style.width='0';ac&&ac.close().catch(()=>{});ac=null}
+async function listar(){try{const v=$('mic').value,ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');
+ $('mic').innerHTML='<option value="">Microfone padrão</option>'+ds.filter(d=>d.deviceId!=='default'&&d.deviceId!=='communications').map((d,i)=>`<option value="${d.deviceId}">${(d.label||'Microfone '+(i+1)).replace(/[<>&"]/g,'')}</option>`).join('');$('mic').value=v}catch(e){}}
+navigator.mediaDevices&&(listar(),navigator.mediaDevices.addEventListener('devicechange',listar));
 let dp;addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e;$('inst').style.display='block'});
 $('inst').onclick=()=>{dp&&dp.prompt();$('inst').style.display='none'};
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
