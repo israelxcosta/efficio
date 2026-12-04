@@ -34,15 +34,21 @@ $('rec').onclick=async()=>{
   chunks=[];mr=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
   mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
   mr.onstop=()=>{clearInterval(tick);stopMeter();if(!chunks.length){$('msg').textContent='Nenhum áudio captado. Escolha outro microfone na lista.';stream.getTracks().forEach(x=>x.stop());$('rec').classList.remove('on');$('rec').textContent='GRAVAR';return}stream.getTracks().forEach(x=>x.stop());$('rec').classList.remove('on');$('rec').textContent='GRAVAR';
-    const blob=new Blob(chunks,{type:mr.mimeType||mime||'audio/webm'});add(blob)};
+    const blob=new Blob(chunks,{type:mr.mimeType||mime||'audio/webm'});toWav(blob).then(add).catch(()=>add(blob,ext))};
   mr.onerror=e=>$('msg').textContent='Erro: '+(e.error&&e.error.name);
   mr.start(250);t0=Date.now();$('rec').classList.add('on');$('rec').textContent='PARAR';
   tick=setInterval(()=>$('t').textContent=fmt(Math.floor((Date.now()-t0)/1000)),250)};
-function add(blob){
+async function toWav(blob){const c=new (window.AudioContext||window.webkitAudioContext)();try{const b=await c.decodeAudioData(await blob.arrayBuffer());
+ const ch=b.numberOfChannels,n=b.length,r=b.sampleRate,v=new DataView(new ArrayBuffer(44+n*ch*2)),w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+ w(0,'RIFF');v.setUint32(4,36+n*ch*2,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,r,true);v.setUint32(28,r*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*ch*2,true);
+ const d=[...Array(ch)].map((_,i)=>b.getChannelData(i));let o=44;for(let i=0;i<n;i++)for(let k=0;k<ch;k++){const x=Math.max(-1,Math.min(1,d[k][i]));v.setInt16(o,x<0?x*32768:x*32767,true);o+=2}
+ return new Blob([v],{type:'audio/wav'})}finally{c.close().catch(()=>{})}}
+function add(blob,ex='wav'){
   const nome=($('nome').value.trim()||'gravacao_'+String(n).padStart(2,'0')).replace(/[^\w\-]+/g,'_');n++;$('nome').value='';
   const url=URL.createObjectURL(blob),li=document.createElement('li');
-  li.innerHTML=`<b></b><audio controls src="${url}"></audio><div class="a"><a download="${nome}.${ext}" href="${url}">Baixar</a><button>Apagar</button></div>`;
-  li.querySelector('b').textContent=`${nome}.${ext} (${$('t').textContent})`;
+  li.innerHTML=`<b></b><audio controls src="${url}"></audio><div class="a"><a download="${nome}.${ex}" href="${url}">Baixar</a><button>Apagar</button></div>`;
+  li.querySelector('b').textContent=`${nome}.${ex} (${$('t').textContent})`;
+  li.querySelector('audio').onerror=()=>{$('msg').textContent='Não foi possível reproduzir. Use Baixar e abra o arquivo.'};
   li.querySelector('button').onclick=()=>{URL.revokeObjectURL(url);li.remove()};
   $('lista').prepend(li);$('t').textContent='00:00'}
 let ac,raf;
