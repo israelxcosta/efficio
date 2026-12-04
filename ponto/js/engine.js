@@ -26,7 +26,7 @@ export function defaultRules() {
     },
     noturno: { inicio: '22:00', fim: '05:00', pct: 20, horaReduzida: true, prorrogacao: true, prorrogacaoMista: false },
     // modo 'auto': hora integral (Súm. 437 I) só para fatos até 10/11/2017; depois, só o suprimido (art. 71 §4º) — Tema 23 TST
-    intrajornada: { minimoAcima6h: 60, minimoAte6h: 15, pct: 50, modo: 'auto', maximo: 120, preAssinalado: false, tolerancia: 5, eventualMaxDias: 4, pausaMinima: 0, usarHoraFicta: false },
+    intrajornada: { minimoAcima6h: 60, minimoAte6h: 15, pct: 50, modo: 'auto', maximo: 120, preAssinalado: false, tolerancia: 5, eventualMaxDias: 4, pausaMinima: 0, usarHoraFicta: false, pagarComoExtra: false },
     interjornada: { minimo: 660, pct: 50, sumula110: true, reflexoDSR: true },
     bancoHoras: { ativo: false, prazoMeses: 6 },
     dsrReflexo: true,
@@ -420,6 +420,15 @@ export function computeMonth({ employee, year, month, db, ate }) {
       d.alertas.push({ codigo: 'INTRA_SUPRIMIDO', msg: `Intervalo reduzido em ${d.intra.falta} min — reduções habituais não são toleradas (IRR Tema 14 TST)` });
     }
   }
+  // chave da regra: intervalo suprimido pago como hora extra (natureza salarial) em vez de indenização (art. 71 §4º)
+  const intraComoExtra = !!R.intrajornada.pagarComoExtra;
+  if (intraComoExtra) {
+    for (const d of active) {
+      if (!d.intra?.pago) continue;
+      d.faixas.push({ tipo: 'intra', pct: Number(R.intrajornada.pct), min: d.intra.pago });
+      d.extras += d.intra.pago;
+    }
+  }
   const sum = (k) => active.reduce((s, d) => s + (d[k] || 0), 0);
   const faixaMap = new Map();
   active.forEach((d) => d.faixas.forEach((f) => {
@@ -458,7 +467,7 @@ export function computeMonth({ employee, year, month, db, ate }) {
     const avg = d.faixas.reduce((a, f) => a + f.min * f.pct, 0) / d.extras;
     return s + (d.extrasNoturnas / 60) * hora * pctN * (avg / 100);
   }, 0));
-  const intra = round2((totais.intraPago / 60) * hora * (1 + Number(R.intrajornada.pct) / 100));
+  const intra = intraComoExtra ? 0 : round2((totais.intraPago / 60) * hora * (1 + Number(R.intrajornada.pct) / 100));
   const inter = round2((totais.interSuprimido / 60) * hora * (1 + Number(R.interjornada.pct) / 100));
   const diasDSR = dates.filter((d) => weekday(d) === 0 || findHoliday(d, db.feriados)).length;
   const diasUteis = dates.length - diasDSR;

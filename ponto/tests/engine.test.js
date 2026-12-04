@@ -255,3 +255,19 @@ test('dias fora do período apurado zeram a contagem de dias seguidos (sem falso
   const m = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto, apuracao: { a: { '2026-03': { inicio: '2026-03-01', fim: '2026-03-05' } } } }) });
   assert.ok(m.days.every((d) => !d.setimoDia));
 });
+
+test('chave: pagar intervalo suprimido como hora extra (natureza salarial, reflete no DSR)', () => {
+  const emp = { id: 'a', jornadaId: 'j1', regraId: 'r1', salario: 2200 };
+  const ponto = { a: { '2026-03-02': { marcacoes: ['08:00', '12:00', '12:30', '17:18'] } } }; // 30 min suprimidos, jornada exata
+  const ind = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto }), ate: '2026-03-02' });
+  assert.equal(ind.valores.intra, 7.5); // 0,5h x R$10 x 1,5 — indenizatório
+  assert.equal(ind.valores.dsr, 0);
+  const regras = [{ id: 'r1', ...defaultRules(), intrajornada: { ...defaultRules().intrajornada, pagarComoExtra: true } }];
+  const ext = computeMonth({ employee: emp, year: 2026, month: 3, db: baseDb({ ponto, regras }), ate: '2026-03-02' });
+  assert.equal(ext.valores.intra, 0);
+  const f = ext.totais.faixas.find((x) => x.tipo === 'intra');
+  assert.deepEqual([f.pct, f.min], [50, 30]);
+  assert.equal(ext.valores.heTotal, 7.5);
+  assert.ok(ext.valores.dsr > 0);
+  assert.equal(ext.totais.extras, 30);
+});

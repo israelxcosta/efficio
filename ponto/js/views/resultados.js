@@ -16,7 +16,7 @@ const allMonth = () => S().funcionarios.map((emp) => {
   return { emp, m };
 });
 const nivelBadge = (n) => ({ alto: 'bad', medio: 'warn', info: '' }[n] ?? '');
-const faixaLbl = (f) => `${DAY_TYPES[f.tipo] || f.tipo} ${f.pct}%`;
+const faixaLbl = (f) => `${f.tipo === 'intra' ? 'Intervalo suprimido' : DAY_TYPES[f.tipo] || f.tipo} ${f.pct}%`;
 
 // ---------------------------------------------------------------- Painel
 export function painel(el, { go }) {

@@ -289,7 +289,7 @@ export function regras(el, { render }) {
       ${Object.keys(DAY_TYPES).map((t) => `<tr><td style="width:150px">HE — ${DAY_TYPES[t]}</td><td>${fx(t)}</td></tr>`).join('')}
       <tr><td>Acumulação das faixas</td><td>${{ diaria: 'Diária', semanal: 'Semanal', mensal: 'Mensal' }[r.baseFaixas]}</td></tr>
       <tr><td>Adicional noturno</td><td>${r.noturno.pct}% · ${r.noturno.inicio}–${r.noturno.fim}${r.noturno.horaReduzida ? ' · hora reduzida' : ''}${r.noturno.prorrogacao ? ' · prorrogação' : ''}</td></tr>
-      <tr><td>Intrajornada</td><td>${r.intrajornada.minimoAcima6h} min (&gt;6h) / ${r.intrajornada.minimoAte6h} min (&gt;4h) · ${{ auto: 'por data do fato (Tema 23)', integral: 'hora integral', suprimido: 'só o suprimido' }[r.intrajornada.modo] || r.intrajornada.modo} +${r.intrajornada.pct}%</td></tr>
+      <tr><td>Intrajornada</td><td>${r.intrajornada.minimoAcima6h} min (&gt;6h) / ${r.intrajornada.minimoAte6h} min (&gt;4h) · ${{ auto: 'por data do fato (Tema 23)', integral: 'hora integral', suprimido: 'só o suprimido' }[r.intrajornada.modo] || r.intrajornada.modo} +${r.intrajornada.pct}% · ${r.intrajornada.pagarComoExtra ? '<b>pago como hora extra</b>' : 'indenizatório'}</td></tr>
       <tr><td>Interjornada</td><td>${r.interjornada.minimo / 60}h · +${r.interjornada.pct}%</td></tr>
       <tr><td>Tolerância</td><td>${r.toleranciaMarcacao} min/marcação · ${r.toleranciaDiaria} min/dia</td></tr>
       <tr><td>Banco de horas</td><td>${r.bancoHoras.ativo ? `Ativo (${r.bancoHoras.prazoMeses} meses)` : 'Não'}</td></tr>
@@ -348,6 +348,7 @@ function editRegra(r0, done) {
       <div class="field"><label>Pausas de até (min) contam como trabalho</label><input type="number" name="i_pausa" min="0" value="${r.intrajornada.pausaMinima}"></div>
       <div class="hint" style="grid-column:span 3">TST Pleno, IRR Tema 14 (2019): redução <b>eventual</b> e ínfima, de até 5 min no total, não gera pagamento; acima disso, ou se habitual, paga-se todo o período. Acima do número de dias informado, a redução é tratada como habitual. Pausas curtas não previstas em lei são tempo à disposição (Súm. 118 TST) — 0 desativa.</div></div>
       ${chk('i_ficta', r.intrajornada.usarHoraFicta, 'Considerar a hora noturna reduzida para saber se a jornada passa de 6h (corrente jurisprudencial)')}
+      <label class="switch" style="margin:.2rem 0 .7rem"><input type="checkbox" name="i_extra" role="switch" ${r.intrajornada.pagarComoExtra ? 'checked' : ''}><span class="slider" aria-hidden="true"></span><span><b>Pagar intervalo suprimido como hora extra</b><small class="hint" style="display:block;margin:0">Ligado: entra no total de HE com o adicional acima e reflete no DSR (natureza salarial). Desligado: verba indenizatória separada, sem reflexos (art. 71 §4º).</small></span></label>
       ${chk('i_pre', r.intrajornada.preAssinalado, 'Intervalo pré-assinalado quando houver só entrada e saída (CLT art. 74 §2º)')}
       <p class="hint">CCT pode reduzir para até 30 min em jornadas acima de 6h (art. 611-A III).</p></fieldset>
     <fieldset><legend>Interjornada e DSR <span class="law">CLT 66/67 · OJ 355 · Súm. 110/172</span></legend><div class="grid g2">
@@ -407,7 +408,7 @@ function editRegra(r0, done) {
         limiteJornadaDiaria: Number(d.l_j) * 60,
         dsrReflexo: !!form.dsr.checked,
         noturno: { inicio: d.n_inicio, fim: d.n_fim, pct: Number(d.n_pct), horaReduzida: !!form.n_red.checked, prorrogacao: !!form.n_pro.checked, prorrogacaoMista: !!form.n_mista.checked },
-        intrajornada: { minimoAcima6h: Number(d.i_6), minimoAte6h: Number(d.i_4), pct: Number(d.i_pct), modo: d.i_modo, maximo: Number(d.i_max), preAssinalado: !!form.i_pre.checked, tolerancia: Math.min(5, Number(d.i_tol) || 0), eventualMaxDias: Number(d.i_ev) || 0, pausaMinima: Number(d.i_pausa) || 0, usarHoraFicta: !!form.i_ficta.checked },
+        intrajornada: { minimoAcima6h: Number(d.i_6), minimoAte6h: Number(d.i_4), pct: Number(d.i_pct), modo: d.i_modo, maximo: Number(d.i_max), preAssinalado: !!form.i_pre.checked, tolerancia: Math.min(5, Number(d.i_tol) || 0), eventualMaxDias: Number(d.i_ev) || 0, pausaMinima: Number(d.i_pausa) || 0, usarHoraFicta: !!form.i_ficta.checked, pagarComoExtra: !!form.i_extra.checked },
         interjornada: { minimo: Number(d.e_min) * 60, pct: Number(d.e_pct), sumula110: !!form.e_110.checked, reflexoDSR: !!form.e_dsr.checked },
         perdaDSR: !!form.perda.checked,
         dobraSetimoDia: !!form.oj410.checked,
