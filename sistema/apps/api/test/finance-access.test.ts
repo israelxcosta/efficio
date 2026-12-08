@@ -29,6 +29,7 @@ const FINANCE_MODULES = new Set([
   'goals',
   'transactions',
   'fee-charges',
+  'service-prices',
   'fee-adjustments',
   'transfers',
   'statement',

@@ -29,6 +29,7 @@ import {
   splitExtraEmails,
 } from '@effinance/shared';
 import type { z } from 'zod';
+import { groupBy } from '../../lib/collections';
 import type { DbExecutor } from '../../db/client';
 import { clientFees, contacts, recurrences, tasks, transactions, type ClientFeeRow, type ContactRow } from '../../db/schema';
 import { today, todayIn } from '../../lib/clock';
@@ -325,8 +326,7 @@ async function summarize(db: DbExecutor, workspaceId: string, view: ClientView):
           .where(eq(clientFees.workspaceId, workspaceId))
       : Promise.resolve([]),
   ]);
-  const feesOf = new Map<string, typeof fees>();
-  for (const f of fees) feesOf.set(f.clientId, [...(feesOf.get(f.clientId) ?? []), f]);
+  const feesOf = groupBy(fees, (f) => f.clientId);
   const now = today();
   const byRegime = Object.fromEntries(TAX_REGIMES.map((r) => [r, 0])) as Record<TaxRegime, number>;
   const summary = { active: 0, inactive: 0, monthlyFees: 0, withoutCurrentFee: 0, feeExempt: 0, byRegime, averageFee: 0 };

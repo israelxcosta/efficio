@@ -328,7 +328,8 @@ interface ClientRowProps {
 /** Client row in the pattern of the task row (spec §13.1): identification, CNPJ, regime, menu. */
 function ClientRow({ client: c, docAlert, work }: ClientRowProps) {
   const navigate = useNavigate();
-  const name = c.tradeName || c.name;
+  // Inside the office the client is the razão social (owner, 08/12/2026).
+  const name = c.name;
   const href = clientPagePath('gestao', c.id);
   const canSendOnboarding = usePermissions().can('clients');
   const inactive = c.status === 'inactive';
@@ -348,11 +349,9 @@ function ClientRow({ client: c, docAlert, work }: ClientRowProps) {
             <span className={cn('mt-0.5 block truncate text-mini', docAlert.mostUrgent.deadline.bucket === 'overdue' ? 'text-danger' : 'text-warning')}>
               {mostUrgentText(docAlert.mostUrgent)}
             </span>
-          ) : (
-            <span className="mt-0.5 block truncate text-mini text-muted">
-              {inactive && c.inactivation ? `Inativo desde ${formatDateBR(c.inactivation.date)}` : c.tradeName ? c.name : TAX_REGIME_LABELS[c.taxRegime]}
-            </span>
-          )}
+          ) : inactive && c.inactivation ? (
+            <span className="mt-0.5 block truncate text-mini text-muted">{`Inativo desde ${formatDateBR(c.inactivation.date)}`}</span>
+          ) : null}
           <span className="mt-0.5 block truncate text-mini text-muted @3xl:hidden">
             <span className="tabular">{formatCNPJ(c.document)}</span>
             <span className="@2xl:hidden"> · {TAX_REGIME_LABELS[c.taxRegime]}</span>

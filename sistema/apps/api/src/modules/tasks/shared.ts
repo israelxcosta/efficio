@@ -43,8 +43,13 @@ export function myName(ctx: Pick<TaskContext, 'members' | 'userId'>): string {
   return ctx.members.get(ctx.userId)?.name ?? 'Membro';
 }
 
+/**
+ * How a client is named inside the office (tasks, reports, exports): the razão social, even when a trade
+ * name is filled (owner, 08/12/2026: "internamente usamos apenas a razão social"). Messages to the client
+ * keep their own rule.
+ */
 export function clientDisplayName(row: { name: string; tradeName: string | null }): string {
-  return row.tradeName?.trim() ? row.tradeName : row.name;
+  return row.name;
 }
 
 export function clientRef(

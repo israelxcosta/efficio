@@ -208,7 +208,8 @@ function ClientHeader({
   scoreReady: boolean;
   reworkFailed: boolean;
 }) {
-  const title = c.tradeName?.trim() || c.name;
+  // Reports name clients by the razão social (owner, 08/12/2026).
+  const title = c.name;
   const fee = fees?.current ?? c.currentFee;
   const trend = trendText(a);
   return (

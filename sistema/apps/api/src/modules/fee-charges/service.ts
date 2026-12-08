@@ -24,6 +24,7 @@ import {
   type MonthKey,
 } from '@effinance/shared';
 import type { z } from 'zod';
+import { groupBy } from '../../lib/collections';
 import type { DbExecutor } from '../../db/client';
 import { clientFees, contacts, transactions, type NewTransactionRow } from '../../db/schema';
 import { ValidationError } from '../../lib/errors';
@@ -121,8 +122,7 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
       .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.feeKind, 'fee'), eq(transactions.feeCompetence, competence))),
   ]);
   const already = new Set(billed.map((b) => b.contactId));
-  const periodsOf = new Map<string, typeof periods>();
-  for (const p of periods) periodsOf.set(p.clientId, [...(periodsOf.get(p.clientId) ?? []), p]);
+  const periodsOf = groupBy(periods, (p) => p.clientId);
 
   const display = (c: (typeof clients)[number]) => c.tradeName || c.name;
   clients.sort((a, b) => display(a).localeCompare(display(b), 'pt-BR'));

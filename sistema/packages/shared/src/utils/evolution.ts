@@ -60,7 +60,11 @@ export function clientBaseEvolution(input: {
   const feeOf = new Map(charged.map((f) => [`${f.clientId}:${f.periodIndex}`, f.amount]));
   const dated = new Map<string, { startDate: ISODate; endDate: ISODate; amount: number }[]>();
   for (const f of charged) {
-    if (f.startDate && f.endDate) dated.set(f.clientId, [...(dated.get(f.clientId) ?? []), { startDate: f.startDate, endDate: f.endDate, amount: f.amount }]);
+    if (!f.startDate || !f.endDate) continue;
+    const list = dated.get(f.clientId);
+    const item = { startDate: f.startDate, endDate: f.endDate, amount: f.amount };
+    if (list) list.push(item);
+    else dated.set(f.clientId, [item]);
   }
   /** The fee in the base of `day` (undefined: not active, or active without a registered period). */
   const feeOn = (client: EvolutionClient, day: ISODate) => {

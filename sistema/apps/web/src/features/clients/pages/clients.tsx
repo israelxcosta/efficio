@@ -176,7 +176,7 @@ export default function ClientsPage() {
   // "Ver" opens the client page; the other actions go into a "⋯" menu (table rows and phone cards
   // alike: one visible action per row, app-screens §7.8).
   const rowActions = (c: Client, layout: 'table' | 'card') => {
-    const name = c.tradeName || c.name;
+    const name = c.name;
     const table = layout === 'table';
     return (
       <div className={cn('flex items-center gap-1.5', table && 'justify-end')}>
@@ -341,7 +341,7 @@ export default function ClientsPage() {
                 <li key={c.id} className="flex flex-col gap-2 p-4">
                   <div className="flex items-start gap-3">
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-mini font-bold text-primary-soft-fg">
-                      {initials(c.tradeName || c.name)}
+                      {initials(c.name)}
                     </span>
                     <Link to={clientPagePath('financeiro', c.id)} className="min-w-0 flex-1 text-left">
                       <span
@@ -350,7 +350,7 @@ export default function ClientsPage() {
                           c.status === 'active' ? 'text-fg' : 'text-muted',
                         )}
                       >
-                        {c.tradeName || c.name}
+                        {c.name}
                       </span>
                       <span className="tabular block text-mini text-muted">
                         {formatCNPJ(c.document)}
@@ -401,7 +401,7 @@ export default function ClientsPage() {
                         <td className="px-4 py-3">
                           <Link to={clientPagePath('financeiro', c.id)} className="flex items-center gap-3 text-left">
                             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-mini font-bold text-primary-soft-fg">
-                              {initials(c.tradeName || c.name)}
+                              {initials(c.name)}
                             </span>
                             <span className="min-w-0">
                               <span
@@ -410,13 +410,9 @@ export default function ClientsPage() {
                                   c.status === 'active' ? 'text-fg' : 'text-muted',
                                 )}
                               >
-                                {c.tradeName || c.name}
+                                {c.name}
                               </span>
-                              {c.tradeName ? (
-                                <span className="block max-w-[260px] truncate text-mini text-muted">
-                                  {c.name}
-                                </span>
-                              ) : null}
+
                             </span>
                           </Link>
                         </td>
@@ -500,7 +496,7 @@ export default function ClientsPage() {
         open={Boolean(toReactivate)}
         onOpenChange={(o) => !o && setToReactivate(null)}
         title="Reativar cliente?"
-        description={`"${toReactivate?.tradeName || toReactivate?.name}" volta para a lista de clientes ativos.`}
+        description={`"${toReactivate?.name}" volta para a lista de clientes ativos.`}
         confirmLabel="Reativar"
         tone="primary"
         loading={reactivate.isPending}
@@ -518,7 +514,7 @@ export default function ClientsPage() {
         open={Boolean(toDelete)}
         onOpenChange={(o) => !o && setToDelete(null)}
         title="Excluir cliente?"
-        description={`"${toDelete?.tradeName || toDelete?.name}" e as vigências de honorários serão excluídos. Esta ação não pode ser desfeita.`}
+        description={`"${toDelete?.name}" e as vigências de honorários serão excluídos. Esta ação não pode ser desfeita.`}
         confirmLabel="Excluir"
         loading={del.isPending}
         onConfirm={async () => {

@@ -309,7 +309,8 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ClientName({ client: c, expanded, onToggle }: { client: DelinquencyClient; expanded: boolean; onToggle: () => void }) {
-  const title = collectionName(c);
+  // Reports name clients by the razão social (owner, 08/12/2026).
+  const title = c.name;
   return (
     <button type="button" onClick={onToggle} aria-expanded={expanded} className="group flex w-full min-w-0 flex-1 items-start gap-3 text-left">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-mini font-bold text-primary-soft-fg">{initials(title)}</span>
@@ -318,7 +319,6 @@ function ClientName({ client: c, expanded, onToggle }: { client: DelinquencyClie
           <span className="truncate font-semibold text-fg group-hover:underline group-hover:underline-offset-2">{title}</span>
           <ChevronDown className={cn('size-3.5 shrink-0 text-subtle transition-transform', expanded && 'rotate-180')} aria-hidden />
         </span>
-        {c.tradeName && c.tradeName.trim() !== c.name.trim() ? <span className="block truncate text-caption text-muted">{c.name}</span> : null}
         <span className="tabular block text-micro text-subtle">
           {c.document ? formatCNPJ(c.document) : 'Sem CNPJ'}
           {c.status === 'inactive' ? ' · inativo' : ''}

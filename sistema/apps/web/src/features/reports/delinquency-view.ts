@@ -12,7 +12,7 @@ export const DELINQUENCY_SORT_LABELS: Record<DelinquencySort, string> = {
   late: 'Atrasos',
 };
 
-const byName = (a: DelinquencyClient, b: DelinquencyClient) => (a.tradeName || a.name).localeCompare(b.tradeName || b.name, 'pt-BR');
+const byName = (a: DelinquencyClient, b: DelinquencyClient) => a.name.localeCompare(b.name, 'pt-BR');
 const lateShare = (c: DelinquencyClient) => (c.dueCount > 0 ? c.lateCount / c.dueCount : 0);
 
 /**
@@ -165,7 +165,7 @@ export function bandNames(clients: readonly DelinquencyClient[], risk: Delinquen
   const names = clients
     .filter((c) => c.risk === risk)
     .sort((a, b) => b.openAmount - a.openAmount || a.score - b.score)
-    .map((c) => c.tradeName?.trim() || c.name.trim());
+    .map((c) => c.name.trim());
   if (names.length === 0) return 'nenhum cliente';
   if (names.length <= max) return names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
   return `${names.slice(0, max).join(', ')} e mais ${names.length - max}`;

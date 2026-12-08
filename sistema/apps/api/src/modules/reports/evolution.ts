@@ -120,7 +120,8 @@ export async function evolutionReport(db: DbExecutor, workspaceId: string, q: Ev
     // Names are stored in clear (searchable); listed like everywhere: trade name, else the legal name.
     clients: clients.map((c) => ({
       id: c.id,
-      name: c.tradeName || c.name,
+      // Reports name clients by the razão social (owner, 08/12/2026).
+      name: c.name,
       contractStartDate: c.contractStartDate!,
       inactivatedAt: c.inactivatedAt,
       inactivationReason: c.inactivationReason,

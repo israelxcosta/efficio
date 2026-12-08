@@ -89,6 +89,10 @@ export const TENANT_TABLES = [
   // Deliveries to clients (migration 0034).
   'delivery_templates',
   'task_deliveries',
+  // 0042: Tabela de serviços, the charge of each concluded task, certificate renewal tasks.
+  'service_prices',
+  'task_charges',
+  'certificate_renewals',
   'task_delivery_events',
   // The office's Google Drive (migration 0035).
   'drive_connections',

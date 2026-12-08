@@ -33,7 +33,7 @@ describe('Carteira por risco', () => {
     const order = ['Crítico', 'Risco alto', 'Atenção', 'Baixo risco'].map((label) => list.indexOf(label));
     expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
     expect(html).toContain('R$ 6.480,00');
-    expect(html).toContain('Rota Sul e Ju Prado Design · em aberto');
+    expect(html).toContain('Transportadora Rota Sul Ltda e Juliana Prado Design · em aberto');
     expect(html).toContain('nenhum cliente');
   });
 

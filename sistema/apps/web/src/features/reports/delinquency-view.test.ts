@@ -176,9 +176,9 @@ describe('portfolio by risk', () => {
   });
 
   it('names the clients of a band, most open first', () => {
-    expect(bandNames(demo, 'critico')).toBe('Rota Sul e Ju Prado Design');
+    expect(bandNames(demo, 'critico')).toBe('Transportadora Rota Sul Ltda e Juliana Prado Design');
     expect(bandNames(demo, 'alto')).toBe('nenhum cliente');
-    expect(bandNames(demo, 'baixo')).toBe('Alicerce, Vida Saudável, Instituto Aprender e mais 4');
+    expect(bandNames(demo, 'baixo')).toBe('Construtora Alicerce, Farmácia Vida Saudável, Instituto Aprender e mais 4');
   });
 });
 

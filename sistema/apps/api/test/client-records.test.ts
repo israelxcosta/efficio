@@ -291,6 +291,9 @@ describe('client documents: substitutive list, bands and alerts', () => {
     const { ana } = await office(app);
     const editor = await member(app, ana, 'editor', 'Editora Temporária');
     const id = (await editor.post('/clients', padaria())).body.id as string;
+    // The account deletion hands open tasks to the owner first (tasks/member-handover.ts); this raw delete
+    // does the same for the certificate renewal task the save may have created in her name.
+    await admin().execute(sql`update tasks set assignee_id = ${ana.userId} where assignee_id = ${editor.userId} and status not in ('done', 'canceled')`);
     await admin().execute(sql`delete from users where id = ${editor.userId}`);
     const doc = (await ana.get(`/clients/${id}`)).body.documents[0];
     expect(doc.updatedBy).toEqual({ id: null, name: 'Usuário excluído' });
