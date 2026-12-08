@@ -4,8 +4,10 @@
 
 import { and, asc, desc, eq, ilike, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import {
+  addDays,
+  feeCovering,
   feePeriod,
-  feePeriodIndexAt,
+  twelveMonthsFrom,
   formatDateBR,
   onlyDigits,
   TASK_TIME_ZONE,
@@ -93,11 +95,14 @@ function storedExtraEmails<T extends { extraEmails?: string[] | undefined }>(inp
   return extraEmails === undefined ? rest : { ...rest, extraEmails: joinExtraEmails(extraEmails) };
 }
 
-function toFee(row: ClientFeeRow, contractStart: string): ClientFee {
+function toFee(row: ClientFeeRow): ClientFee {
   return {
     id: row.id,
     clientId: row.clientId,
-    ...feePeriod(contractStart, row.periodIndex),
+    index: row.periodIndex,
+    startDate: row.startDate,
+    endDate: row.endDate,
+    dueDay: row.dueDay,
     amount: row.amount,
     employeeFee: row.employeeFee,
     feeExempt: row.feeExempt,
@@ -115,8 +120,7 @@ function pickFees(fees: ClientFee[], client: Pick<ContactRow, 'contractStartDate
   let latest: ClientFee | null = null;
   for (const fee of fees) if (!latest || fee.index > latest.index) latest = fee;
   if (client.inactivatedAt && client.inactivatedAt < on) return { current: null, latest };
-  const index = feePeriodIndexAt(client.contractStartDate!, on);
-  return { current: fees.find((f) => f.index === index) ?? null, latest };
+  return { current: feeCovering(fees, on) ?? null, latest };
 }
 
 async function toClient(
@@ -130,7 +134,7 @@ async function toClient(
   // The accesses are never decrypted here (only their presence leaves): see fiscal.ts.
   const plain = await cipher.decryptFields(TABLE, row, CONTACT_ALL_ENCRYPTED_FIELDS);
   const contractStart = plain.contractStartDate!;
-  const fees = view.fees ? feeRows.map((f) => toFee(f, contractStart)) : [];
+  const fees = view.fees ? feeRows.map((f) => toFee(f)) : [];
   const { current, latest } = view.fees ? pickFees(fees, plain, today()) : { current: null, latest: null };
   const client: Client = {
     id: plain.id,
@@ -316,12 +320,13 @@ async function summarize(db: DbExecutor, workspaceId: string, view: ClientView):
       .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.kind, 'client'))),
     view.fees
       ? db
-          .select({ clientId: clientFees.clientId, periodIndex: clientFees.periodIndex, amount: clientFees.amount, feeExempt: clientFees.feeExempt })
+          .select({ clientId: clientFees.clientId, startDate: clientFees.startDate, endDate: clientFees.endDate, amount: clientFees.amount, feeExempt: clientFees.feeExempt })
           .from(clientFees)
           .where(eq(clientFees.workspaceId, workspaceId))
       : Promise.resolve([]),
   ]);
-  const byPeriod = new Map(fees.map((f) => [`${f.clientId}:${f.periodIndex}`, f]));
+  const feesOf = new Map<string, typeof fees>();
+  for (const f of fees) feesOf.set(f.clientId, [...(feesOf.get(f.clientId) ?? []), f]);
   const now = today();
   const byRegime = Object.fromEntries(TAX_REGIMES.map((r) => [r, 0])) as Record<TaxRegime, number>;
   const summary = { active: 0, inactive: 0, monthlyFees: 0, withoutCurrentFee: 0, feeExempt: 0, byRegime, averageFee: 0 };
@@ -332,7 +337,7 @@ async function summarize(db: DbExecutor, workspaceId: string, view: ClientView):
     }
     summary.active += 1;
     if (row.taxRegime) byRegime[row.taxRegime] += 1;
-    const fee = byPeriod.get(`${row.id}:${feePeriodIndexAt(row.contractStartDate!, now)}`);
+    const fee = feeCovering(feesOf.get(row.id) ?? [], now);
     if (fee === undefined) summary.withoutCurrentFee += 1;
     else if (fee.feeExempt) summary.feeExempt += 1;
     else summary.monthlyFees += fee.amount;
@@ -424,9 +429,29 @@ export async function updateClient(
   const values = await encryptClientInput(cipher, input);
   await assertUniqueDocument(db, workspaceId, values.documentHash, id);
   await db.update(contacts).set(values).where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, id)));
+  if (current.contractStartDate && input.contractStartDate !== current.contractStartDate) {
+    await rebaseFeePeriods(db, workspaceId, id, current.contractStartDate, input.contractStartDate);
+  }
   // Documents: the list replaces the stored one; absent keeps it (forms of earlier versions).
   if (input.documents) await replaceDocuments(db, cipher, workspaceId, id, input.documents, actor);
   return getClient(db, workspaceId, id, FULL_VIEW);
+}
+
+/**
+ * A new contract start moves the periods with it, as before 0041 — but only while every period still has
+ * its default dates: once the owner changed one by hand, the dates typed stay.
+ */
+async function rebaseFeePeriods(db: DbExecutor, workspaceId: string, clientId: string, from: string, to: string) {
+  const rows = await feeRows(db, workspaceId, clientId);
+  const untouched = rows.every((r) => {
+    const p = feePeriod(from, r.periodIndex);
+    return p.startDate === r.startDate && p.endDate === r.endDate;
+  });
+  if (!untouched) return;
+  for (const r of rows) {
+    const p = feePeriod(to, r.periodIndex);
+    await db.update(clientFees).set({ startDate: p.startDate, endDate: p.endDate }).where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.id, r.id)));
+  }
 }
 
 /**
@@ -602,33 +627,51 @@ async function getFeeOrThrow(db: DbExecutor, workspaceId: string, clientId: stri
 
 export async function listFees(db: DbExecutor, workspaceId: string, clientId: string): Promise<ClientFeesResponse> {
   const client = await getClientOrThrow(db, workspaceId, clientId);
-  const start = client.contractStartDate!;
   const rows = await feeRows(db, workspaceId, clientId);
-  const items = rows.map((r) => toFee(r, start));
+  const items = rows.map((r) => toFee(r));
+  const last = rows[0];
   return {
     current: pickFees(items, client, today()).current,
     items,
-    next: feePeriod(start, rows.length > 0 ? rows[0]!.periodIndex + 1 : 0),
+    next: { index: last ? last.periodIndex + 1 : 0, ...twelveMonthsFrom(last ? addDays(last.endDate, 1) : client.contractStartDate!) },
   };
 }
 
-/** Registers the next period: the first one starts on the contract start date. */
+/**
+ * Registers the next period: by default 12 months after the previous one (the first from the contract
+ * start). With dates typed (the pencil): a start inside the current period ends it the day before
+ * ("encerrar antecipadamente", e.g. a change of regime mid-year); a start on or before the current one's
+ * start is refused.
+ */
 export async function addFee(db: DbExecutor, workspaceId: string, clientId: string, input: FeeInput): Promise<ClientFee> {
   const client = await getClientOrThrow(db, workspaceId, clientId);
-  const start = client.contractStartDate!;
   const [last] = await feeRows(db, workspaceId, clientId);
-  const period = feePeriod(start, last ? last.periodIndex + 1 : 0);
-  if (client.status === 'inactive' && client.inactivatedAt && period.startDate > client.inactivatedAt) {
+  const startDate = input.startDate ?? (last ? addDays(last.endDate, 1) : client.contractStartDate!);
+  const endDate = input.endDate ?? twelveMonthsFrom(startDate).endDate;
+  if (endDate < startDate) throw new ValidationError('O fim da vigência deve ser depois do início');
+  if (last && startDate <= last.startDate) {
+    throw new ValidationError(`A nova vigência deve começar depois de ${formatDateBR(last.startDate)} (início da vigência anterior)`);
+  }
+  if (client.status === 'inactive' && client.inactivatedAt && startDate > client.inactivatedAt) {
     throw new ValidationError(
-      `O cliente foi inativado em ${formatDateBR(client.inactivatedAt)}: não há vigência a partir de ${formatDateBR(period.startDate)}`,
+      `O cliente foi inativado em ${formatDateBR(client.inactivatedAt)}: não há vigência a partir de ${formatDateBR(startDate)}`,
     );
+  }
+  if (last && startDate <= last.endDate) {
+    await db
+      .update(clientFees)
+      .set({ endDate: addDays(startDate, -1) })
+      .where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.id, last.id)));
   }
   const [row] = await db
     .insert(clientFees)
     .values({
       workspaceId,
       clientId,
-      periodIndex: period.index,
+      periodIndex: last ? last.periodIndex + 1 : 0,
+      startDate,
+      endDate,
+      dueDay: input.dueDay ?? last?.dueDay ?? client.feeDueDay ?? DEFAULT_FEE_DUE_DAY,
       amount: input.amount,
       employeeFee: input.employeeFee,
       discountBps: input.discountBps,
@@ -636,9 +679,10 @@ export async function addFee(db: DbExecutor, workspaceId: string, clientId: stri
       employeeFeeExempt: input.employeeFeeExempt,
     })
     .returning();
-  return toFee(row!, start);
+  return toFee(row!);
 }
 
+/** Values, due day and (the pencil) dates; the dates may not overlap the periods before and after. */
 export async function updateFee(
   db: DbExecutor,
   workspaceId: string,
@@ -646,14 +690,35 @@ export async function updateFee(
   feeId: string,
   input: FeeInput,
 ): Promise<ClientFee> {
-  const client = await getClientOrThrow(db, workspaceId, clientId);
-  await getFeeOrThrow(db, workspaceId, clientId, feeId);
+  await getClientOrThrow(db, workspaceId, clientId);
+  const fee = await getFeeOrThrow(db, workspaceId, clientId, feeId);
+  const startDate = input.startDate ?? fee.startDate;
+  const endDate = input.endDate ?? fee.endDate;
+  if (endDate < startDate) throw new ValidationError('O fim da vigência deve ser depois do início');
+  const rows = await feeRows(db, workspaceId, clientId);
+  const before = rows.find((r) => r.periodIndex === fee.periodIndex - 1);
+  const after = rows.find((r) => r.periodIndex === fee.periodIndex + 1);
+  if (before && startDate <= before.endDate) {
+    throw new ValidationError(`A vigência anterior vai até ${formatDateBR(before.endDate)}: comece depois dessa data ou ajuste a anterior`);
+  }
+  if (after && endDate >= after.startDate) {
+    throw new ValidationError(`A vigência seguinte começa em ${formatDateBR(after.startDate)}: termine antes dessa data ou ajuste a seguinte`);
+  }
   const [row] = await db
     .update(clientFees)
-    .set({ amount: input.amount, employeeFee: input.employeeFee, discountBps: input.discountBps, feeExempt: input.feeExempt, employeeFeeExempt: input.employeeFeeExempt })
+    .set({
+      startDate,
+      endDate,
+      dueDay: input.dueDay ?? fee.dueDay,
+      amount: input.amount,
+      employeeFee: input.employeeFee,
+      discountBps: input.discountBps,
+      feeExempt: input.feeExempt,
+      employeeFeeExempt: input.employeeFeeExempt,
+    })
     .where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.id, feeId)))
     .returning();
-  return toFee(row!, client.contractStartDate!);
+  return toFee(row!);
 }
 
 /** Only the most recent period can be removed: the others stay back to back. */

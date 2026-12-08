@@ -402,6 +402,13 @@ ausente na edição mantém o valor gravado (formulários antigos não apagam a 
   cria sempre a próxima vigência; só a mais recente pode ser excluída. **Vigente** = a vigência que
   contém hoje; sem ela (nova ou vencida) o cliente entra em `summary.withoutCurrentFee`
   ("reajuste pendente" na tela).
+- **Vigências com datas próprias** (migração 0041, dono em 08/12/2026): cada vigência guarda `startDate`,
+  `endDate` e `dueDay` (dia de vencimento do honorário, que saiu do cadastro do cliente). Sem datas, a nova
+  vigência ocupa 12 meses depois da anterior (a 1ª a partir do início do contrato). Com datas (o lápis):
+  uma nova vigência que começa dentro da vigente encerra a vigente na véspera (mudança de regime no meio
+  do ano); começar antes do início da vigente é recusado; editar não pode sobrepor a anterior nem a
+  seguinte. Mudar o início do contrato reposiciona as vigências só enquanto nenhuma teve as datas
+  alteradas. A cobrança mensal, o relatório de evolução, o painel e o contrato usam as datas gravadas.
 - **Resumo da lista** (`GET /clients` → `summary`, sempre do espaço inteiro, independente dos
   filtros): `active`, `inactive`, `monthlyFees` (soma dos honorários vigentes), `withoutCurrentFee`,
   `byRegime` (clientes **ativos** por regime tributário, todos os regimes presentes, zero quando não
@@ -2357,3 +2364,20 @@ no lugar das marcações `[se …]`); montagem pura e testável: `buildOnboardin
   token fixo e público (`demoOnboardingToken()`).
 - **Lacunas**: cidade aproximada do acesso; PDF (gerado no web); envio automático (o sistema só monta a
   mensagem/`wa.me`); o link antigo não pode ser exibido de novo (só o hash existe).
+
+## Tabela de serviços e renovação do certificado digital (migração 0042)
+
+- `GET /service-prices` lista cada categoria de tarefa com o preço (`amount` em centavos, ou `null` sem
+  cobrança); `PUT /service-prices/:categoryId` `{ amount }` define o preço (0 remove). Só o financeiro
+  (`financeOnly`).
+- Ao **concluir** uma tarefa com cliente cuja categoria tem preço, gera uma conta a receber do cliente
+  (`Serviços avulsos › <categoria>`, boleto, sem conta bancária) com vencimento no **próximo vencimento do
+  honorário** (dia da vigência em vigor, em dia útil). Uma vez por tarefa (`task_charges`): reabrir e
+  concluir de novo não cobra outra vez; uma cobrança excluída no financeiro não volta.
+- **Certificado digital** (documento `digital_certificate` do cliente): 10 dias antes do vencimento (ou
+  vencido há até 30 dias), cria a tarefa "Renovar certificado digital" no departamento **Societário**
+  (criado se não existir), categoria **Certificado digital**, prioridade alta, prazo 3 dias antes do
+  vencimento (nunca antes de hoje), para o primeiro membro do departamento (sem membros: quem salvou o
+  documento ou, no job diário, o dono). Roda ao salvar os documentos do cliente e no job diário das 03:00.
+  Uma tarefa por data de vencimento (`certificate_renewals`): o novo vencimento informado depois da
+  renovação gera a próxima tarefa no ciclo seguinte.

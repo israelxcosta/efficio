@@ -6,6 +6,7 @@
 //    in its tenant transaction (modules/onboarding/service.ts).
 // Each part fails on its own: an error is logged and the rest goes on. Server-only (never in the demo).
 
+import { ensureCertificateRenewals } from '../modules/service-billing/service';
 import { asc, eq } from 'drizzle-orm';
 import { addMonthKey, AUDIT_LOG_RETENTION_MONTHS_DEFAULT, dateInTimeZone, effectivePermissions, monthKey, TASK_TIME_ZONE, type MonthKey } from '@effinance/shared';
 import type { DbExecutor } from '../db/client';
@@ -134,6 +135,18 @@ async function generateAll(o: DailyJobsOptions, at: Date, competences: MonthKey[
     } catch (error) {
       failed += 1;
       o.log.error({ job: 'recurring_tasks', workspaceId: row.id, err: error }, 'recurring obligations generation failed');
+    }
+    try {
+      // Renewal tasks of the digital certificates expiring within 10 days (service-billing).
+      const canWrite = summarizeSubscription(row.subscription, o.billingEnabled, at).canWrite;
+      const members = await loadMembers(o.db, row.id);
+      const owner = [...members.values()].find((m) => m.role === 'owner');
+      if (canWrite && owner) {
+        created += await inTenant(o.db, row.id, (db, cipher) => ensureCertificateRenewals(db, cipher, row.id, today, { fallback: owner.id }));
+      }
+    } catch (error) {
+      failed += 1;
+      o.log.error({ job: 'certificate_renewals', workspaceId: row.id, err: error }, 'certificate renewal tasks failed');
     }
   }
   return { workspaces: rows.length, created, failed };

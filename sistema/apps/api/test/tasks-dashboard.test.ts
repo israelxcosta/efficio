@@ -51,8 +51,8 @@ async function seed() {
       (${ws}, ${construtora}, 'pcmso', '2027-06-30', 'Ana')`);
   // Fees: Clínica's period 1 ends 2026-11-14 (25 days), Construtora's 2026-12-09 (50 days).
   await admin().execute(sql`
-    insert into client_fees (workspace_id, client_id, period_index, amount) values
-      (${ws}, ${clinica}, 1, 150000), (${ws}, ${construtora}, 1, 320000)`);
+    insert into client_fees (workspace_id, client_id, period_index, start_date, end_date, amount) values
+      (${ws}, ${clinica}, 1, '2025-11-15', '2026-11-14', 150000), (${ws}, ${construtora}, 1, '2025-12-10', '2026-12-09', 320000)`);
   // A union whose agreement (base month November) is due within 30 days, with an active client.
   const union = await ana.post('/unions', {
     name: 'Sindicato dos Comerciários',

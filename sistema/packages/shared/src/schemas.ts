@@ -624,9 +624,17 @@ export const clientInactivationSchema = z
   .refine((v) => v.reason !== 'other' || Boolean(v.notes), { path: ['notes'], message: 'Descreva o motivo' });
 export type ClientInactivationInput = z.input<typeof clientInactivationSchema>;
 
-/** One fee period (vigência de 1 ano). The period itself is defined by the server. */
+/**
+ * One fee period (vigência). Without dates the server fills 12 months after the previous one (or from the
+ * contract start); with dates (owner, 08/12/2026: the pencil next to the period) they are used as typed —
+ * a new period starting inside the current one ends the current one the day before.
+ */
 export const clientFeeInputSchema = z
   .object({
+  startDate: isoDateSchema.optional(),
+  endDate: isoDateSchema.optional(),
+  /** Day of the month the fee falls due, in the month after the competence (moved from the client, 08/12/2026). */
+  dueDay: dayOfMonth.optional(),
   /** Honorário mensal, in cents (0 when the client is exempt). */
   amount: z.int({ message: 'Valor inválido' }).min(0, { message: 'Valor inválido' }).max(100_000_000_000, { message: 'Valor muito alto' }),
   /** Clients the office does not charge (owner, 02/12/2026): no monthly fee is generated. */
@@ -650,6 +658,7 @@ export const clientFeeInputSchema = z
     .default(0),
   })
   .refine((v) => v.feeExempt || v.amount > 0, { path: ['amount'], message: 'Informe um valor maior que zero' })
+  .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, { path: ['endDate'], message: 'O fim deve ser depois do início' })
   // Exempt: the values are zero (the server never keeps a value the client does not pay).
   .transform((v) => ({
     ...v,
@@ -1975,3 +1984,10 @@ export const contractTemplateInputSchema = z
     message: 'Nada para salvar',
   });
 export type ContractTemplateInput = z.input<typeof contractTemplateInputSchema>;
+
+/** PUT /service-prices/:categoryId — the price of a task category; 0 removes it (not charged). */
+export const servicePriceInputSchema = z.object({
+  amount: z.int({ message: 'Valor inválido' }).min(0, { message: 'Valor inválido' }).max(100_000_000_000, { message: 'Valor muito alto' }),
+});
+export type ServicePriceInput = z.infer<typeof servicePriceInputSchema>;
+export const servicePriceParamsSchema = z.object({ categoryId: idSchema });

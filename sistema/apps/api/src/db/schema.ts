@@ -670,7 +670,16 @@ export const clientFees = pgTable(
     id: id(),
     workspaceId: workspaceRef().notNull(),
     clientId: uuid().notNull(),
+    /** Order of the period (0 = 1ª vigência). */
     periodIndex: integer().notNull(),
+    /**
+     * The period's own dates (migration 0041, owner 08/12/2026): filled with 12 months after the previous
+     * one, editable (a period ended early, a new one mid-year). Inclusive.
+     */
+    startDate: calendarDate().notNull(),
+    endDate: calendarDate().notNull(),
+    /** Day the fee falls due, in the month after the competence (was the client's `fee_due_day`). */
+    dueDay: integer().notNull().default(10),
     /** Honorário mensal (cents). */
     amount: money().notNull(),
     /** Taxa por empregado (cents). */
@@ -687,6 +696,9 @@ export const clientFees = pgTable(
     tenantUnique('client_fees', t),
     uniqueIndex('client_fees_period_uq').on(t.clientId, t.periodIndex),
     check('client_fees_period_chk', sql`${t.periodIndex} >= 0`),
+    check('client_fees_dates_chk', sql`${t.endDate} >= ${t.startDate}`),
+    check('client_fees_due_day_chk', sql`${t.dueDay} between 1 and 31`),
+    index('client_fees_dates_idx').on(t.workspaceId, t.clientId, t.startDate),
     check(
       'client_fees_amount_chk',
       sql`(${t.feeExempt} and ${t.amount} = 0) or (not ${t.feeExempt} and ${t.amount} > 0)`,
@@ -2733,6 +2745,81 @@ export type TaskFlowTemplateRow = typeof taskFlowTemplates.$inferSelect;
 export type TaskFlowTemplateStepRow = typeof taskFlowTemplateSteps.$inferSelect;
 export type TaskEventRow = typeof taskEvents.$inferSelect;
 export type TaskNoteRow = typeof taskNotes.$inferSelect;
+// ---------------------------------------------------------------------------
+// Service billing (migration 0042, owner 08/12/2026): a price per task category ("Tabela de serviços");
+// concluding a task of a priced category bills its client once (task_charges). The digital certificate
+// of a client gets its renewal task 10 days before it expires (certificate_renewals: one per expiry).
+// ---------------------------------------------------------------------------
+
+export const servicePrices = pgTable(
+  'service_prices',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    categoryId: uuid().notNull(),
+    /** Price charged to the client when a task of the category is concluded (cents). */
+    amount: money().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    tenantUnique('service_prices', t),
+    uniqueIndex('service_prices_category_uq').on(t.workspaceId, t.categoryId),
+    check('service_prices_amount_chk', sql`${t.amount} > 0 and ${t.amount} <= 100000000000`),
+    foreignKey({
+      name: 'service_prices_category_fk',
+      columns: [t.workspaceId, t.categoryId],
+      foreignColumns: [taskCategories.workspaceId, taskCategories.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** The charge a concluded task generated (one per task: reopening and concluding again does not bill twice). */
+export const taskCharges = pgTable(
+  'task_charges',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    taskId: uuid().notNull(),
+    /** The receivable created (kept as a plain id: the finance may delete it). */
+    transactionId: uuid(),
+    amount: money().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    tenantUnique('task_charges', t),
+    uniqueIndex('task_charges_task_uq').on(t.workspaceId, t.taskId),
+    foreignKey({
+      name: 'task_charges_task_fk',
+      columns: [t.workspaceId, t.taskId],
+      foreignColumns: [tasks.workspaceId, tasks.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** The renewal task created for a client's digital certificate expiring on `expiresAt` (one per expiry). */
+export const certificateRenewals = pgTable(
+  'certificate_renewals',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    clientId: uuid().notNull(),
+    expiresAt: calendarDate().notNull(),
+    /** The task created (plain id: deleting the task does not bring it back). */
+    taskId: uuid(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    tenantUnique('certificate_renewals', t),
+    uniqueIndex('certificate_renewals_expiry_uq').on(t.workspaceId, t.clientId, t.expiresAt),
+    foreignKey({
+      name: 'certificate_renewals_client_fk',
+      columns: [t.workspaceId, t.clientId],
+      foreignColumns: [contacts.workspaceId, contacts.id],
+    }).onDelete('cascade'),
+  ],
+);
+
 export type ClientDocumentRow = typeof clientDocuments.$inferSelect;
 export type UnionRow = typeof unions.$inferSelect;
 export type UnionConventionRow = typeof unionConventions.$inferSelect;

@@ -6,7 +6,7 @@ import { EVOLUTION_METRICS } from '../constants';
 import type { InactivationReason } from '../constants';
 import type { ClientBaseMonth, EvolutionChange, EvolutionChurnRef, EvolutionClientRef, EvolutionComparison, EvolutionMonth } from '../types';
 import { addMonthKey, minISO, monthRange, type ISODate, type MonthKey } from './dates';
-import { feePeriodIndexAt } from './fees';
+import { feeCovering, feePeriodIndexAt } from './fees';
 
 export interface EvolutionClient {
   id: string;
@@ -22,6 +22,9 @@ export interface EvolutionFee {
   clientId: string;
   /** 0-based fee period (vigência) of the client's contract. */
   periodIndex: number;
+  /** The period's own dates (migration 0041); without them the dates derive from the contract start. */
+  startDate?: ISODate;
+  endDate?: ISODate;
   /** Monthly fee of the period, cents. */
   amount: number;
   /** Exempt from the monthly fee in the period: in the base, out of the fees and the average. */
@@ -53,10 +56,19 @@ export function clientBaseEvolution(input: {
   today: ISODate;
 }): ClientBaseMonth[] {
   const { clients, today } = input;
-  const feeOf = new Map(input.fees.filter((f) => !f.feeExempt).map((f) => [`${f.clientId}:${f.periodIndex}`, f.amount]));
+  const charged = input.fees.filter((f) => !f.feeExempt);
+  const feeOf = new Map(charged.map((f) => [`${f.clientId}:${f.periodIndex}`, f.amount]));
+  const dated = new Map<string, { startDate: ISODate; endDate: ISODate; amount: number }[]>();
+  for (const f of charged) {
+    if (f.startDate && f.endDate) dated.set(f.clientId, [...(dated.get(f.clientId) ?? []), { startDate: f.startDate, endDate: f.endDate, amount: f.amount }]);
+  }
   /** The fee in the base of `day` (undefined: not active, or active without a registered period). */
-  const feeOn = (client: EvolutionClient, day: ISODate) =>
-    activeOn(client, day) ? feeOf.get(`${client.id}:${feePeriodIndexAt(client.contractStartDate, day)}`) : undefined;
+  const feeOn = (client: EvolutionClient, day: ISODate) => {
+    if (!activeOn(client, day)) return undefined;
+    const own = dated.get(client.id);
+    if (own) return feeCovering(own, day)?.amount;
+    return feeOf.get(`${client.id}:${feePeriodIndexAt(client.contractStartDate, day)}`);
+  };
   const byName = (a: EvolutionClientRef, b: EvolutionClientRef) => a.name.localeCompare(b.name, 'pt-BR');
   const months: ClientBaseMonth[] = [];
   for (let month = input.from; month <= input.to; month = addMonthKey(month, 1)) {

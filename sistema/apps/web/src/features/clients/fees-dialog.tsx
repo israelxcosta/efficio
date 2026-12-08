@@ -2,10 +2,12 @@ import { useEffect, useId, useState } from 'react';
 import { toast } from 'sonner';
 import { CalendarRange, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
+  addDays,
   formatBRL,
   formatBps,
   formatDateBR,
   todayISO,
+  twelveMonthsFrom,
   type Client,
   type ClientFee,
   type FeePeriod,
@@ -17,6 +19,7 @@ import { ConfirmDialog, Modal } from '@/components/ui/dialog';
 import { Field, Input } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/misc';
 import { MoneyInput } from '@/components/ui/money-input';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toastError } from '@/lib/notify';
 import { cn } from '@/lib/utils';
@@ -52,6 +55,11 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
   const [hasDiscount, setHasDiscount] = useState(false);
   const [discountInput, setDiscountInput] = useState('');
   const [toDelete, setToDelete] = useState<ClientFee | null>(null);
+  // The period's dates (owner, 08/12/2026): 12 months by default; the pencil opens them for editing.
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [editDates, setEditDates] = useState(false);
+  const [dueDay, setDueDay] = useState(10);
   const discountId = useId();
   const discountBps = hasDiscount ? parsePercentToBps(discountInput) : 0;
   const today = todayISO();
@@ -73,6 +81,8 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
     setFeeExempt(latest?.feeExempt ?? false);
     setEmployeeFeeExempt(latest?.employeeFeeExempt ?? false);
     setDiscountFields(latest?.discountBps ?? 0);
+    setDueDay(latest?.dueDay ?? client?.feeDueDay ?? 10);
+    setDates(data.next);
     setEditing({ period: data.next, fee: null });
   }
 
@@ -82,7 +92,15 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
     setFeeExempt(fee.feeExempt);
     setEmployeeFeeExempt(fee.employeeFeeExempt);
     setDiscountFields(fee.discountBps);
+    setDueDay(fee.dueDay);
+    setDates(fee);
     setEditing({ period: fee, fee });
+  }
+
+  function setDates(p: FeePeriod) {
+    setStartDate(p.startDate);
+    setEndDate(p.endDate);
+    setEditDates(false);
   }
 
   function setDiscountFields(bps: number) {
@@ -100,6 +118,10 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
       toast.error('Informe o percentual do desconto (maior que 0 e menor que 100%)');
       return;
     }
+    if (editDates && (!startDate || !endDate || endDate < startDate)) {
+      toast.error('Informe o início e o fim da vigência (o fim depois do início)');
+      return;
+    }
     try {
       await save.mutateAsync({
         clientId: client.id,
@@ -110,6 +132,8 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
           discountBps: feeExempt ? 0 : (discountBps ?? 0),
           feeExempt,
           employeeFeeExempt,
+          dueDay,
+          ...(editDates ? { startDate, endDate } : {}),
         },
       });
       toast.success(editing.fee ? 'Vigência atualizada' : 'Nova vigência cadastrada');
@@ -204,10 +228,44 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
                 {editing.fee
                   ? `Editar ${ordinal(editing.period.index)}`
                   : `Nova vigência (${ordinal(editing.period.index)})`}
-                <span className="block text-mini font-normal text-muted">
-                  {periodLabel(editing.period)}
-                </span>
+                {editDates ? null : (
+                  <span className="flex items-center gap-1 text-mini font-normal text-muted">
+                    {periodLabel({ ...editing.period, startDate, endDate })}
+                    <button
+                      type="button"
+                      className="flex size-5 items-center justify-center rounded text-muted hover:bg-bg-subtle hover:text-fg"
+                      aria-label="Alterar as datas da vigência"
+                      onClick={() => setEditDates(true)}
+                    >
+                      <Pencil className="size-3" />
+                    </button>
+                  </span>
+                )}
               </p>
+              {editDates ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Início">
+                    <Input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setStartDate(value);
+                        // A new period keeps 12 months from the start typed.
+                        if (value && !editing.fee) setEndDate(twelveMonthsFrom(value).endDate);
+                      }}
+                    />
+                  </Field>
+                  <Field label="Fim" error={startDate && endDate && endDate < startDate ? 'Depois do início' : undefined}>
+                    <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                  </Field>
+                </div>
+              ) : null}
+              {!editing.fee && latest && startDate && startDate > latest.startDate && startDate <= latest.endDate ? (
+                <p className="text-mini font-medium text-warning">
+                  {`A ${ordinal(latest.index)} será encerrada em ${formatDateBR(addDays(startDate, -1))}`}
+                </p>
+              ) : null}
               <div className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3">
                 <div className="flex flex-col gap-1.5">
                   <Field label="Honorário mensal">
@@ -250,6 +308,15 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
                     aria="Desconto para pagamento até o vencimento"
                   />
                 </div>
+                <Field label="Vencimento">
+                  <Select value={String(dueDay)} onChange={(e) => setDueDay(Number(e.target.value))} aria-label="Dia de vencimento do honorário">
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d}>
+                        Dia {d}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
               </div>
               <div className="flex justify-end gap-2">
                 <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>
@@ -284,7 +351,9 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
                       <p className="flex items-center gap-2 text-body-sm font-semibold text-fg">
                         {ordinal(fee.index)} <Badge tone={status.tone}>{status.label}</Badge>
                       </p>
-                      <p className="text-mini text-muted">{periodLabel(fee)}</p>
+                      <p className="text-mini text-muted">
+                        {periodLabel(fee)} · venc. dia {fee.dueDay}
+                      </p>
                     </div>
                     <div className="text-right">
                       <p className="tabular text-body-sm font-semibold text-fg">

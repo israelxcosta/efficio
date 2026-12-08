@@ -13,7 +13,7 @@ export const feeChargeKeys = {
   employeesPreview: (feeId: string, employees: number) => ['fee-charges', 'employees', feeId, employees] as const,
 };
 
-/** Each fee falls due on its client's `feeDueDay` (client registration). */
+/** Each fee falls due on the `dueDay` of the client's fee period (Honorários; moved from the client on 08/12/2026). */
 export interface GenerateFeesParams {
   competence: MonthKey;
 }

@@ -1,4 +1,4 @@
-# Ideias e pendências (consolidado em 03/12/2026)
+# Ideias e pendências (consolidado em 03/12/2026; atualizado em 08/12/2026)
 
 Situação: **Pronto** (programado e testado) · **Desenhado** (telas feitas, aguardando aprovação) ·
 **Ideia** (conversado, sem tela) · **Arquivado** (pausado pelo dono).
@@ -26,7 +26,15 @@ Situação: **Pronto** (programado e testado) · **Desenhado** (telas feitas, ag
 | Pedido automático de documentos ao cliente (link sem login, lembretes, aviso ao responsável) | Ideia (parte do portal) |
 | "Já paguei", fila "A cobrar", destinatário por papel, ver PDF no link, "Tenho uma dúvida", resumo do mês | Ideia |
 | Página do mês por cliente, aviso de variação, selo de pontualidade, indicação, agenda assinável, mapa de risco, Wallet | Ideia (ousadas) |
-| **Painel de e-mails enviados**: cada e-mail (pendências, entregas, avaliação) registrado com tipo, destinatário, situação (enviado/falhou), erro e nova tentativa automática; aviso ao dono quando falhar; conferir o limite diário do SMTP da Hostinger | Ideia (pedido do dono, 03/12) |
+| **Painel de e-mails enviados** (Configurações › E-mails; limite de 500/dia do G Suite legado) | Pronto (v2026.12.9) |
+
+## Feito em 08/12/2026 (próxima atualização)
+| Item | Situação |
+|---|---|
+| Certificado digital: tarefa automática no Societário 10 dias antes do vencimento (prazo 3 dias antes), cobrança pela Tabela de serviços ao concluir | Pronto |
+| Dia de vencimento dos honorários na vigência (saiu do cadastro do cliente) | Pronto |
+| Vigência com datas editáveis (lápis) e encerramento antecipado ao cadastrar uma nova no meio do ano | Pronto |
+| Confirmação ao fechar o cadastro de cliente com dados preenchidos | Pronto |
 
 ## Cadastros e telas
 | Item | Situação |
@@ -50,7 +58,7 @@ os sites automaticamente, que mudam de formato sem aviso.
 | Item | Situação |
 |---|---|
 | Horas por tarefa e custo-hora | Ideia |
-| Serviços avulsos cobráveis (catálogo com preço; gera o recebível ao concluir) | Ideia |
+| Serviços avulsos cobráveis: **Tabela de serviços** (preço por categoria de tarefa; gera o recebível ao concluir, com vencimento junto do honorário) | Pronto (08/12) |
 | Rentabilidade por cliente e por colaborador | Ideia |
 | Leitura de guias em PDF (CNPJ, competência, valor, vencimento) | Ideia |
 | Cobrança com boleto/Pix e baixa automática (banco com API) | Adiado pelo dono |

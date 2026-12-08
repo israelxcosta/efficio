@@ -51,6 +51,7 @@ const ContractEditorPage = lazy(() => import('@/features/office/pages/contract-e
 const ClientContractPage = lazy(() => import('@/features/office/pages/client-contract'));
 // Yearly fee adjustment in batch (contract clause 3) and its letters.
 const FeeAdjustmentPage = lazy(() => import('@/features/fee-adjustments/pages/fee-adjustment'));
+const ServicePricesPage = lazy(() => import('@/features/service-prices/pages/service-prices'));
 const FeeAdjustmentLettersPage = lazy(() => import('@/features/fee-adjustments/pages/letters'));
 
 function NotFound() {
@@ -123,6 +124,7 @@ export const routes: RouteObject[] = [
           { path: 'cartoes', element: <CardsPage /> },
           { path: 'cartoes/:id', element: <CardDetailPage /> },
           { path: 'categorias', element: <CategoriesPage /> },
+          { path: 'tabela-de-servicos', element: <ServicePricesPage /> },
           { path: 'metas', element: <GoalsPage /> },
           { path: 'clientes', element: <ClientsPage /> },
           { path: 'clientes/:id', element: <ClientPage /> },

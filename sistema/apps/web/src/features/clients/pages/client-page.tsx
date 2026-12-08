@@ -330,8 +330,8 @@ function ClientRecord({ client: c, back }: { client: Client; back: ReactNode }) 
                 contractExtra={
                   <>
                     <RegistrationItems client={c} />
-                    {actions.finance && c.feeDueDay ? (
-                      <ProfileItem label="Vencimento do honorário">Dia {c.feeDueDay} do mês seguinte à competência</ProfileItem>
+                    {actions.finance && (c.currentFee ?? c.latestFee) ? (
+                      <ProfileItem label="Vencimento do honorário">Dia {(c.currentFee ?? c.latestFee)!.dueDay} do mês seguinte à competência</ProfileItem>
                     ) : null}
                   </>
                 }
@@ -567,7 +567,7 @@ function FinanceSection({ client: c, onFees, onContract }: { client: Client; onF
               <span className="text-warning">Sem honorário cadastrado</span>
             ) : null}
           </ProfileItem>
-          <ProfileItem label="Vencimento">{c.feeDueDay ? `Dia ${c.feeDueDay} do mês seguinte` : null}</ProfileItem>
+          <ProfileItem label="Vencimento">{(c.currentFee ?? c.latestFee) ? `Dia ${(c.currentFee ?? c.latestFee)!.dueDay} do mês seguinte` : null}</ProfileItem>
           <ProfileItem label="Cliente desde">{formatDateBR(c.contractStartDate)}</ProfileItem>
         </dl>
         <div className="flex flex-wrap gap-2 border-t border-border pt-4">

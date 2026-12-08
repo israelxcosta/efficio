@@ -172,7 +172,7 @@ describe('Gerar honorários', () => {
     expect(nov.body.created.find((x: { clientId: string }) => x.clientId === opened)).toMatchObject({ amount: 60000, dueDate: '2026-12-10' });
   });
 
-  it('follows the due day of each client, also when it changes', async () => {
+  it('follows the due day of each fee period, also when it changes (moved from the client, 08/12/2026)', async () => {
     const ids = await seedOffice();
     const client = (await c.get(`/clients/${ids.software}`)).body;
     expect(client.feeDueDay).toBe(10); // default
@@ -189,25 +189,27 @@ describe('Gerar honorários', () => {
       ['Tecnova', '2027-01-11'],
     ]);
 
-    // A new due day applies to the next generation; fees already generated keep theirs.
+    // A new due day (on the fee period) applies to the next generation; fees already generated keep theirs.
     await generate({ competence: '2026-10' });
-    const input = { ...BASE, name: 'Tecnova Soluções em Software Ltda', tradeName: 'Tecnova', document: '45.723.174/0001-10', taxRegime: 'presumed_profit', contractStartDate: '2026-01-10' };
-    const updated = await c.put(`/clients/${ids.software}`, { ...input, feeDueDay: 25 });
+    const fee = (await c.get(`/clients/${ids.software}/fees`)).body.items[0];
+    expect(fee.dueDay).toBe(10);
+    const values = { amount: fee.amount, employeeFee: fee.employeeFee, discountBps: fee.discountBps, feeExempt: fee.feeExempt, employeeFeeExempt: fee.employeeFeeExempt };
+    const updated = await c.put(`/clients/${ids.software}/fees/${fee.id}`, { ...values, dueDay: 25 });
     expect(updated.status).toBe(200);
-    expect(updated.body.feeDueDay).toBe(25);
+    expect(updated.body.dueDay).toBe(25);
     expect((await incomes()).find((t) => t.contactId === ids.software).date).toBe('2026-11-10');
     const november = await generate({ competence: '2026-11', dryRun: true });
     // 25/12 is Christmas (Friday): the next business day is Monday 28/12.
     expect(november.body.created.find((x: any) => x.clientId === ids.software).dueDate).toBe('2026-12-28');
-    for (const [feeDueDay, dueDate] of [[5, '2026-12-07'], [20, '2026-12-21'], [7, '2026-12-07']] as const) {
-      await c.put(`/clients/${ids.software}`, { ...input, feeDueDay });
+    for (const [dueDay, dueDate] of [[5, '2026-12-07'], [20, '2026-12-21'], [7, '2026-12-07']] as const) {
+      await c.put(`/clients/${ids.software}/fees/${fee.id}`, { ...values, dueDay });
       const res = await generate({ competence: '2026-11', dryRun: true });
-      expect(res.body.created.find((x: any) => x.clientId === ids.software).dueDate, String(feeDueDay)).toBe(dueDate);
+      expect(res.body.created.find((x: any) => x.clientId === ids.software).dueDate, String(dueDay)).toBe(dueDate);
     }
 
-    for (const feeDueDay of [0, 32, 1.5, '10']) {
-      const res = await c.put(`/clients/${ids.software}`, { ...input, feeDueDay });
-      expect(res.status, String(feeDueDay)).toBe(400);
+    for (const dueDay of [0, 32, 1.5, '10']) {
+      const res = await c.put(`/clients/${ids.software}/fees/${fee.id}`, { ...values, dueDay });
+      expect(res.status, String(dueDay)).toBe(400);
     }
   });
 

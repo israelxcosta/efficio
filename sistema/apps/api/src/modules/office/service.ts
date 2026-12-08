@@ -270,7 +270,7 @@ export async function clientContract(ctx: Ctx, clientId: string): Promise<Client
   const plain = await ctx.cipher.decryptFields('contacts', client, ['document', 'street', 'number', 'district', 'zipCode', 'responsibleName', 'responsibleDocument']);
   const current = fees.current;
   const fee = current
-    ? { amount: current.amount, employeeFee: current.employeeFee, dueDay: client.feeDueDay ?? 10, discountBps: current.discountBps, startDate: current.startDate, endDate: current.endDate }
+    ? { amount: current.amount, employeeFee: current.employeeFee, dueDay: current.dueDay, discountBps: current.discountBps, startDate: current.startDate, endDate: current.endDate }
     : null;
   const blocks = blocksOf(row);
 

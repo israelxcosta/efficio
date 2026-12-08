@@ -256,6 +256,8 @@ export interface ClientFee extends FeePeriod {
   /** Exempt from the monthly fee / from the fee per employee in this period. */
   feeExempt: boolean;
   employeeFeeExempt: boolean;
+  /** Day the fee falls due, in the month after the competence (08/12/2026; was the client's `feeDueDay`). */
+  dueDay: number;
   createdAt: string;
 }
 
@@ -2761,4 +2763,17 @@ export interface ClientContractResponse {
   values: Record<string, string>;
   watermark: { enabled: boolean; image: string | null };
   office: OfficeBranding;
+}
+
+/** A row of the "Tabela de serviços" (Financeiro): each task category with its price (null: not charged). */
+export interface ServicePrice {
+  categoryId: string;
+  categoryName: string;
+  color: string;
+  /** Cents; null when the category is not charged. */
+  amount: number | null;
+}
+
+export interface ServicePricesResponse {
+  items: ServicePrice[];
 }

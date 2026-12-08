@@ -5,6 +5,9 @@
 // leave in lists, searches or exports of lists — only `revealCredential`, behind its own permission,
 // a per-member limit and an audit record, decrypts one of them.
 
+import { TASK_TIME_ZONE } from '@effinance/shared';
+import { todayIn } from '../../lib/clock';
+import { ensureCertificateRenewals } from '../service-billing/service';
 import { and, asc, count, eq, inArray, notInArray, sql } from 'drizzle-orm';
 import {
   CLIENT_DOCUMENT_KIND_LABELS,
@@ -204,6 +207,8 @@ export async function replaceDocuments(
       .set({ ...values, ...who })
       .where(and(eq(clientDocuments.workspaceId, workspaceId), eq(clientDocuments.id, existing.id)));
   }
+  // A digital certificate expiring within 10 days gets its renewal task right away (also by the daily job).
+  await ensureCertificateRenewals(db, cipher, workspaceId, todayIn(TASK_TIME_ZONE), { clientId, fallback: actor.userId });
 }
 
 /** One document of the client (404 when it is not of this client and workspace). */

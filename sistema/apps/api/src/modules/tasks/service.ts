@@ -20,6 +20,7 @@
 // Every statement filters by the workspace, even after an ownership check (test/tasks-scope.test.ts);
 // free text is encrypted per field (encrypted-text.ts).
 
+import { chargeOnCompletion } from '../service-billing/service';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, sql, type SQL } from 'drizzle-orm';
 import {
   addDays,
@@ -885,7 +886,11 @@ export async function changeTaskStatus(
     // A process step leaving `done`: the next step goes back to waiting, or the change is refused (409;
     // the whole request is one transaction, so nothing above stays).
     if (leavingConclusion) await beforeStepReopens(ctx, id);
-    if (status === 'done') activated = await advanceOnCompletion(ctx, id);
+    if (status === 'done') {
+      activated = await advanceOnCompletion(ctx, id);
+      // "Tabela de serviços": a task of a priced category bills its client (once per task).
+      await chargeOnCompletion(ctx.db, ctx.workspaceId, id, ctx.today);
+    }
   }
   return {
     task: await getTaskDetail(ctx, id),

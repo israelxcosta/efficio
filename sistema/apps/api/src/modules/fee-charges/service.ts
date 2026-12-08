@@ -1,6 +1,6 @@
 // "Gerar honorários" and "+ Empregados" (migrations 0009/0010). A competence month M is billed in the
 // following month: each client gets one receivable with the fee of the period in force at the end
-// of M, due on the client's `feeDueDay` of M+1 and offering the period's discount for paying by the
+// of M, due on the period's `dueDay` of M+1 (moved from the client on 08/12/2026) and offering its discount for paying by the
 // due date. The employee charge of a generated fee is headcount × the client's employee fee of that
 // same period, as its own receivable with the fee's due date (and no discount).
 
@@ -10,7 +10,7 @@ import {
   adjustToBusinessDay,
   daysInMonth,
   FEE_CATEGORY,
-  feePeriodIndexAt,
+  feeCovering,
   monthRange,
   parseISODate,
   serviceStartDate,
@@ -49,9 +49,9 @@ export function feeDueDate(competence: MonthKey, dueDay: number): ISODate {
   return adjustToBusinessDay(toISODate(year, month, Math.min(dueDay, daysInMonth(year, month))), 'postpone');
 }
 
-/** Index of the fee period in force at the end of the competence month. */
-function periodIndexFor(contractStartDate: ISODate, competence: MonthKey): number {
-  return feePeriodIndexAt(contractStartDate, monthRange(competence).to);
+/** The fee period in force at the end of the competence month (each period keeps its own dates). */
+function periodFor<T extends { startDate: ISODate; endDate: ISODate }>(periods: readonly T[], competence: MonthKey): T | undefined {
+  return feeCovering(periods, monthRange(competence).to);
 }
 
 function employeesLabel(employees: number): string {
@@ -106,7 +106,9 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
     db
       .select({
         clientId: clientFees.clientId,
-        periodIndex: clientFees.periodIndex,
+        startDate: clientFees.startDate,
+        endDate: clientFees.endDate,
+        dueDay: clientFees.dueDay,
         amount: clientFees.amount,
         discountBps: clientFees.discountBps,
         feeExempt: clientFees.feeExempt,
@@ -119,7 +121,8 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
       .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.feeKind, 'fee'), eq(transactions.feeCompetence, competence))),
   ]);
   const already = new Set(billed.map((b) => b.contactId));
-  const periodOf = new Map(periods.map((p) => [`${p.clientId}:${p.periodIndex}`, p]));
+  const periodsOf = new Map<string, typeof periods>();
+  for (const p of periods) periodsOf.set(p.clientId, [...(periodsOf.get(p.clientId) ?? []), p]);
 
   const display = (c: (typeof clients)[number]) => c.tradeName || c.name;
   clients.sort((a, b) => display(a).localeCompare(display(b), 'pt-BR'));
@@ -137,7 +140,7 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
     else if (serviceStartDate(start, client.openedAt) > lastDay) reason = 'not_started';
     else if (client.inactivatedAt && client.inactivatedAt < firstDay) reason = 'inactive';
     else {
-      period = periodOf.get(`${client.id}:${periodIndexFor(start, competence)}`);
+      period = periodFor(periodsOf.get(client.id) ?? [], competence);
       if (!period) reason = 'no_current_fee';
       else if (period.feeExempt) reason = 'exempt';
     }
@@ -147,7 +150,7 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
         clientId: client.id,
         name,
         amount: period.amount,
-        dueDate: feeDueDate(competence, client.feeDueDay ?? DEFAULT_DUE_DAY),
+        dueDate: feeDueDate(competence, period.dueDay ?? client.feeDueDay ?? DEFAULT_DUE_DAY),
         discountBps: period.discountBps,
       });
     }
@@ -218,16 +221,13 @@ export async function setFeeEmployees(
     : [];
   if (!client?.contractStartDate) throw new ValidationError('Este honorário não está vinculado a um cliente');
 
-  const [period] = await db
-    .select({ employeeFee: clientFees.employeeFee, employeeFeeExempt: clientFees.employeeFeeExempt })
-    .from(clientFees)
-    .where(
-      and(
-        eq(clientFees.workspaceId, workspaceId),
-        eq(clientFees.clientId, fee.contactId!),
-        eq(clientFees.periodIndex, periodIndexFor(client.contractStartDate, competence)),
-      ),
-    );
+  const period = periodFor(
+    await db
+      .select({ startDate: clientFees.startDate, endDate: clientFees.endDate, employeeFee: clientFees.employeeFee, employeeFeeExempt: clientFees.employeeFeeExempt })
+      .from(clientFees)
+      .where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.clientId, fee.contactId!))),
+    competence,
+  );
   const rate = period?.employeeFee ?? 0;
   const { employees, dryRun } = input;
   const amount = rate * employees;

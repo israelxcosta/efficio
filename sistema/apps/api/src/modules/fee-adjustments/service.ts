@@ -13,7 +13,8 @@ import {
   adjustByBps,
   adjustmentNoticeDeadline,
   chosenAdjustmentIndex,
-  feePeriod,
+  addDays,
+  twelveMonthsFrom,
   indexValuesOf,
   monthRange,
   renewalPeriodIn,
@@ -314,6 +315,9 @@ export async function applyFeeAdjustment(
             workspaceId,
             clientId: p.client.id,
             periodIndex: p.period.index,
+            // The renewal follows the previous period (its own dates since 0041): 12 months after it.
+            ...twelveMonthsFrom(addDays(p.previous.endDate, 1)),
+            dueDay: p.previous.dueDay,
             amount: p.values.amount,
             employeeFee: p.values.employeeFee,
             discountBps: p.previous.discountBps,
@@ -492,8 +496,8 @@ export async function feeAdjustmentLetters(
         'district',
         'responsibleName',
       ]);
-      // Dates derive from the contract start, like every fee period (utils/fees.ts).
-      const period = feePeriod(client.contractStartDate!, fee.periodIndex);
+      // Each period keeps its own dates (migration 0041).
+      const period = { index: fee.periodIndex, startDate: fee.startDate, endDate: fee.endDate };
       return {
         clientId: client.id,
         feeId: fee.id,

@@ -68,6 +68,8 @@ interface ConfirmDialogProps {
   title: ReactNode;
   description?: ReactNode;
   confirmLabel?: string;
+  /** Label of the button that keeps things as they are (default "Cancelar"). */
+  cancelLabel?: string;
   tone?: 'danger' | 'primary';
   loading?: boolean;
   onConfirm: () => void;
@@ -79,6 +81,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Confirmar',
+  cancelLabel = 'Cancelar',
   tone = 'danger',
   loading,
   onConfirm,
@@ -92,7 +95,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancelar
+            {cancelLabel}
           </Button>
           <Button variant={tone === 'danger' ? 'danger' : 'primary'} loading={loading} onClick={onConfirm}>
             {confirmLabel}

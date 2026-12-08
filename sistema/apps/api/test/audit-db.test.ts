@@ -152,7 +152,7 @@ async function seedTenant(label: string) {
     .insert(contacts)
     .values({ workspaceId: ws, kind: 'client', name: `Cliente ${label}`, taxRegime: 'simples_nacional', simplesAnnex: 'III', contractStartDate: '2025-01-10' })
     .returning();
-  const [fee] = await db.insert(clientFees).values({ workspaceId: ws, clientId: client!.id, periodIndex: 0, amount: 90000 }).returning();
+  const [fee] = await db.insert(clientFees).values({ workspaceId: ws, clientId: client!.id, periodIndex: 0, startDate: '2026-01-01', endDate: '2026-12-31', amount: 90000 }).returning();
   const [goal] = await db
     .insert(goals)
     .values({ workspaceId: ws, name: 'Meta', targetAmount: 1000, icon: 'wallet', color: '#000000', accountId: account!.id })
@@ -563,7 +563,7 @@ describe('foreign keys never cross workspaces', () => {
       // Migration 0007: client fees.
       [
         'client_fees.client_id',
-        (tx, id) => tx.insert(clientFees).values({ workspaceId: b.ws, clientId: id, periodIndex: 5, amount: 100 }),
+        (tx, id) => tx.insert(clientFees).values({ workspaceId: b.ws, clientId: id, periodIndex: 5, startDate: '2026-01-01', endDate: '2026-12-31', amount: 100 }),
         a.client,
       ],
       [

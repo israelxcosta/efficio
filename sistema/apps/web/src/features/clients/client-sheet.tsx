@@ -40,6 +40,7 @@ import { HelpTip } from '@/components/ui/help-tip';
 import { useCepAutofill } from '@/lib/cep';
 import { fillCnae } from '@/lib/cnae';
 import { Sheet } from '@/components/ui/sheet';
+import { useDiscardGuard } from '@/components/ui/discard-guard';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Label, Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -277,13 +278,15 @@ export function ClientSheet({
     />
   );
 
+  const guard = useDiscardGuard(formState.isDirty, () => onOpenChange(false));
+
   const situationOk =
     !imported?.registrationStatus || imported.registrationStatus.toUpperCase() === 'ATIVA';
 
   return (
     <Sheet
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(o) => (o ? onOpenChange(true) : guard.requestClose())}
       title={!full ? 'Editar dados do cliente' : client ? 'Editar cliente' : 'Novo cliente'}
       description={
         full
@@ -293,7 +296,7 @@ export function ClientSheet({
       width="lg"
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={guard.requestClose}>
             Cancelar
           </Button>
           <WriteGate scope={full ? 'finance' : 'tasks'} permission={full ? undefined : 'clients'}>
@@ -510,23 +513,11 @@ export function ClientSheet({
               error={e.contractStartDate?.message}
               hint={
                 client
-                  ? 'Alterar a data reposiciona as vigências de honorários'
+                  ? 'Alterar a data reposiciona as vigências de honorários que nunca tiveram as datas alteradas'
                   : 'A primeira vigência de honorários começa nesta data'
               }
             >
               <Input type="date" {...register('contractStartDate')} />
-            </Field>
-            <Field
-              label="Vencimento do honorário"
-              error={e.feeDueDay?.message}
-            >
-              <Select {...register('feeDueDay', { valueAsNumber: true })}>
-                {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
-                  <option key={day} value={day}>
-                    Dia {day}
-                  </option>
-                ))}
-              </Select>
             </Field>
           </div>
         ) : null}
@@ -767,6 +758,7 @@ export function ClientSheet({
         )}
         <button type="submit" hidden />
       </form>
+      {guard.dialog}
     </Sheet>
   );
 }

@@ -17,6 +17,7 @@ import { creditCardRoutes } from './modules/credit-cards/routes';
 import { dashboardRoutes } from './modules/dashboard/routes';
 import { feeAdjustmentRoutes } from './modules/fee-adjustments/routes';
 import { feeChargeRoutes } from './modules/fee-charges/routes';
+import { servicePriceRoutes } from './modules/service-billing/routes';
 import { goalRoutes } from './modules/goals/routes';
 import { importRoutes } from './modules/imports/routes';
 import { openFinanceRoutes } from './modules/open-finance/routes';
@@ -40,6 +41,7 @@ export const domainRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] =
   { prefix: '/clients', plugin: clientRoutes },
   { prefix: '/transactions', plugin: transactionRoutes },
   { prefix: '/fee-charges', plugin: feeChargeRoutes },
+  { prefix: '/service-prices', plugin: servicePriceRoutes },
   { prefix: '/transfers', plugin: transferRoutes },
   { prefix: '/statement', plugin: statementRoutes },
   { prefix: '/dashboard', plugin: dashboardRoutes },

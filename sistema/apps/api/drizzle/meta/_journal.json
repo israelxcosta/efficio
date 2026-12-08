@@ -288,6 +288,20 @@
       "when": 1796319229221,
       "tag": "0040_email_log_encrypted",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796735203520,
+      "tag": "0041_fee_period_dates",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796735745126,
+      "tag": "0042_service_billing",
+      "breakpoints": true
     }
   ]
 }

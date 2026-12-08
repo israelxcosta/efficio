@@ -227,7 +227,7 @@ function ClientHeader({
             </p>
             <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
               <Fact label="Cliente desde">{formatDateBR(c.contractStartDate)}</Fact>
-              <Fact label="Vencimento">Dia {c.feeDueDay}</Fact>
+              <Fact label="Vencimento">{(c.currentFee ?? c.latestFee) ? `Dia ${(c.currentFee ?? c.latestFee)!.dueDay}` : '—'}</Fact>
               <Fact label="Honorário atual">
                 {fee ? (
                   <>

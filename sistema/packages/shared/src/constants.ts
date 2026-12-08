@@ -478,6 +478,7 @@ export const TASK_CATEGORY_DEFAULTS: readonly { name: string; icon: IconName; co
   { name: 'Alteração contratual', icon: 'book-open', color: '#7C3AED' },
   { name: 'Baixa de empresa', icon: 'store', color: '#64748B' },
   { name: 'Certidões', icon: 'shield', color: '#0F766E' },
+  { name: 'Certificado digital', icon: 'ticket', color: '#0E7490' },
   { name: 'Parcelamentos', icon: 'coins', color: '#F59E0B' },
   { name: 'Fechamento contábil', icon: 'landmark', color: '#1D4ED8' },
   { name: 'Conciliação bancária', icon: 'wallet', color: '#0369A1' },
@@ -1132,3 +1133,17 @@ export const RECURRING_TARGET_DAYS_BEFORE = 3;
 export function recurringTargetDays(period: string): number {
   return period === 'daily' ? 0 : RECURRING_TARGET_DAYS_BEFORE;
 }
+
+// ---------------------------------------------------------------------------
+// Service billing and the digital certificate's renewal (owner, 08/12/2026; migration 0042)
+// ---------------------------------------------------------------------------
+
+/** The renewal task of a client's digital certificate is created this many days before it expires. */
+export const CERTIFICATE_RENEWAL_LEAD_DAYS = 10;
+/** …due this many days before the certificate expires. */
+export const CERTIFICATE_TASK_DAYS_BEFORE = 3;
+/** Category and department of the renewal task (created when the office has none with that name). */
+export const CERTIFICATE_TASK_CATEGORY = 'Certificado digital';
+export const CERTIFICATE_TASK_DEPARTMENT = 'Societário';
+/** Income category of the charges of the "Tabela de serviços". */
+export const SERVICE_CHARGE_CATEGORY = 'Serviços avulsos';

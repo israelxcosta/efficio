@@ -20,7 +20,6 @@ import {
   deadlineBounds,
   deadlineStatus,
   diffInDays,
-  feePeriod,
   monthKey,
   monthRange,
   type ClientCompletenessField,
@@ -121,6 +120,7 @@ async function feesCard(ctx: TaskContext): Promise<NonNullable<TaskDashboardResp
     .selectDistinctOn([clientFees.clientId], {
       clientId: clientFees.clientId,
       periodIndex: clientFees.periodIndex,
+      endDate: clientFees.endDate,
       amount: clientFees.amount,
       feeExempt: clientFees.feeExempt,
       name: contacts.name,
@@ -136,7 +136,7 @@ async function feesCard(ctx: TaskContext): Promise<NonNullable<TaskDashboardResp
     // An exempt client has no fee to adjust: active everywhere, out of the fee cards.
     .filter((r) => r.contractStartDate && !r.feeExempt)
     .map((r) => {
-      const periodEnd = feePeriod(r.contractStartDate!, r.periodIndex).endDate;
+      const periodEnd = r.endDate;
       return {
         client: { id: r.clientId, name: clientDisplayName(r) },
         taxRegime: (r.taxRegime ?? 'other') as TaxRegime,

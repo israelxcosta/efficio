@@ -1,6 +1,7 @@
 // Fee periods (vigências de honorários): one year each, back to back, the first one starting on the
-// client's contract start date. Only the period index is stored; dates always derive from the
-// contract start, so changing it moves every period with it.
+// client's contract start date. Since 08/12/2026 (migration 0041) each period keeps its own dates: they
+// are filled with these 12 months and the owner may change them (a period ended early, a new one in the
+// middle of the year when the client changes regime). `feePeriod` gives the default dates.
 
 import { addDays, addMonths, parseISODate, type ISODate } from './dates';
 
@@ -26,4 +27,15 @@ export function feePeriod(contractStart: ISODate, index: number): FeePeriod {
 export function feePeriodIndexAt(contractStart: ISODate, date: ISODate): number {
   const index = parseISODate(date).year - parseISODate(contractStart).year;
   return feePeriod(contractStart, index).startDate > date ? index - 1 : index;
+}
+
+/** The default dates of a period starting on `startDate`: 12 months, the last day included. */
+export function twelveMonthsFrom(startDate: ISODate): { startDate: ISODate; endDate: ISODate } {
+  const anchor = parseISODate(startDate).day;
+  return { startDate, endDate: addDays(addMonths(startDate, 12, anchor), -1) };
+}
+
+/** The period that contains `date` (each period keeps its own dates), or undefined. */
+export function feeCovering<T extends { startDate: ISODate; endDate: ISODate }>(fees: readonly T[], date: ISODate): T | undefined {
+  return fees.find((f) => f.startDate <= date && date <= f.endDate);
 }
