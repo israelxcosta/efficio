@@ -88,6 +88,7 @@ export default function LoginPage() {
     return (
       <MfaStep
         mfaToken={mfaToken}
+        inviteToken={inviteTokenFrom(from)}
         onDone={(me) => navigate(landingPath(from, me.workspace?.role), { replace: true })}
         onBack={() => {
           setMfaToken(null);
@@ -133,7 +134,7 @@ export default function LoginPage() {
 }
 
 /** Second login step when the account has two-factor authentication enabled. */
-function MfaStep({ mfaToken, onDone, onBack }: { mfaToken: string; onDone: (me: MeResponse) => void; onBack: () => void }) {
+function MfaStep({ mfaToken, inviteToken, onDone, onBack }: { mfaToken: string; inviteToken?: string; onDone: (me: MeResponse) => void; onBack: () => void }) {
   const { verifyMfa } = useAuth();
   const [recovery, setRecovery] = useState(false);
   const [code, setCode] = useState('');
@@ -149,7 +150,7 @@ function MfaStep({ mfaToken, onDone, onBack }: { mfaToken: string; onDone: (me: 
     setSubmitting(true);
     setError(null);
     try {
-      const me = await verifyMfa({ mfaToken, code: trimmed });
+      const me = await verifyMfa({ mfaToken, code: trimmed, ...(inviteToken ? { inviteToken } : {}) });
       onDone(me);
     } catch (err) {
       // An expired challenge (5 min) can't be retried: the user has to sign in again.

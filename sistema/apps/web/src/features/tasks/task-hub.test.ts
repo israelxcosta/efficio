@@ -12,18 +12,10 @@ const can = (role: 'owner' | 'editor' | 'viewer', patch: Partial<Record<Permissi
 describe('hub: Ver (spec §2.9)', () => {
   const UUID = '0b8f3c1e-2a4d-4f6b-9c1d-123456789abc';
 
-  it('lists the three views and the four pages for an administrator', () => {
-    expect(hubViewItems(can('owner')).map((i) => i.id)).toEqual(['list', 'board', 'calendar', 'audit', 'recurring', 'regimes', 'processes']);
-    expect(hubViewItems(can('owner')).map((i) => i.label)).toEqual([
-      'Lista',
-      'Quadro',
-      'Calendário',
-      'Auditoria mensal',
-      'Tarefas recorrentes',
-      'Grupos por regime',
-      'Processos',
-    ]);
-    expect(hubViewItems(can('owner')).map((i) => i.group)).toEqual(['views', 'views', 'views', 'pages', 'pages', 'pages', 'pages']);
+  it('lists the three views and the two pages for an administrator (Auditoria and Processos are in the rail since 08/12/2026)', () => {
+    expect(hubViewItems(can('owner')).map((i) => i.id)).toEqual(['list', 'board', 'calendar', 'recurring', 'regimes']);
+    expect(hubViewItems(can('owner')).map((i) => i.label)).toEqual(['Lista', 'Quadro', 'Calendário', 'Tarefas recorrentes', 'Grupos por regime']);
+    expect(hubViewItems(can('owner')).map((i) => i.group)).toEqual(['views', 'views', 'views', 'pages', 'pages']);
   });
 
   it('hides the pages turned off for the person', () => {

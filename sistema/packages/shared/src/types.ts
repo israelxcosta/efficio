@@ -2777,3 +2777,16 @@ export interface ServicePrice {
 export interface ServicePricesResponse {
   items: ServicePrice[];
 }
+
+/** GET /tasks/registry-report — the active clients' registration, organized (replaces "Cadastro incompleto"). */
+export interface RegistryReportResponse {
+  active: number;
+  /** Clients without any pending item. */
+  complete: number;
+  pendings: { key: import('./constants').RegistryPending; count: number }[];
+  byRegime: { regime: import('./constants').TaxRegime; count: number }[];
+  items: {
+    client: { id: string; name: string; document: string | null; taxRegime: import('./constants').TaxRegime };
+    missing: import('./constants').RegistryPending[];
+  }[];
+}

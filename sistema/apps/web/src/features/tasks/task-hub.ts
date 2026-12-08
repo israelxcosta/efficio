@@ -20,14 +20,13 @@ export interface HubViewItem {
   group: 'views' | 'pages';
 }
 
+// Auditoria mensal and Processos are in the rail (owner, 08/12/2026).
 const HUB_VIEWS: (HubViewItem & { permission?: PermissionKey })[] = [
   { id: 'list', label: 'Lista', short: 'Lista', group: 'views' },
   { id: 'board', label: 'Quadro', short: 'Quadro', group: 'views' },
   { id: 'calendar', label: 'Calendário', short: 'Calendário', group: 'views' },
-  { id: 'audit', label: 'Auditoria mensal', short: 'Auditoria', group: 'pages', permission: 'page.audit' },
   { id: 'recurring', label: 'Tarefas recorrentes', short: 'Recorrentes', group: 'pages', permission: 'page.recurring' },
   { id: 'regimes', label: 'Grupos por regime', short: 'Por regime', group: 'pages', permission: 'page.recurring' },
-  { id: 'processes', label: 'Processos', short: 'Processos', group: 'pages', permission: 'page.processes' },
 ];
 
 /** Items of Ver, in order; the pages turned off for the person (spec §13.10) are not there. */

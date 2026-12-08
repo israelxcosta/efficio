@@ -245,6 +245,7 @@ export async function addDocument(
     .insert(clientDocuments)
     .values({ workspaceId, clientId, ...(await documentValues(cipher, doc)), updatedBy: actor.userId, updatedByName: actor.name })
     .returning();
+  await ensureCertificateRenewals(db, cipher, workspaceId, todayIn(TASK_TIME_ZONE), { clientId, fallback: actor.userId });
   return toClientDocument(cipher, row!, today);
 }
 
@@ -265,6 +266,7 @@ export async function updateDocument(
     .set({ ...(await documentValues(cipher, doc)), updatedBy: actor.userId, updatedByName: actor.name })
     .where(and(eq(clientDocuments.workspaceId, workspaceId), eq(clientDocuments.clientId, clientId), eq(clientDocuments.id, documentId)))
     .returning();
+  await ensureCertificateRenewals(db, cipher, workspaceId, todayIn(TASK_TIME_ZONE), { clientId, fallback: actor.userId });
   return toClientDocument(cipher, row!, today);
 }
 

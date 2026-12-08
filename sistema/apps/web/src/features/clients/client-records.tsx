@@ -170,14 +170,14 @@ export function ClientAccesses({ client: c, footer }: { client: Client; footer?:
           <div>
             <dt className="text-mini font-medium text-muted">{CLIENT_CREDENTIAL_FIELD_LABELS.simplesAccessCode}</dt>
             <dd className="mt-0.5 text-body-sm">
-              <CredentialField clientId={c.id} clientName={c.tradeName || c.name} field="simplesAccessCode" stored={c.credentials.simplesAccessCode} />
+              <CredentialField clientId={c.id} clientName={c.name} field="simplesAccessCode" stored={c.credentials.simplesAccessCode} />
             </dd>
           </div>
         ) : null}
         <div>
           <dt className="text-mini font-medium text-muted">{CLIENT_CREDENTIAL_FIELD_LABELS.accountantPassword}</dt>
           <dd className="mt-0.5 text-body-sm">
-            <CredentialField clientId={c.id} clientName={c.tradeName || c.name} field="accountantPassword" stored={c.credentials.accountantPassword} />
+            <CredentialField clientId={c.id} clientName={c.name} field="accountantPassword" stored={c.credentials.accountantPassword} />
           </dd>
         </div>
       </dl>

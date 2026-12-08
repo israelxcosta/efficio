@@ -649,3 +649,232 @@ describe('fora do escopo de login (repassar a authz): validação das rotas do r
     expect({ page: page.status, resend: resend.status }).toEqual({ page: 400, resend: 400 });
   });
 });
+
+// ---------------------------------------------------------------------------------------------------
+// auditoria 08/12/2026 — login com convite (`inviteToken`), prévia do convite e e-mail em HTML
+// ---------------------------------------------------------------------------------------------------
+
+describe('auditoria 08/12/2026 — login com convite, prévia do convite e e-mail HTML', () => {
+  const loginInvite = (email: string, password: string, inviteToken?: string, ip = '198.51.100.80') =>
+    app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: inviteToken ? { email, password, inviteToken } : { email, password },
+      headers: { 'x-forwarded-for': ip },
+    });
+  const preview = (token: string) => app.inject({ method: 'GET', url: `/api/invites/${token}` });
+  const memberIds = async (c: Client) => ((await c.get('/workspaces/current/members')).body as { userId: string }[]).map((m) => m.userId);
+
+  /** Conta criada pelo convite de `owner` (sem espaço próprio) e depois removida: fica sem nenhum espaço. */
+  async function removedMember(owner: Client, email: string): Promise<{ id: string; token: string }> {
+    const inv = await owner.post('/workspaces/current/invites', { email, role: 'editor', name: 'Removido' });
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: 'Removido', email, password: TEST_PASSWORD, acceptTerms: true, inviteToken: inviteTokenOf(inv) },
+    });
+    expect(reg.statusCode, reg.body).toBe(201);
+    const id = reg.json().user.id as string;
+    const token = reg.json().token as string;
+    expect((await owner.del(`/workspaces/current/members/${id}`)).status).toBe(204);
+    return { id, token };
+  }
+
+  it('convite inválido no login: senha errada, outro e-mail, expirado, revogado, já usado e inventado dão 401 idêntico e nada é consumido', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana.0812@teste.com');
+    const email = 'removido.0812@teste.com';
+    await removedMember(ana, email);
+    const fresh = await ana.post('/workspaces/current/invites', { email, role: 'viewer' });
+    const token = inviteTokenOf(fresh);
+
+    // Referência: e-mail sem conta.
+    const unknown = await loginInvite('ninguem.0812@teste.com', TEST_PASSWORD, token);
+    expect(unknown.statusCode).toBe(401);
+    const ref = unknown.json();
+    expect(ref.message ?? ref.error).toMatch(LOGIN_FAILED_MESSAGE);
+
+    // 1) Convite válido do próprio e-mail, mas senha errada: não aceita nem consome o convite.
+    const wrongPass = await loginInvite(email, 'SenhaErrada123', token);
+    expect([wrongPass.statusCode, wrongPass.json()]).toEqual([401, ref]);
+    expect((await preview(token)).json().accepted).toBe(false);
+
+    // 2) Convite de outro e-mail (mesmo escritório).
+    const other = await ana.post('/workspaces/current/invites', { email: 'outra.0812@teste.com', role: 'viewer' });
+    const r2 = await loginInvite(email, TEST_PASSWORD, inviteTokenOf(other));
+    expect([r2.statusCode, r2.json()]).toEqual([401, ref]);
+    expect((await preview(inviteTokenOf(other))).json().accepted).toBe(false);
+
+    // 3) Expirado.
+    const exp = await (async () => {
+      // um 2º escritório para ter outro convite pendente ao mesmo e-mail
+      const bia = await registerUser(app, 'Bia Dona', 'bia.0812@teste.com');
+      const inv = await bia.post('/workspaces/current/invites', { email, role: 'viewer' });
+      await admin().execute(sql`update workspace_invites set expires_at = now() - interval '1 minute' where id = ${inv.body.id}`);
+      return { bia, token: inviteTokenOf(inv) };
+    })();
+    const r3 = await loginInvite(email, TEST_PASSWORD, exp.token);
+    expect([r3.statusCode, r3.json()]).toEqual([401, ref]);
+
+    // 4) Revogado.
+    const carla = await registerUser(app, 'Carla Dona', 'carla.0812@teste.com');
+    const rev = await carla.post('/workspaces/current/invites', { email, role: 'viewer' });
+    expect((await carla.del(`/workspaces/current/invites/${rev.body.id}`)).status).toBe(204);
+    const r4 = await loginInvite(email, TEST_PASSWORD, inviteTokenOf(rev));
+    expect([r4.statusCode, r4.json()]).toEqual([401, ref]);
+
+    // 5) Inventado (formato válido) e 6) o convite antigo, já usado no cadastro.
+    const r5 = await loginInvite(email, TEST_PASSWORD, 'x'.repeat(43));
+    expect([r5.statusCode, r5.json()]).toEqual([401, ref]);
+    const used = (await admin().execute(sql`select count(*)::int as n from workspace_invites where email = ${email} and accepted_at is not null`)) as unknown as { rows?: { n: number }[] } | { n: number }[];
+    expect((Array.isArray(used) ? used : used.rows!)[0]!.n).toBe(1);
+
+    // Nenhuma tentativa acima criou vínculo.
+    expect((await admin().execute(sql`select 1 from workspace_members m join users u on u.id = m.user_id where u.email = ${email}`)) as unknown).toSatisfy(
+      (r: unknown) => (Array.isArray(r) ? r.length : (r as { rows: unknown[] }).rows.length) === 0,
+    );
+    expect(await memberIds(exp.bia)).toHaveLength(1);
+  });
+
+  it('convite de outro escritório para o próprio e-mail entra só nesse escritório, com o papel do convite; membro ativo não consome convite pelo login', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana2.0812@teste.com');
+    const email = 'volta.0812@teste.com';
+    const { id } = await removedMember(ana, email);
+    const bia = await registerUser(app, 'Bia Dona', 'bia2.0812@teste.com');
+    const inv = await bia.post('/workspaces/current/invites', { email, role: 'viewer' });
+    const res = await loginInvite(email, TEST_PASSWORD, inviteTokenOf(inv));
+    expect(res.statusCode, res.body).toBe(200);
+    const back = clientFor(app, res.json().token, id, email);
+    expect((await back.get('/auth/me')).body.workspace).toMatchObject({ role: 'viewer' });
+    expect(await memberIds(ana)).not.toContain(id);
+    expect(await memberIds(bia)).toContain(id);
+
+    // Já é membro: o convite de outra pessoa (ou um próprio) no login é ignorado e continua pendente.
+    const pend = await ana.post('/workspaces/current/invites', { email: 'terceira.0812@teste.com', role: 'viewer' });
+    expect((await loginInvite(email, TEST_PASSWORD, inviteTokenOf(pend))).statusCode).toBe(200);
+    expect((await preview(inviteTokenOf(pend))).json().accepted).toBe(false);
+  });
+
+  it('ACHADO N1 [Baixa] — com 2FA ligado, só a senha já aceita o convite e cria o vínculo antes da 2ª etapa (ASVS 5.0 6.4/6.8: efeito antes de concluir a autenticação)', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana3.0812@teste.com');
+    const email = 'mfa.0812@teste.com';
+    const inv0 = await ana.post('/workspaces/current/invites', { email, role: 'editor' });
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: 'Com 2FA', email, password: TEST_PASSWORD, acceptTerms: true, inviteToken: inviteTokenOf(inv0) },
+    });
+    const victim = clientFor(app, reg.json().token, reg.json().user.id, email);
+    await enableMfa(victim);
+    expect((await ana.del(`/workspaces/current/members/${victim.userId}`)).status).toBe(204);
+
+    const inv = await ana.post('/workspaces/current/invites', { email, role: 'editor' });
+    const token = inviteTokenOf(inv);
+    // Quem tem só a senha (sem o celular) e o link:
+    const res = await loginInvite(email, TEST_PASSWORD, token);
+    expect(res.json()).toMatchObject({ mfaRequired: true });
+    // A sessão não abre sem o código (correto)…
+    const bad = await verifyMfa(res.json().mfaToken, '000000', '198.51.100.80');
+    expect(bad.statusCode).not.toBe(200);
+    // …mas o convite já foi gasto e o vínculo existe. Esperado: nada muda antes do código.
+    // Obtido: { member: true, accepted: true }.
+    expect({ member: (await memberIds(ana)).includes(victim.userId), accepted: (await preview(token)).json().accepted }).toEqual({
+      member: false,
+      accepted: false,
+    });
+  });
+
+  it('corrida: dois logins simultâneos com o mesmo convite criam um só vínculo e nenhum dá 5xx', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana4.0812@teste.com');
+    const email = 'corrida.0812@teste.com';
+    const { id } = await removedMember(ana, email);
+    const inv = await ana.post('/workspaces/current/invites', { email, role: 'viewer' });
+    const token = inviteTokenOf(inv);
+    // Obtido: [200, 429, 429] — a trava por conta do checkPassword (withAttemptLock) serializa; quem chega
+    // depois da 1ª já é membro e o convite é ignorado.
+    const results = await Promise.all([1, 2, 3].map((i) => loginInvite(email, TEST_PASSWORD, token, `198.51.100.${90 + i}`)));
+    const statuses = results.map((r) => r.statusCode);
+    console.log('[auditoria 08/12] corrida login+convite:', statuses, results.map((r) => r.json().message ?? '').join(' | '));
+    expect(statuses.some((s) => s >= 500)).toBe(false);
+    expect(statuses).toContain(200);
+    expect((await memberIds(ana)).filter((u) => u === id)).toHaveLength(1);
+    const audits = await app.db.select().from(auditLogs).where(and(eq(auditLogs.action, 'member.joined'), eq(auditLogs.userId, id)));
+    // 1 do cadastro + 1 da volta
+    expect(audits).toHaveLength(2);
+  });
+
+  it('tempo: e-mail sem conta × removido com senha errada × removido com senha certa e convite inválido (mediana, sem diferença útil)', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana5.0812@teste.com');
+    const email = 'tempo.0812@teste.com';
+    await removedMember(ana, email);
+    const fake = 'y'.repeat(43);
+    const median = async (fn: () => Promise<unknown>) => {
+      const t: number[] = [];
+      for (let i = 0; i < 9; i++) {
+        const s = performance.now();
+        await fn();
+        t.push(performance.now() - s);
+      }
+      return t.sort((a, b) => a - b)[4]!;
+    };
+    // Senha certa primeiro (as falhas acumuladas travariam a conta e mudariam o caminho).
+    const rightPass = await median(() => loginInvite(email, TEST_PASSWORD, fake, '198.51.100.120'));
+    const unknown = await median(() => loginInvite('naoexiste.0812@teste.com', TEST_PASSWORD, fake, '198.51.100.121'));
+    const wrongPass = await median(() => loginInvite(email, 'SenhaErrada123', fake, '198.51.100.122'));
+    console.log('[auditoria 08/12] mediana ms', { unknown, wrongPass, rightPass });
+    // Margem larga: com outras suítes rodando juntas o ruído chega a ±30 ms e a ordem dos três muda a cada
+    // execução (medido: 86/96/80, 94/125/124, 92/73/95 ms). Pelo código, a senha certa só soma 1–2 SELECTs
+    // indexados (resolveWorkspaceFor + usableInvite) contra o INSERT de falha do caminho errado.
+    const margin = Math.max(40, 0.4 * Math.min(unknown, wrongPass, rightPass));
+    expect(Math.abs(unknown - wrongPass)).toBeLessThan(margin);
+    expect(Math.abs(rightPass - wrongPass)).toBeLessThan(margin);
+  });
+
+  it('prévia de convite pendente: `hasAccount` não revela nada que o cadastro pelo mesmo link já não revele (409)', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana6.0812@teste.com');
+    await registerUser(app, 'Existe', 'existe.0812@teste.com'); // conta de outro escritório
+    const inv = await ana.post('/workspaces/current/invites', { email: 'existe.0812@teste.com', role: 'viewer' });
+    const token = inviteTokenOf(inv);
+    expect((await preview(token)).json().hasAccount).toBe(true);
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/api/auth/register',
+      payload: { name: 'X', email: 'existe.0812@teste.com', password: TEST_PASSWORD, acceptTerms: true, inviteToken: token },
+    });
+    expect(reg.statusCode).toBe(409);
+  });
+
+  it('ACHADO N2 [Baixa] — convite já usado (ou vencido) continua abrindo para sempre e devolve e-mail, nome, quem convidou e `hasAccount` (CWE-200; token deveria morrer no uso)', async () => {
+    const ana = await registerUser(app, 'Ana Dona', 'ana7.0812@teste.com');
+    const email = 'usado.0812@teste.com';
+    const inv = await ana.post('/workspaces/current/invites', { email, role: 'viewer', name: 'Fulana de Tal' });
+    const token = inviteTokenOf(inv);
+    const alvo = await registerUser(app, 'Fulana', email);
+    expect((await alvo.post(`/invites/${token}/accept`)).status).toBe(200);
+    // Meses depois (link no histórico, encaminhado, print), o convite usado e vencido:
+    await admin().execute(sql`update workspace_invites set expires_at = now() - interval '90 days' where id = ${inv.body.id}`);
+    const res = await preview(token);
+    const body = res.statusCode === 200 ? res.json() : {};
+    // A tela "Você já faz parte" usa só `accepted` e `workspaceName`.
+    // Esperado: nenhum dado pessoal. Obtido: email, name, invitedBy e hasAccount.
+    expect(Object.keys(body).filter((k) => ['email', 'name', 'invitedBy', 'hasAccount'].includes(k))).toEqual([]);
+  });
+
+  it('e-mail do convite em HTML: nome do escritório, de quem convidou e do convidado escapados (texto, título, marca)', async () => {
+    const payload = `"><img src=x onerror=alert(1)><script>alert('x')</script>&`;
+    const ana = await registerUser(app, `Ana ${payload}`, 'ana8.0812@teste.com');
+    const office = `E"><img src=x onerror=alert(1)><script>&'`;
+    expect((await ana.put('/workspaces/current', { name: office })).status).toBe(200);
+    const res = await ana.post('/workspaces/current/invites', { email: 'html.0812@teste.com', role: 'viewer', name: `Bia ${payload}` });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const mail = outbox().find((m) => m.to === 'html.0812@teste.com')!;
+    const html = mail.html!;
+    expect(html).not.toMatch(/<img|<script|onerror=alert\(1\)>|javascript:/i);
+    expect(html).toContain('&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;&amp;');
+    expect(html).toContain('<title>Convite para a equipe E&quot;&gt;&lt;img src=x onerror=alert(1)&gt;&lt;script&gt;&amp;&#39;</title>');
+    expect(html).toContain('e&quot;&gt;&lt;img<sup'); // marca (1ª palavra, minúscula) também escapada
+    // O link do botão é só o appUrl + token (nada digitado entra no href).
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+    expect(hrefs.every((h) => h === res.body.inviteUrl)).toBe(true);
+    expect(mail.subject).not.toMatch(/[\r\n]/);
+  });
+});

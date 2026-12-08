@@ -372,6 +372,8 @@ export const mfaVerifySchema = z.object({
   mfaToken: z.string().min(10).max(2048),
   /** 6-digit TOTP code or a recovery code (xxxx-xxxx). */
   code: totpCode,
+  /** The invite of the login page (see `loginSchema.inviteToken`): accepted only after the code (audit 08/12/2026). */
+  inviteToken: z.string().trim().min(20).max(200).optional(),
 });
 export type MfaVerifyInput = z.infer<typeof mfaVerifySchema>;
 

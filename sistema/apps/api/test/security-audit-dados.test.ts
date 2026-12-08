@@ -25,7 +25,11 @@ import { executeRows } from '../src/lib/sql';
 import { documentIndex, responsibleNameIndex } from '../src/modules/contacts/service';
 import { FakeDriveProvider } from '../src/modules/drive/provider';
 import { settleOpenFinanceJobs } from '../src/modules/open-finance/webhooks';
-import { API_ROLE } from './db-roles';
+import { PGlite } from '@electric-sql/pglite';
+import postgres from 'postgres';
+import { addDays as addISODays, feePeriod, TASK_TIME_ZONE } from '@effinance/shared';
+import { todayIn } from '../src/lib/clock';
+import { ADMIN_URL, API_ROLE } from './db-roles';
 import { driveCookieOf } from './drive-helpers';
 import { admin, createAccount, createTestApp, registerUser, resetDb, TEST_PASSWORD, type Client } from './helpers';
 import { cnpj, createClient, member, myTask, ownDepartment, PDF_BASE64, workspaceOf } from './task-helpers';
@@ -863,5 +867,267 @@ describe('auditoria 03/12/2026 — registro de e-mails (0039) e LGPD', () => {
     expect(chk!.def).toContain('extra_emails');
     const publicGrants = await rows(sql`select table_name from information_schema.role_table_grants where grantee = 'PUBLIC' and table_schema = 'public'`);
     expect(publicGrants).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// auditoria 08/12/2026 — vigências com datas próprias (0041), Tabela de serviços / cobrança de tarefa /
+// renovação de certificado (0042) e LGPD
+// ---------------------------------------------------------------------------------------------------
+
+describe('auditoria 08/12/2026 — vigências com datas (0041), Tabela de serviços (0042) e LGPD', () => {
+  const NEW_TABLES = ['service_prices', 'task_charges', 'certificate_renewals'] as const;
+  const migrationFiles = async (upTo: number) =>
+    (await readdir(migrationsFolder)).filter((f) => /^\d{4}_.*\.sql$/.test(f) && Number(f.slice(0, 4)) <= upTo).sort();
+  const migrationText = (f: string) => readFile(path.join(migrationsFolder, f), 'utf8');
+
+  const WS_A = '11111111-1111-4111-8111-111111111111';
+  const WS_B = '22222222-2222-4222-8222-222222222222';
+  /** Vigências antes da 0041 (só period_index): 29/02, dia 31, sem dia de vencimento, dois escritórios. */
+  const CASES = [
+    { ws: WS_A, id: 'aaaaaaaa-0000-4000-8000-000000000001', start: '2024-02-29', dueDay: 25, periods: 5 },
+    { ws: WS_A, id: 'aaaaaaaa-0000-4000-8000-000000000002', start: '2023-01-31', dueDay: null, periods: 3 },
+    { ws: WS_B, id: 'bbbbbbbb-0000-4000-8000-000000000001', start: '2025-12-01', dueDay: 5, periods: 2 },
+  ];
+  const SEED = `
+    insert into workspaces (id, name, kind) values ('${WS_A}', 'A', 'business'), ('${WS_B}', 'B', 'business');
+    ${CASES.map(
+      (c) => `
+    select set_config('app.workspace_id', '${c.ws}', true);
+    insert into contacts (id, workspace_id, name, kind, tax_regime, contract_start_date, fee_due_day)
+      values ('${c.id}', '${c.ws}', 'Cliente ${c.start}', 'client', 'presumed_profit', '${c.start}', ${c.dueDay ?? 'null'});
+    insert into client_fees (workspace_id, client_id, period_index, amount, employee_fee)
+      select '${c.ws}', '${c.id}', g, 100000, 0 from generate_series(0, ${c.periods - 1}) g;`,
+    ).join('\n')}
+    select set_config('app.workspace_id', '', true);`;
+  const RESULT = `
+    select c.id as client_id, c.contract_start_date::text as start, c.fee_due_day, f.period_index,
+           f.start_date::text as start_date, f.end_date::text as end_date, f.due_day
+      from client_fees f join contacts c on c.workspace_id = f.workspace_id and c.id = f.client_id
+     order by c.id, f.period_index`;
+  type Backfilled = { client_id: string; start: string; fee_due_day: number | null; period_index: number; start_date: string; end_date: string; due_day: number };
+  const expected = () =>
+    CASES.flatMap((c) =>
+      Array.from({ length: c.periods }, (_, i) => {
+        const p = feePeriod(c.start, i);
+        return { client_id: c.id, period_index: i, start_date: p.startDate, end_date: p.endDate, due_day: c.dueDay ?? 10 };
+      }),
+    );
+  const strip = (r: Backfilled) => ({ client_id: r.client_id, period_index: r.period_index, start_date: r.start_date, end_date: r.end_date, due_day: r.due_day });
+
+  it('0041 no Postgres, como dono SEM superusuário (FORCE RLS, como o efficio_owner da produção): datas = feePeriod(início, índice) inclusive 29/02, due_day = contacts.fee_due_day (ou 10), NOT NULL; re-executar não apaga edição; 0042 aplica', async () => {
+    const DB = 'efficio_sec_dados_m40';
+    const OWNER = 'sec_dados_owner';
+    const su = postgres(ADMIN_URL, { max: 1, onnotice: () => {} });
+    const url = new URL(ADMIN_URL);
+    url.username = OWNER;
+    url.password = OWNER;
+    url.pathname = `/${DB}`;
+    let owner: ReturnType<typeof postgres> | undefined;
+    try {
+      await su.unsafe(`drop database if exists ${DB} with (force)`);
+      await su.unsafe(`do $$ begin if not exists (select 1 from pg_roles where rolname = '${OWNER}') then
+        create role ${OWNER} login nosuperuser nobypassrls nocreatedb nocreaterole password '${OWNER}'; end if; end $$`);
+      await su.unsafe(`grant effinance_app to ${OWNER} with admin option`);
+      await su.unsafe(`create database ${DB} owner ${OWNER} template template0`);
+      owner = postgres(url.toString(), { max: 1, onnotice: () => {} });
+      const [who] = await owner<{ su: boolean }[]>`select rolsuper as su from pg_roles where rolname = current_user`;
+      expect(who!.su).toBe(false);
+      for (const f of await migrationFiles(40)) {
+        const text = await migrationText(f);
+        await owner.begin((tx) => tx.unsafe(text));
+      }
+      await owner.begin((tx) => tx.unsafe(SEED));
+      // Sem o escritório na sessão, o dono não vê as vigências (FORCE RLS): o laço por escritório é necessário.
+      expect(await owner`select count(*)::int as n from client_fees`).toEqual([{ n: 0 }]);
+
+      const m41 = await migrationText('0041_fee_period_dates.sql');
+      await owner.begin((tx) => tx.unsafe(m41));
+      // Leitura como superusuário (sem RLS) no banco migrado.
+      const suDb = postgres(ADMIN_URL.replace(/\/[^/]*$/, `/${DB}`), { max: 1, onnotice: () => {} });
+      try {
+        const got = (await suDb.unsafe(RESULT)) as unknown as Backfilled[];
+        expect(got.map(strip)).toEqual(expected());
+        const [cols] = await suDb<{ n: number }[]>`
+          select count(*)::int as n from information_schema.columns
+           where table_name = 'client_fees' and column_name in ('start_date', 'end_date', 'due_day') and is_nullable = 'NO'`;
+        expect(cols!.n).toBe(3);
+
+        // Re-executável: uma vigência já editada (encerrada antes) não volta às datas padrão.
+        await owner.begin(async (tx) => {
+          await tx`select set_config('app.workspace_id', ${WS_B}, true)`;
+          await tx`update client_fees set end_date = '2026-05-31' where client_id = ${CASES[2]!.id} and period_index = 0`;
+        });
+        await owner.begin((tx) => tx.unsafe(m41));
+        const [edited] = (await suDb`select end_date::text as e from client_fees where client_id = ${CASES[2]!.id} and period_index = 0`) as unknown as { e: string }[];
+        expect(edited!.e).toBe('2026-05-31');
+
+        // 0042 aplica como dono não superusuário (GRANT a effinance_app incluído) e nasce com RLS forçado.
+        const m42 = await migrationText('0042_service_billing.sql');
+        await owner.begin((tx) => tx.unsafe(m42));
+        const rls = (await suDb`
+          select relname, relrowsecurity as rls, relforcerowsecurity as force from pg_class
+           where relname in ('service_prices', 'task_charges', 'certificate_renewals') order by relname`) as unknown as { relname: string; rls: boolean; force: boolean }[];
+        expect(rls.every((r) => r.rls && r.force)).toBe(true);
+        expect(rls).toHaveLength(3);
+      } finally {
+        await suDb.end();
+      }
+    } finally {
+      await owner?.end();
+      await su.unsafe(`drop database if exists ${DB} with (force)`).catch(() => {});
+      await su.end();
+    }
+  }, 120_000);
+
+  it('0041 no PGlite (demo): mesmas datas e vencimentos com dados anteriores; 0042 aplica', async () => {
+    const pg = await PGlite.create();
+    try {
+      for (const f of await migrationFiles(40)) await pg.exec((await migrationText(f)).replaceAll('--> statement-breakpoint', ''));
+      await pg.exec(SEED);
+      await pg.exec((await migrationText('0041_fee_period_dates.sql')).replaceAll('--> statement-breakpoint', ''));
+      const got = (await pg.query<Backfilled>(RESULT)).rows;
+      expect(got.map(strip)).toEqual(expected());
+      await pg.exec((await migrationText('0042_service_billing.sql')).replaceAll('--> statement-breakpoint', ''));
+      const t = await pg.query<{ n: number }>(`select count(*)::int as n from pg_class where relname in ('service_prices', 'task_charges', 'certificate_renewals') and relforcerowsecurity`);
+      expect(t.rows[0]!.n).toBe(3);
+    } finally {
+      await pg.close();
+    }
+  }, 120_000);
+
+  it('0042 no catálogo: ENABLE + FORCE, uma política (USING = WITH CHECK, fail closed), CRUD só a effinance_app, nada ao login da API nem a PUBLIC, FKs compostas em cascata, sem coluna de texto (sem dado pessoal)', async () => {
+    const policy = "(workspace_id = (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid)";
+    for (const table of NEW_TABLES) {
+      const [t] = await rows<{ rls: boolean; force: boolean }>(sql`
+        select relrowsecurity as rls, relforcerowsecurity as force from pg_class where oid = ${`public.${table}`}::regclass`);
+      expect(t, table).toEqual({ rls: true, force: true });
+      const pols = await rows<{ qual: string; chk: string; cmd: string; roles: string }>(sql`
+        select pg_get_expr(polqual, polrelid) as qual, pg_get_expr(polwithcheck, polrelid) as chk, polcmd::text as cmd, polroles::text as roles
+          from pg_policy where polrelid = ${`public.${table}`}::regclass`);
+      expect(pols, table).toEqual([{ qual: policy, chk: policy, cmd: '*', roles: '{0}' }]);
+      const grants = await rows<{ grantee: string; privs: string }>(sql`
+        select grantee, string_agg(privilege_type, ',' order by privilege_type) as privs from information_schema.role_table_grants
+         where table_schema = 'public' and table_name = ${table} and grantee <> current_user group by grantee order by grantee`);
+      expect(grants, table).toEqual([{ grantee: 'effinance_app', privs: 'DELETE,INSERT,SELECT,UPDATE' }]);
+      const types = await rows<{ column_name: string; data_type: string }>(sql`
+        select column_name, data_type from information_schema.columns where table_schema = 'public' and table_name = ${table}`);
+      expect(types.filter((c) => !['uuid', 'date', 'bigint', 'timestamp with time zone'].includes(c.data_type)), table).toEqual([]);
+    }
+    const fks = await rows<{ t: string; def: string }>(sql`
+      select conrelid::regclass::text as t, pg_get_constraintdef(oid) as def from pg_constraint
+       where contype = 'f' and conrelid::regclass::text in ('service_prices', 'task_charges', 'certificate_renewals') order by 1, 2`);
+    expect(fks.map((f) => `${f.t}: ${f.def}`)).toEqual([
+      'certificate_renewals: FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE',
+      'certificate_renewals: FOREIGN KEY (workspace_id, client_id) REFERENCES contacts(workspace_id, id) ON DELETE CASCADE',
+      'service_prices: FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE',
+      'service_prices: FOREIGN KEY (workspace_id, category_id) REFERENCES task_categories(workspace_id, id) ON DELETE CASCADE',
+      'task_charges: FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE',
+      'task_charges: FOREIGN KEY (workspace_id, task_id) REFERENCES tasks(workspace_id, id) ON DELETE CASCADE',
+    ]);
+    // A migração não concede nada a PUBLIC nem ao login, sem SECURITY DEFINER / DISABLE / BYPASSRLS.
+    const text = (await migrationText('0042_service_billing.sql')).replace(/--.*$/gm, '');
+    expect(text).not.toMatch(/SECURITY DEFINER|DISABLE ROW LEVEL|NO FORCE|BYPASSRLS|TO PUBLIC|effinance_api|TO efficio\b/i);
+    expect(text.match(/GRANT [^;]+;/g)).toEqual(NEW_TABLES.map(() => expect.stringMatching(/^GRANT SELECT, INSERT, UPDATE, DELETE ON "\w+" TO effinance_app;$/)));
+  });
+
+  /** An office whose client's certificate expires in 7 days (renewal task), priced and concluded (charge). */
+  async function billedOffice(name: string, doc: string) {
+    const owner = await registerUser(app, name);
+    const ws = await workspaceOf(owner);
+    const today = todayIn(TASK_TIME_ZONE);
+    const res = await owner.post('/clients', {
+      name: `${name} Cliente Ltda`, document: doc, taxRegime: 'presumed_profit', contractStartDate: '2025-01-01', openedAt: '2020-01-01',
+      documents: [{ kind: 'digital_certificate', expiresAt: addISODays(today, 7), customName: null, note: 'A1' }],
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const client = res.body.id as string;
+    const cert = ((await owner.get('/service-prices')).body.items as { categoryId: string; categoryName: string }[]).find((i) => i.categoryName === 'Certificado digital')!;
+    expect((await owner.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 })).status).toBe(200);
+    const [task] = await rows<{ id: string }>(sql`select id from tasks where client_id = ${client}`);
+    expect(task, 'tarefa de renovação criada').toBeDefined();
+    expect((await owner.patch(`/tasks/${task!.id}/status`, { status: 'done' })).status).toBe(200);
+    const [charge] = await rows<{ id: string; transaction_id: string }>(sql`select id, transaction_id from task_charges where task_id = ${task!.id}`);
+    const [price] = await rows<{ id: string }>(sql`select id from service_prices where workspace_id = ${ws}`);
+    const [renewal] = await rows<{ id: string; task_id: string }>(sql`select id, task_id from certificate_renewals where client_id = ${client}`);
+    expect(charge?.transaction_id).toBeTruthy();
+    expect(renewal?.task_id).toBe(task!.id);
+    return { owner, ws, client, taskId: task!.id, categoryId: cert.categoryId, chargeId: charge!.id, txId: charge!.transaction_id, priceId: price!.id, renewalId: renewal!.id };
+  }
+
+  const asApp = <T>(ws: string, fn: (tx: Parameters<Parameters<App['db']['transaction']>[0]>[0]) => Promise<T>) =>
+    app.db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('role', 'effinance_app', true)`);
+      await tx.execute(sql`select set_config('app.workspace_id', ${ws}, true)`);
+      return fn(tx);
+    });
+
+  it('como effinance_app: A não vê nem grava linhas de B nas três tabelas; FK composta recusa categoria, tarefa e cliente de B; task_charges.transaction_id aceita id de lançamento de outro escritório (sem FK, ninguém o lê)', async () => {
+    const a = await billedOffice('Escritório A', '11.222.333/0001-81');
+    const b = await billedOffice('Escritório B', '45.723.174/0001-10');
+    for (const table of NEW_TABLES) {
+      const seen = await asApp(a.ws, (tx) => executeRows<{ n: number }>(tx, sql`select count(*)::int as n from ${sql.identifier(table)} where workspace_id <> ${a.ws}`));
+      expect(seen, table).toEqual([{ n: 0 }]);
+      const moved = await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`update ${sql.identifier(table)} set workspace_id = ${b.ws} where workspace_id = ${a.ws}`)));
+      expect(moved?.code, table).toBe('42501');
+    }
+    // Linha de A apontando para registro de B: a FK composta (workspace_id, id) recusa.
+    expect((await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`insert into service_prices (workspace_id, category_id, amount) values (${a.ws}, ${b.categoryId}, 100)`))))?.code).toBe('23503');
+    expect((await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`insert into task_charges (workspace_id, task_id, amount) values (${a.ws}, ${b.taskId}, 100)`))))?.code).toBe('23503');
+    expect((await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`insert into certificate_renewals (workspace_id, client_id, expires_at) values (${a.ws}, ${b.client}, '2027-01-01')`))))?.code).toBe('23503');
+    // Sem FK (de propósito): o id de um lançamento de B é aceito em A. Só o servidor grava a coluna e
+    // nenhum código a lê (service-billing/service.ts:162 é a única escrita); um leitor futuro passa pelo RLS.
+    const foreign = await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`update task_charges set transaction_id = ${b.txId} where id = ${a.chargeId}`)));
+    expect(foreign).toBeNull();
+  });
+
+  it('exclusões: tarefa excluída leva a cobrança (o lançamento fica) e deixa certificate_renewals.task_id pendurado (sem nova tarefa para o mesmo vencimento); cliente excluído leva a renovação; escritório excluído não deixa linha nas três tabelas', async () => {
+    const a = await billedOffice('Ana Exclusão', '11.222.333/0001-81');
+    expect((await a.owner.del(`/tasks/${a.taskId}`)).status).toBe(204);
+    expect(await rows(sql`select 1 from task_charges where id = ${a.chargeId}`)).toEqual([]);
+    expect(await rows(sql`select 1 from transactions where id = ${a.txId}`)).toHaveLength(1);
+    const [renewal] = await rows<{ task_id: string }>(sql`select task_id from certificate_renewals where id = ${a.renewalId}`);
+    expect(renewal!.task_id).toBe(a.taskId); // pendurado: aponta para tarefa que não existe mais
+    expect(await rows(sql`select 1 from tasks where id = ${a.taskId}`)).toEqual([]);
+    // Salvar o cliente de novo não recria a tarefa daquele vencimento (decisão do produto).
+    expect(await rows(sql`select 1 from tasks where client_id = ${a.client}`)).toEqual([]);
+
+    // Cliente sem tarefas nem lançamentos pode ser excluído: a renovação vai junto (cascata).
+    const txDel = await a.owner.del(`/transactions/${a.txId}`);
+    expect(txDel.status, JSON.stringify(txDel.body)).toBeLessThan(300);
+    expect((await a.owner.del(`/clients/${a.client}`)).status).toBe(204);
+    expect(await rows(sql`select 1 from certificate_renewals where client_id = ${a.client}`)).toEqual([]);
+
+    // Excluir a conta da dona (único escritório) apaga as três tabelas do escritório.
+    const b = await billedOffice('Bia Escritório', '45.723.174/0001-10');
+    expect((await b.owner.del('/auth/me', { password: TEST_PASSWORD })).status).toBe(204);
+    for (const table of NEW_TABLES) expect(await rows(sql`select 1 from ${sql.identifier(table)} where workspace_id = ${b.ws}`), table).toEqual([]);
+  });
+
+  it('FALHA (Baixa): a exportação LGPD do escritório não traz a Tabela de serviços, as cobranças de tarefa nem as renovações de certificado (0042)', async () => {
+    const a = await billedOffice('Ana Exporta', '11.222.333/0001-81');
+    const exported = await a.owner.get('/workspaces/current/export');
+    expect(exported.status).toBe(200);
+    const text = JSON.stringify(exported.body);
+    // client_fees continua exportada inteira (com start_date/end_date/due_day da 0041).
+    expect(exported.body.clientFees ?? []).toEqual(expect.any(Array));
+    expect({
+      service_prices: text.includes(a.priceId),
+      task_charges: text.includes(a.chargeId),
+      certificate_renewals: text.includes(a.renewalId),
+    }).toEqual({ service_prices: true, task_charges: true, certificate_renewals: true });
+  });
+
+  it('FALHA (Baixa): vigência nova pelo padrão (addFee/reajuste: twelveMonthsFrom do fim anterior) diverge de feePeriod para contrato em 29/02 — a 4ª termina 27/02/2028 (feePeriod: 28/02) e a 5ª começa 28/02/2028 (29/02); daí mudar o início do contrato deixa de mover as vigências', async () => {
+    const owner = await registerUser(app, 'Ana Bissexto');
+    const id = await createClient(owner, { tradeName: 'Bissexto Ltda', contractStartDate: '2024-02-29' });
+    for (let i = 0; i < 5; i++) {
+      const res = await owner.post(`/clients/${id}/fees`, { amount: 100_000, employeeFee: 0, discountBps: 0, feeExempt: false, employeeFeeExempt: false });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+    }
+    const items = ((await owner.get(`/clients/${id}/fees`)).body.items as { index: number; startDate: string; endDate: string }[]).sort((x, y) => x.index - y.index);
+    expect(items.map((f) => [f.index, f.startDate, f.endDate])).toEqual(
+      Array.from({ length: 5 }, (_, i) => [i, feePeriod('2024-02-29', i).startDate, feePeriod('2024-02-29', i).endDate]),
+    );
   });
 });

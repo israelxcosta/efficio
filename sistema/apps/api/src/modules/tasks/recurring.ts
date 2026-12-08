@@ -401,7 +401,7 @@ export async function occurrenceDetail(ctx: TaskContext, id: string, periodKey: 
       .from(tasks)
       .innerJoin(contacts, and(eq(contacts.workspaceId, tasks.workspaceId), eq(contacts.id, tasks.clientId)))
       .where(and(eq(tasks.workspaceId, ctx.workspaceId), where))
-      .orderBy(sql`lower(coalesce(${contacts.tradeName}, ${contacts.name}))`, tasks.id),
+      .orderBy(sql`lower(${contacts.name})`, tasks.id),
   ]);
   if (!aggregate) throw new NotFoundError('Esta tarefa recorrente não tem ocorrências neste período');
   const [clients, description] = await Promise.all([

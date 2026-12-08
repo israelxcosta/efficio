@@ -153,6 +153,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!(await resolveWorkspaceFor(app.db, user.id))) {
       const invite = req.body.inviteToken ? await usableInvite(app.db, req.body.inviteToken, user.email).catch(() => null) : null;
       if (!invite) throw new UnauthorizedError(LOGIN_FAILED_MESSAGE);
+      // With two-step verification the invite waits for the code (/mfa/verify gets it again; audit N1).
+      if (user.mfaEnabled) return { mfaRequired: true, mfaToken: await signMfaToken(reply, user.id) } satisfies MfaChallengeResponse;
       const workspaceId = await app.db.transaction((tx) => joinByInvite(tx, invite, user.id));
       await audit(app.db, { ...requestContext(req), action: 'member.joined', workspaceId, userId: user.id, entity: 'user', entityId: user.id, metadata: await membershipSummary(app.db, workspaceId, user.id) });
     }
@@ -178,6 +180,14 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     // Per-account attempt budget and failure audit live in verifyMfaCode (429 when exhausted).
     const method = await verifyMfaCode(app.db, user, req.body.code, requestContext(req));
     if (!method) throw new UnauthorizedError('Código inválido');
+    // Removed from every team, back through an invite: accepted only now, after the second step.
+    if (req.body.inviteToken && !(await resolveWorkspaceFor(app.db, user.id))) {
+      const invite = await usableInvite(app.db, req.body.inviteToken, user.email).catch(() => null);
+      if (invite) {
+        const workspaceId = await app.db.transaction((tx) => joinByInvite(tx, invite, user.id));
+        await audit(app.db, { ...requestContext(req), action: 'member.joined', workspaceId, userId: user.id, entity: 'user', entityId: user.id, metadata: await membershipSummary(app.db, workspaceId, user.id) });
+      }
+    }
     return startSession(req, reply, user, method === 'recovery' ? 'mfa_recovery' : 'mfa', claims.jti);
   });
 

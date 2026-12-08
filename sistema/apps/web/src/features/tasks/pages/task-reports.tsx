@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Bar, BarChart, CartesianGrid, Tooltip as ChartTooltip, XAxis, YAxis } from 'recharts';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, Printer, SlidersHorizontal, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -161,6 +161,9 @@ export default function TaskReportsPage() {
         description={r ? reportHeadline(r, label) : label}
         actions={
           <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <Button asChild variant="outline">
+              <Link to="/tarefas/relatorios/cadastro">Relatório cadastral</Link>
+            </Button>
             <PeriodControl f={f} onChange={update} />
             <span className="hidden flex-wrap gap-2 sm:flex">{exportButtons}</span>
             <DropdownMenu>

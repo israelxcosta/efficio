@@ -11,6 +11,7 @@
 import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import {
   addDays,
+  addMonthKey,
   adjustToBusinessDay,
   CERTIFICATE_RENEWAL_LEAD_DAYS,
   CERTIFICATE_TASK_CATEGORY,
@@ -20,11 +21,14 @@ import {
   feeCovering,
   formatDateBR,
   maxISO,
+  minISO,
+  monthRange,
   parseISODate,
   SERVICE_CHARGE_CATEGORY,
   TASK_CATEGORY_DEFAULTS,
   toISODate,
   type ISODate,
+  type MonthKey,
   type ServicePricesResponse,
 } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
@@ -44,6 +48,7 @@ import {
 import type { FieldCipher } from '../../lib/crypto/field-cipher';
 import { NotFoundError } from '../../lib/errors';
 import { ensureCategoryPath } from '../categories/service';
+import { encryptNotes } from '../transactions/notes';
 import { encryptTaskText, TASK_DESCRIPTION } from '../tasks/encrypted-text';
 
 /** Author of the tasks created by the system. */
@@ -90,7 +95,11 @@ function dueIn(date: ISODate, dueDay: number): ISODate {
   return adjustToBusinessDay(toISODate(year, month, Math.min(dueDay, daysInMonth(year, month))), 'postpone');
 }
 
-/** The client's next fee due date from `today` on: the due day of the period in force (else the latest). */
+/**
+ * The client's next fee due date from `today` on — the date the next "Gerar honorários" fee falls due:
+ * the fee of competence M−1 falls due in M on the day of the period covering the end of M−1; once it
+ * passed, the one of competence M (in M+1). Business days like the fees (audit 08/12/2026).
+ */
 export async function nextFeeDueDate(db: DbExecutor, workspaceId: string, clientId: string, today: ISODate): Promise<ISODate> {
   const fees = await db
     .select({ startDate: clientFees.startDate, endDate: clientFees.endDate, dueDay: clientFees.dueDay, periodIndex: clientFees.periodIndex })
@@ -101,11 +110,13 @@ export async function nextFeeDueDate(db: DbExecutor, workspaceId: string, client
     .from(contacts)
     .where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, clientId)));
   const latest = [...fees].sort((a, b) => b.periodIndex - a.periodIndex)[0];
-  const dueDay = (feeCovering(fees, today) ?? latest)?.dueDay ?? client?.feeDueDay ?? 10;
-  const thisMonth = dueIn(today, dueDay);
-  if (thisMonth >= today) return thisMonth;
-  const { year, month } = parseISODate(today);
-  return dueIn(month === 12 ? toISODate(year + 1, 1, 1) : toISODate(year, month + 1, 1), dueDay);
+  const dueOf = (competence: MonthKey) => {
+    const dueDay = (feeCovering(fees, monthRange(competence).to) ?? latest)?.dueDay ?? client?.feeDueDay ?? 10;
+    return dueIn(`${addMonthKey(competence, 1)}-01`, dueDay);
+  };
+  const month = today.slice(0, 7) as MonthKey;
+  const current = dueOf(addMonthKey(month, -1));
+  return current >= today ? current : dueOf(month);
 }
 
 export interface TaskChargeResult {
@@ -118,9 +129,16 @@ export interface TaskChargeResult {
  * Bills the client of a just-concluded task when its category has a price — once per task (reopening
  * and concluding again does not bill twice; a charge deleted in the finance does not come back).
  */
-export async function chargeOnCompletion(db: DbExecutor, workspaceId: string, taskId: string, today: ISODate): Promise<TaskChargeResult | null> {
+export async function chargeOnCompletion(
+  db: DbExecutor,
+  workspaceId: string,
+  taskId: string,
+  today: ISODate,
+  /** Who concluded it: kept in the receivable's notes (encrypted), the trail of the charge (audit 08/12/2026). */
+  concludedBy: string,
+): Promise<TaskChargeResult | null> {
   const [task] = await db
-    .select({ clientId: tasks.clientId, categoryId: tasks.categoryId })
+    .select({ clientId: tasks.clientId, categoryId: tasks.categoryId, title: tasks.title })
     .from(tasks)
     .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId)));
   if (!task?.clientId || !task.categoryId) return null;
@@ -147,7 +165,9 @@ export async function chargeOnCompletion(db: DbExecutor, workspaceId: string, ta
     .values({
       workspaceId,
       type: 'income',
-      description: `${price.categoryName} - ${client?.tradeName || client?.name || 'Cliente'}`.slice(0, 200),
+      // Inside the office the client is the razão social (owner, 08/12/2026).
+      description: `${price.categoryName} - ${client?.name || 'Cliente'}`.slice(0, 200),
+      notes: await encryptNotes(workspaceId, `Gerada ao concluir a tarefa "${task.title}" por ${concludedBy} em ${formatDateBR(today)}.`.slice(0, 500)),
       amount: price.amount,
       date: dueDate,
       paid: false,
@@ -171,7 +191,7 @@ async function certificateDepartment(db: DbExecutor, workspaceId: string): Promi
   const [found] = await db
     .select({ id: taskDepartments.id })
     .from(taskDepartments)
-    .where(and(eq(taskDepartments.workspaceId, workspaceId), sql`lower(${taskDepartments.name}) like 'societ%'`))
+    .where(and(eq(taskDepartments.workspaceId, workspaceId), sql`lower(${taskDepartments.name}) like '%societ%'`))
     .orderBy(asc(taskDepartments.name))
     .limit(1);
   if (found) return found.id;
@@ -206,16 +226,32 @@ async function certificateCategory(db: DbExecutor, workspaceId: string): Promise
   return created!.id;
 }
 
-/** The department's first member (the longest in it); without members, `fallback` (who saved, or the owner). */
+/**
+ * The department's member with the fewest open tasks (the work spreads; ties by id); without members,
+ * `fallback` (who saved, or the owner in the daily job).
+ */
 async function certificateAssignee(db: DbExecutor, workspaceId: string, departmentId: string, fallback: string | null): Promise<string | null> {
   const [member] = await db
     .select({ userId: taskDepartmentMembers.userId })
     .from(taskDepartmentMembers)
+    .leftJoin(
+      tasks,
+      and(eq(tasks.workspaceId, taskDepartmentMembers.workspaceId), eq(tasks.assigneeId, taskDepartmentMembers.userId), sql`${tasks.status} not in ('done', 'canceled')`),
+    )
     .where(and(eq(taskDepartmentMembers.workspaceId, workspaceId), eq(taskDepartmentMembers.departmentId, departmentId)))
-    .orderBy(asc(taskDepartmentMembers.createdAt), asc(taskDepartmentMembers.userId))
+    .groupBy(taskDepartmentMembers.userId)
+    .orderBy(sql`count(${tasks.id})`, asc(taskDepartmentMembers.userId))
     .limit(1);
   return member?.userId ?? fallback;
 }
+
+/** Due date of the renewal task: 3 days before the expiry, on the business day before, never before today. */
+function renewalDueDate(expiresAt: ISODate, today: ISODate): ISODate {
+  return maxISO(adjustToBusinessDay(addDays(expiresAt, -CERTIFICATE_TASK_DAYS_BEFORE), 'anticipate'), today);
+}
+
+const renewalDescription = (expiresAt: ISODate) =>
+  `Certificado digital da empresa vence em ${formatDateBR(expiresAt)}.\nAgendar a renovação com o cliente e, depois de emitido, atualizar o novo vencimento no cadastro (Documentos).`;
 
 /**
  * Creates the renewal task of each active client's digital certificate expiring within the next
@@ -253,10 +289,19 @@ export async function ensureCertificateRenewals(
   const todo = due.filter((d) => d.expiresAt && !seen.has(`${d.clientId}:${d.expiresAt}`));
   if (todo.length === 0) return 0;
 
-  const departmentId = await certificateDepartment(db, workspaceId);
+  const societario = await certificateDepartment(db, workspaceId);
   const categoryId = await certificateCategory(db, workspaceId);
-  const assigneeId = await certificateAssignee(db, workspaceId, departmentId, options.fallback);
+  const assigneeId = await certificateAssignee(db, workspaceId, societario, options.fallback);
   if (!assigneeId) return 0;
+  // A task stays in its responsible's department (like every task, resolveTaskDepartment): a person outside
+  // the Societário (no members there) gets it in their own department; without one, the Societário.
+  const [own] = await db
+    .select({ departmentId: taskDepartmentMembers.departmentId })
+    .from(taskDepartmentMembers)
+    .where(and(eq(taskDepartmentMembers.workspaceId, workspaceId), eq(taskDepartmentMembers.userId, assigneeId)))
+    .orderBy(sql`${taskDepartmentMembers.departmentId} = ${societario} desc`, asc(taskDepartmentMembers.createdAt))
+    .limit(1);
+  const departmentId = own?.departmentId ?? societario;
   let created = 0;
   for (const d of todo) {
     const expiresAt = d.expiresAt!;
@@ -266,21 +311,35 @@ export async function ensureCertificateRenewals(
       .onConflictDoNothing({ target: [certificateRenewals.workspaceId, certificateRenewals.clientId, certificateRenewals.expiresAt] })
       .returning({ id: certificateRenewals.id });
     if (!claim) continue;
-    const description = `Certificado digital da empresa vence em ${formatDateBR(expiresAt)}.\nAgendar a renovação com o cliente e, depois de emitido, atualizar o novo vencimento no cadastro (Documentos).`;
+    const description = await encryptTaskText(cipher, TASK_DESCRIPTION, renewalDescription(expiresAt));
+    const dueDate = renewalDueDate(expiresAt, today);
+    // A date corrected while the renewal is still open moves that task (audit 08/12/2026: one task per
+    // client, not one per date typed).
+    const [open] = await db
+      .select({ id: tasks.id })
+      .from(certificateRenewals)
+      .innerJoin(tasks, and(eq(tasks.workspaceId, certificateRenewals.workspaceId), eq(tasks.id, certificateRenewals.taskId)))
+      .where(and(eq(certificateRenewals.workspaceId, workspaceId), eq(certificateRenewals.clientId, d.clientId), sql`${tasks.status} not in ('done', 'canceled')`))
+      .limit(1);
+    if (open) {
+      await db.update(tasks).set({ description, dueDate }).where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, open.id)));
+      await db.update(certificateRenewals).set({ taskId: open.id }).where(and(eq(certificateRenewals.workspaceId, workspaceId), eq(certificateRenewals.id, claim.id)));
+      continue;
+    }
     const [task] = await db
       .insert(tasks)
       .values({
         workspaceId,
         title: 'Renovar certificado digital',
-        description: await encryptTaskText(cipher, TASK_DESCRIPTION, description),
+        description,
         clientId: d.clientId,
         departmentId,
         categoryId,
         assigneeId,
         priority: 'high',
         status: 'todo',
-        startDate: today,
-        dueDate: maxISO(addDays(expiresAt, -CERTIFICATE_TASK_DAYS_BEFORE), today),
+        startDate: minISO(today, dueDate),
+        dueDate,
         createdByName: AUTOMATIC_AUTHOR,
       })
       .returning({ id: tasks.id });

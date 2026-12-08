@@ -51,6 +51,7 @@ import type {
   TaskQuery,
   TaskSubtask,
   TaskUpdateInput,
+  RegistryReportResponse,
 } from '@effinance/shared';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
@@ -660,4 +661,9 @@ export function useDeleteNote() {
     mutationFn: (id: string) => api<void>(`/tasks/notes/${id}`, { method: 'DELETE' }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.taskNotes }),
   });
+}
+
+/** "Relatório cadastral" (Gestão › Relatórios de tarefas › Cadastro): the active clients' registration. */
+export function useRegistryReport() {
+  return useQuery({ queryKey: ['tasks', 'registry-report'], queryFn: () => api<RegistryReportResponse>('/tasks/registry-report') });
 }

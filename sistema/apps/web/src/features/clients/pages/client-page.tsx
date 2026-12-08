@@ -202,7 +202,8 @@ function ClientRecord({ client: c, back }: { client: Client; back: ReactNode }) 
     );
   }, [intent, canSendOnboarding, setParams]);
   const contract = useGenerateContract({ onEdit: () => setEditing(true), onFees: () => setFeesOpen(true) });
-  const display = c.tradeName || c.name;
+  // Inside the office the client is the razão social (owner, 08/12/2026); the trade name stays below.
+  const display = c.name;
   const fullEdit = actions.editData === 'full';
 
   return (
@@ -215,7 +216,7 @@ function ClientRecord({ client: c, back }: { client: Client; back: ReactNode }) 
           </span>
           <div className="min-w-0">
             <h1 className="text-title font-semibold tracking-tight break-words text-fg">{display}</h1>
-            {c.tradeName ? <p className="mt-0.5 text-body-sm break-words text-muted">{c.name}</p> : null}
+            {c.tradeName && c.tradeName.trim() !== c.name.trim() ? <p className="mt-0.5 text-body-sm break-words text-muted">{c.tradeName}</p> : null}
             <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
               <Badge tone={c.status === 'active' ? 'success' : 'neutral'} size="md">
                 {c.status === 'active' ? 'Ativo' : c.inactivation ? `Inativo desde ${formatDateBR(c.inactivation.date)}` : 'Inativo'}
@@ -429,7 +430,7 @@ function TasksSection({ client: c }: { client: Client }) {
   const monthly = useTasks({ scope: 'all', clientId: c.id, month, page: 1, pageSize: 1 });
   const summary = open.data?.summary;
   const today = open.data?.today ?? todayISO();
-  const name = c.tradeName || c.name;
+  const name = c.name;
   const occurrences = monthly.data?.occurrences ?? [];
 
   return (

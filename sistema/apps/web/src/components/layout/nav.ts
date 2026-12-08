@@ -52,7 +52,8 @@ export interface NavItem {
 export type Area = 'gestao' | 'financeiro';
 
 /** Pages of the tasks hub: Tarefas stays active in the rail on them (spec §2.2). */
-const HUB_PATHS = ['/tarefas/auditoria', '/tarefas/recorrentes', '/tarefas/processos'];
+// Auditoria mensal and Processos moved to the rail (owner, 08/12/2026); Recorrentes stays in the hub.
+const HUB_PATHS = ['/tarefas/recorrentes'];
 
 /**
  * Gestão de tarefas (spec §2.2, revision 4): the 5-item rail (Início, Tarefas, Clientes, Relatórios,
@@ -71,6 +72,21 @@ export const GESTAO_NAV_ITEMS: NavItem[] = [
     keywords: 'solicitacoes pedidos afazeres prazos kanban quadro agenda compromissos calendario',
   },
   {
+    to: '/tarefas/auditoria',
+    label: 'Auditoria mensal',
+    short: 'Auditoria',
+    icon: ClipboardCheck,
+    permission: 'page.audit',
+    keywords: 'competencia matriz obrigacoes entregas conclusao acompanhamento encerramento',
+  },
+  {
+    to: '/tarefas/processos',
+    label: 'Processos',
+    icon: Workflow,
+    permission: 'page.processes',
+    keywords: 'fluxos modelos etapas roteiro abertura alteracao',
+  },
+  {
     to: '/tarefas/clientes',
     label: 'Clientes',
     icon: Building2,
@@ -84,7 +100,7 @@ export const GESTAO_NAV_ITEMS: NavItem[] = [
     short: 'Relatórios',
     icon: ChartColumn,
     permission: 'page.reports',
-    keywords: 'produtividade pontualidade entregas atrasos exportar csv pdf',
+    keywords: 'produtividade pontualidade entregas atrasos exportar csv pdf cadastral cadastro incompleto certificado inscricao',
   },
   {
     to: '/tarefas/cadastros',
@@ -94,15 +110,6 @@ export const GESTAO_NAV_ITEMS: NavItem[] = [
     keywords: 'departamentos categorias equipe usuarios membros sindicatos convencoes data-base permissoes',
   },
   {
-    to: '/tarefas/auditoria',
-    label: 'Auditoria mensal',
-    short: 'Auditoria',
-    icon: ClipboardCheck,
-    place: 'hub',
-    permission: 'page.audit',
-    keywords: 'competencia matriz obrigacoes entregas conclusao acompanhamento encerramento',
-  },
-  {
     to: '/tarefas/recorrentes',
     label: 'Tarefas recorrentes',
     short: 'Recorrentes',
@@ -110,14 +117,6 @@ export const GESTAO_NAV_ITEMS: NavItem[] = [
     place: 'hub',
     permission: 'page.recurring',
     keywords: 'obrigacoes repeticoes repete prazo legal meta das dctfweb folha periodicidade feriados grupos regime',
-  },
-  {
-    to: '/tarefas/processos',
-    label: 'Processos',
-    icon: Workflow,
-    place: 'hub',
-    permission: 'page.processes',
-    keywords: 'fluxos modelos etapas roteiro abertura alteracao',
   },
 ];
 
@@ -135,7 +134,7 @@ export const FINANCE_NAV_ITEMS: NavItem[] = [
   { to: '/tabela-de-servicos', label: 'Tabela de serviços', icon: ClipboardList, keywords: 'precos servicos avulsos cobranca certificado digital tarefas' },
   { to: '/clientes', label: 'Clientes', icon: Building2, mobile: true, keywords: 'empresas cnpj honorarios contrato regime simples inativar receita federal' },
   { to: '/fornecedores', label: 'Fornecedores', icon: Truck, keywords: 'contatos pessoas cpf cnpj prestadores' },
-  { to: '/relatorios', label: 'Relatórios', icon: ChartLine, mobile: true, keywords: 'analises fluxo de caixa comparacao insights' },
+  { to: '/relatorios', label: 'Relatórios', icon: ChartLine, mobile: true, keywords: 'analises fluxo de caixa comparacao insights evolucao por categoria receitas despesas mensal trimestral anual' },
 ];
 
 export const SETTINGS_ITEM: NavItem = { to: '/configuracoes', label: 'Configurações', icon: Settings, keywords: 'perfil tema senha seguranca 2fa sessoes membros convites integracoes open finance importacoes privacidade exportar lgpd' };

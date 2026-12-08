@@ -48,7 +48,6 @@ const ALL: WidgetSpec[] = [
   small('docs', 'Laudos', 'Laudos e documentos com validade.'),
   small('conv', 'Convenções coletivas', 'Datas-base das convenções dos clientes.'),
   small('fees', 'Honorários próximos de vencer', 'Vigências de honorários que terminam em breve.'),
-  wide('incomplete', 'clientes', 'Cadastro incompleto', 'Clientes com dados faltando no cadastro.', 4),
 ];
 
 /** The fees card needs access to the finances; everyone else gets the same board. */

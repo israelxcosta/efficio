@@ -97,6 +97,11 @@ export default function TaskClientsPage() {
       <PageHeader
         title="Clientes"
         description={ready ? pluralize(active.length, 'cliente ativo', 'clientes ativos') : undefined}
+        actions={
+          <Button asChild variant="outline">
+            <Link to="/tarefas/relatorios/cadastro">Relatório cadastral</Link>
+          </Button>
+        }
       />
 
       {clients.isError && !clients.data ? null : (

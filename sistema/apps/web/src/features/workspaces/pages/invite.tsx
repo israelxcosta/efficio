@@ -96,7 +96,7 @@ export default function InvitePage() {
 
   if (invite.accepted) {
     return (
-      <AuthLayout title="Convite aceito" subtitle={`Você já faz parte da equipe ${invite.workspaceName}.`} footer={footer}>
+      <AuthLayout title="Convite já utilizado" subtitle={`Equipe ${invite.workspaceName}`} footer={footer}>
         <Button size="lg" className="w-full" onClick={() => navigate(user ? '/' : '/login', { replace: true })}>
           {user ? 'Ir para o Efficio' : 'Entrar'}
         </Button>

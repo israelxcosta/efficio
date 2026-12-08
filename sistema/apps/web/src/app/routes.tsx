@@ -44,6 +44,7 @@ const TaskAuditPage = lazy(() => import('@/features/tasks/pages/audit'));
 const RecurringTasksPage = lazy(() => import('@/features/tasks/pages/recurring'));
 const ProcessesPage = lazy(() => import('@/features/tasks/pages/processes'));
 const TaskReportsPage = lazy(() => import('@/features/tasks/pages/task-reports'));
+const RegistryReportPage = lazy(() => import('@/features/tasks/pages/registry-report'));
 const TaskClientsPage = lazy(() => import('@/features/tasks/pages/clients'));
 const TaskRegistryPage = lazy(() => import('@/features/tasks/pages/registry'));
 // Phase 3: the contract template editor (`office`) and the contract of a client (finance).
@@ -105,6 +106,7 @@ export const routes: RouteObject[] = [
           { path: 'tarefas/clientes', element: <TaskClientsPage /> },
           { path: 'tarefas/clientes/:id', element: <ClientPage /> },
           { path: 'tarefas/relatorios', element: <TaskReportsPage /> },
+          { path: 'tarefas/relatorios/cadastro', element: <RegistryReportPage /> },
           { path: 'tarefas/cadastros', element: <TaskRegistryPage /> },
           // Common route (the rail stays the current area's), in this layout for the task sheets.
           { path: 'minha-area', element: <MyAreaPage /> },

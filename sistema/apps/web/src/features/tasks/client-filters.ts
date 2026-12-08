@@ -31,7 +31,7 @@ export function filterClients(clients: Client[], f: ClientFilters): Client[] {
         normalize(`${c.name} ${c.tradeName ?? ''}`).includes(q) ||
         (qDigits.length >= 3 && c.document.includes(qDigits)),
     )
-    .sort((a, b) => (a.tradeName || a.name).localeCompare(b.tradeName || b.name, 'pt-BR'));
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
 /** Active clients per regime, in the catalog's order, without the empty ones (the summary's bars). */

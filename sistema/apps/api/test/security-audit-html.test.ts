@@ -79,7 +79,8 @@ describe('e-mail diário de ponta a ponta: dados do banco (cliente, tarefa, memb
   it('OK: o HTML que sai pelo mailer escapa nomes gravados por qualquer membro', async () => {
     const { ana, bruno, pessoal } = await office(app);
     expect((await ana.put('/workspaces/current', { name: `${SHORT} Contábil` })).status).toBe(200);
-    const client = await createClient(ana, { tradeName: `Cliente ${EVIL}` });
+    // 08/12/2026: o e-mail usa a razão social (1b6540a); o valor hostil vai nos dois nomes.
+    const client = await createClient(ana, { name: `Cliente ${EVIL}`, tradeName: `Cliente ${EVIL}` });
     for (const due of ['2026-10-15', '2026-10-16', '2026-10-17']) {
       expect((await ana.post('/tasks', { title: `T ${EVIL} ${due}`, assigneeId: bruno.userId, departmentId: pessoal, clientId: client, dueDate: due })).status).toBe(201);
     }
@@ -107,5 +108,94 @@ describe('e-mail diário de ponta a ponta: dados do banco (cliente, tarefa, memb
     const names = (fromZod?.[1] ?? '').split(',').map((s) => s.trim().split(/\s+as\s+/)[0]!).filter(Boolean);
     const missing = names.filter((n) => !(n in zod));
     expect(missing).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// auditoria 08/12/2026 — e-mail de convite em HTML (inviteEmailHtml) e o caminho "Esqueci minha senha"
+// a partir da página do convite (pessoa removida e convidada de novo).
+// ---------------------------------------------------------------------------------------------
+import { inviteEmailHtml, inviteEmailText } from '../src/modules/workspaces/invite-email';
+import { TEST_PASSWORD } from './helpers';
+
+describe('auditoria 08/12/2026 — e-mail de convite (HTML) e redefinição de senha a partir do convite', () => {
+  const base = { officeName: 'Efficio Contabilidade', name: 'Bruno', invitedBy: 'Ana Dona', roleLabel: 'Sócio', url: 'https://efficio.com.br/convite/abc', validDays: 7 };
+
+  it('OK: nome do escritório, do convidado, de quem convida e o papel nunca viram HTML; a estrutura não muda', () => {
+    const benign = inviteEmailHtml(base);
+    const evil = inviteEmailHtml({ ...base, officeName: `${EVIL} Contábil`, name: EVIL, invitedBy: EVIL, roleLabel: EVIL });
+    expect(tagNames(evil)).toBe(tagNames(benign));
+    expect(evil).not.toMatch(/<script|<img|<a href=['"]?javascript:/i);
+    expect(evil).toContain('&lt;script&gt;alert(2)&lt;/script&gt;');
+    expect(evil).toContain('&amp;amp;');
+    // <title> e wordmark (primeira palavra do escritório) também escapados
+    expect(evil).toMatch(/<title>Convite para a equipe &quot;&gt;&lt;img/);
+    const hrefs = [...evil.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+    expect(new Set(hrefs)).toEqual(new Set([base.url]));
+    // Nenhum dado digitado em CSS.
+    const styles = [...inviteEmailHtml({ ...base, officeName: 'x;background:url(https://t.example/p)' }).matchAll(/style="([^"]*)"/g)].map((m) => m[1]!);
+    expect(styles.some((s) => /url\(|t\.example/.test(s))).toBe(false);
+  });
+
+  it('OK: a URL entra escapada em href e no texto (aspas não fecham o atributo)', () => {
+    const html = inviteEmailHtml({ ...base, url: `https://efficio.com.br/convite/x" onclick="alert(1)` });
+    expect(html).not.toContain('" onclick="');
+    expect(html).toContain('x&quot; onclick=&quot;alert(1)');
+    expect(inviteEmailText(base)).toContain(base.url);
+  });
+
+  describe('de ponta a ponta', () => {
+    let app: App;
+    let mailer: MemoryMailer;
+    beforeAll(async () => {
+      mailer = new MemoryMailer();
+      app = await createTestApp({ mailer });
+    });
+    afterAll(async () => {
+      await app.close();
+    });
+    beforeEach(async () => {
+      await resetDb(app);
+      mailer.outbox.length = 0;
+    });
+    const tokenOf = (url: string) => url.split('/convite/')[1]!;
+
+    it('OK: o convite que sai pelo mailer escapa o nome do escritório, de quem convida e do convidado; assunto em uma linha', async () => {
+      const ana = await registerUser(app, `Ana ${SHORT}`);
+      expect((await ana.put('/workspaces/current', { name: `${SHORT} Contábil` })).status).toBe(200);
+      const res = await ana.post('/workspaces/current/invites', { email: 'carla@exemplo.com.br', role: 'editor', name: `Carla ${SHORT}` });
+      expect(res.status).toBe(201);
+      const mail = mailer.outbox.find((m) => m.to === 'carla@exemplo.com.br')!;
+      expect(mail.html).not.toMatch(/<img|<script/i);
+      expect(mail.html).toContain('Olá, Carla &lt;img src=x onerror=alert(1)&gt;');
+      expect(mail.html).toContain('Ana &lt;img');
+      expect(mail.html).toContain('&lt;img src=x onerror=alert(1)&gt; Contábil');
+      expect(mail.subject).not.toMatch(/[\r\n]/);
+    });
+
+    it('PROVA do achado web (Média, UX): removida e convidada de novo, a pessoa usa "Esqueci minha senha"; a nova senha funciona, mas o login sem inviteToken (o que a tela faz depois da redefinição) dá 401 como senha errada', async () => {
+      const ana = await registerUser(app, 'Ana Dona');
+      const email = 'bruno.reset@exemplo.com.br';
+      const first = await ana.post('/workspaces/current/invites', { email, role: 'editor', name: 'Bruno' });
+      const reg = await app.inject({ method: 'POST', url: '/api/auth/register', payload: { name: 'Bruno', email, password: TEST_PASSWORD, acceptTerms: true, inviteToken: tokenOf(first.body.inviteUrl) } });
+      expect(reg.statusCode, reg.body).toBe(201);
+      expect((await ana.del(`/workspaces/current/members/${reg.json().user.id}`)).status).toBe(204);
+      const again = await ana.post('/workspaces/current/invites', { email, role: 'editor', name: 'Bruno' });
+      const inviteToken = tokenOf(again.body.inviteUrl);
+
+      mailer.outbox.length = 0;
+      expect((await app.inject({ method: 'POST', url: '/api/auth/password/forgot', payload: { email } })).statusCode).toBe(204);
+      for (let i = 0; i < 50 && !mailer.outbox.some((m) => m.to === email); i++) await new Promise((r) => setTimeout(r, 20));
+      const link = mailer.outbox.find((m) => m.to === email)!.text.match(/#token=([^\s]+)/)![1]!;
+      const NEW = 'outra-senha-forte-456';
+      expect((await app.inject({ method: 'POST', url: '/api/auth/password/reset', payload: { token: link, password: NEW } })).statusCode).toBe(204);
+
+      // A tela de redefinição manda para /login sem `from`: o login vai sem inviteToken → recusado (A6).
+      const plain = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password: NEW } });
+      expect(plain.statusCode).toBe(401);
+      // Só voltando ao link do convite (inviteToken no corpo) a pessoa entra.
+      const viaInvite = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password: NEW, inviteToken } });
+      expect(viaInvite.statusCode, viaInvite.body).toBe(200);
+    });
   });
 });

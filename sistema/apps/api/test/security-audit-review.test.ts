@@ -156,3 +156,127 @@ describe('R4: the "only the owner changes others\' tasks" check runs before the 
     expect(stored[0]!.n).toBe(0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Auditoria 08/12/2026 (vigências com datas próprias, Tabela de serviços, certificado digital).
+// These tests proved the flaws (assertions marked PROOF); turned around with the fixes of 08/12/2026 (FIXED). Original note: the assertions marked PROOF described the current,
+// wrong behaviour): turn them around together with each fix.
+// ---------------------------------------------------------------------------
+
+describe('auditoria 08/12/2026', () => {
+  const INDICES = { igpmBps: -103, ipcaBps: 468, inpcBps: 450, cctBps: 550 };
+  const VALUES = { amount: 100_000, employeeFee: 0, discountBps: 0, feeExempt: false, employeeFeeExempt: false };
+  const preview = (ana: Client, month: string) =>
+    ana.get(`/fee-adjustments/preview?${new URLSearchParams({ month, ...Object.fromEntries(Object.entries(INDICES).map(([k, v]) => [k, String(v)])) })}`);
+
+  async function feeClient(ana: Client, contractStartDate: string, seed: number, extra: Record<string, unknown> = {}) {
+    const res = await ana.post('/clients', {
+      name: `Cliente Auditoria ${seed} Ltda`,
+      document: cnpj(seed),
+      taxRegime: 'presumed_profit',
+      contractStartDate,
+      openedAt: '2020-01-01',
+      ...extra,
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    return res.body.id as string;
+  }
+
+  it('A1: a period started mid-year (the pencil) takes the client out of the annual adjustment — months without fee', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const id = await feeClient(ana, '2025-01-15', 51_000_001);
+    expect((await ana.post(`/clients/${id}/fees`, VALUES)).status).toBe(201);
+    // Change of regime on 01/07/2025 (the documented use): the 2nd period runs 01/07/2025–30/06/2026.
+    const second = await ana.post(`/clients/${id}/fees`, { ...VALUES, amount: 120_000, startDate: '2025-07-01' });
+    expect(second.body).toMatchObject({ index: 1, startDate: '2025-07-01', endDate: '2026-06-30' });
+
+    // July 2026 (when the period really ends): the client is not on the adjustment list.
+    const july = await preview(ana, '2026-07');
+    expect(july.status).toBe(200);
+    const julyItem = july.body.items.find((i: any) => (i.client?.id ?? i.clientId) === id);
+    expect(julyItem).toMatchObject({ status: 'ready', period: { startDate: '2026-07-01', endDate: '2027-06-30' } }); // FIXED
+    // January 2026 (contract anniversary): marked "já reajustado" although the period started in July.
+    const jan = await preview(ana, '2026-01');
+    const item = jan.body.items.find((i: any) => (i.client?.id ?? i.clientId) === id);
+    expect(item).toBeUndefined(); // FIXED: January is not this client's renewal any more
+
+    // Applied in July 2026: the new period starts the day after the previous one, nothing retroactive.
+    const apply = await ana.post('/fee-adjustments', { month: '2026-07', ...INDICES, appliedBps: 500, adjustEmployeeFee: false, clientIds: [id] });
+    expect(apply.status, JSON.stringify(apply.body)).toBe(201);
+    const fees = (await ana.get(`/clients/${id}/fees`)).body.items;
+    expect(fees[0]).toMatchObject({ index: 2, startDate: '2026-07-01', endDate: '2027-06-30' }); // FIXED: on time
+    const gen = await ana.post('/fee-charges/generate', { competence: '2026-07', dryRun: true });
+    expect(gen.body.created.find((c: any) => c.clientId === id)).toBeTruthy();
+  });
+
+  it('A2: each correction of the certificate expiry inside the 10-day window creates one more renewal task', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const today = (await import('../src/lib/clock')).todayIn('America/Sao_Paulo');
+    const { addDays } = await import('@effinance/shared');
+    const id = await feeClient(ana, '2025-01-15', 51_000_002, {
+      documents: [{ kind: 'digital_certificate', expiresAt: addDays(today, 7), customName: null, note: null }],
+    });
+    for (const d of [8, 9]) {
+      const base = (await ana.get(`/clients/${id}`)).body;
+      const res = await ana.put(`/clients/${id}`, {
+        name: base.name, document: cnpj(51_000_002), taxRegime: 'presumed_profit', contractStartDate: '2025-01-15', openedAt: '2020-01-01',
+        documents: base.documents.map((x: any) => ({ id: x.id, kind: x.kind, customName: x.customName, note: x.note, expiresAt: addDays(today, d) })),
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    }
+    const open = (await admin().execute(
+      sql`select count(*)::int as n from tasks where client_id = ${id} and title = 'Renovar certificado digital' and status = 'todo'`,
+    )) as unknown as { n: number }[];
+    expect(open[0]!.n).toBe(1); // FIXED: one open renewal task per client, moved to the corrected date
+  });
+
+  it('A3: deleting the period added with the pencil leaves the previous one ended early (gap, fee not generated)', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const id = await feeClient(ana, '2025-12-01', 51_000_003);
+    await ana.post(`/clients/${id}/fees`, VALUES);
+    const mistaken = (await ana.post(`/clients/${id}/fees`, { ...VALUES, startDate: '2026-06-01' })).body;
+    expect((await ana.del(`/clients/${id}/fees/${mistaken.id}`)).status).toBe(204);
+    const [only] = (await ana.get(`/clients/${id}/fees`)).body.items;
+    expect(only).toMatchObject({ index: 0, endDate: '2026-11-30' }); // FIXED: the 12 months come back
+    const gen = await ana.post('/fee-charges/generate', { competence: '2026-07', dryRun: true });
+    expect(gen.body.created.find((c: any) => c.clientId === id)).toBeTruthy(); // FIXED
+  });
+
+  it('A4: a priced task created already concluded (POST /tasks status done) bills nothing', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const id = await feeClient(ana, '2025-01-15', 51_000_004);
+    const cert = ((await ana.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
+    await ana.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 });
+    const task = await myTask(ana, { title: 'Certificado emitido', clientId: id, categoryId: cert.categoryId, status: 'done', dueDate: '2026-12-10' });
+    expect(task.status, JSON.stringify(task.body)).toBe(201);
+    const n = (await admin().execute(sql`select count(*)::int as n from transactions where contact_id = ${id}`)) as unknown as { n: number }[];
+    expect(n[0]!.n).toBe(1); // FIXED: created concluded bills like a conclusion
+  });
+
+  it('A5: concluding a priced task of an inactive client still bills it (documents the behaviour)', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const id = await feeClient(ana, '2025-01-15', 51_000_005);
+    const cert = ((await ana.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
+    await ana.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 });
+    const task = await myTask(ana, { title: 'Certificado', clientId: id, categoryId: cert.categoryId, dueDate: '2026-12-10' });
+    expect(task.status, JSON.stringify(task.body)).toBe(201);
+    const inact = await ana.post(`/clients/${id}/inactivate`, { date: '2026-12-01', reason: 'other', notes: 'Encerrou' });
+    expect(inact.status, JSON.stringify(inact.body)).toBe(200);
+    const done = await ana.patch(`/tasks/${task.body.id}/status`, { status: 'done' });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    const n = (await admin().execute(sql`select count(*)::int as n from transactions where contact_id = ${id}`)) as unknown as { n: number }[];
+    expect(n[0]!.n).toBe(1);
+  });
+
+  it('A6: two simultaneous "Concluir" of a priced task bill once (FOR UPDATE + unique task_charges)', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const id = await feeClient(ana, '2025-01-15', 51_000_006);
+    const cert = ((await ana.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
+    await ana.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 });
+    const task = await myTask(ana, { title: 'Certificado', clientId: id, categoryId: cert.categoryId, dueDate: '2026-12-10' });
+    const results = await Promise.all([1, 2, 3].map(() => ana.patch(`/tasks/${task.body.id}/status`, { status: 'done' })));
+    expect(results.every((r) => r.status === 200)).toBe(true);
+    const n = (await admin().execute(sql`select count(*)::int as n from transactions where contact_id = ${id}`)) as unknown as { n: number }[];
+    expect(n[0]!.n).toBe(1);
+  });
+});

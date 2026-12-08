@@ -654,6 +654,21 @@ async function findInvite(db: DbExecutor, token: string, includeAccepted = false
 export async function previewInvite(db: DbExecutor, token: string): Promise<InvitePreview> {
   // An accepted invite still opens (to whoever holds it): the page says "você já faz parte".
   const row = await findInvite(db, token, true);
+  // A used invite only says "você já faz parte" (no e-mail, name or account), and not after it expired (audit N2).
+  if (row.invite.acceptedAt) {
+    if (row.invite.expiresAt <= new Date()) throw new NotFoundError('Convite inválido ou já utilizado');
+    return {
+      workspaceName: row.workspace.name,
+      workspaceKind: row.workspace.kind,
+      invitedBy: '',
+      name: null,
+      email: '',
+      role: row.invite.role,
+      expired: false,
+      hasAccount: false,
+      accepted: true,
+    };
+  }
   const [account] = await db.select({ id: users.id }).from(users).where(eq(users.email, row.invite.email)).limit(1);
   return {
     hasAccount: Boolean(account),

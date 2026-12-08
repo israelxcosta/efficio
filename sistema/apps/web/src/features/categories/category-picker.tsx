@@ -69,6 +69,9 @@ export function CategoryPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  /** What was typed on the closed picker: it opens with it in the search (owner, 08/12/2026). */
+  const seed = useRef('');
   const [sheet, setSheet] = useState<CategorySheetState>({ open: false, type });
   const { canWrite } = usePermissions();
   const listRef = useRef<HTMLDivElement>(null);
@@ -113,7 +116,8 @@ export function CategoryPicker({
         onOpenChange={(o) => {
           setOpen(o);
           if (o) {
-            setQuery('');
+            setQuery(seed.current);
+            seed.current = '';
             const current = flat.findIndex((i) => sameValue(i.value, value));
             setActive(current >= 0 ? current : 0);
           }
@@ -127,6 +131,14 @@ export function CategoryPicker({
           aria-invalid={ariaInvalid}
           aria-describedby={ariaDescribedBy}
           aria-haspopup="listbox"
+          onKeyDown={(e) => {
+            if (open || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.key === ' ') return;
+            e.preventDefault();
+            seed.current = e.key;
+            setQuery(e.key);
+            setActive(0);
+            setOpen(true);
+          }}
           className={cn(
             inputClasses,
             'group/picker flex cursor-pointer items-center gap-2 text-left data-[state=open]:border-brand-500 data-[state=open]:ring-[3px] data-[state=open]:ring-brand-500/15',
@@ -151,12 +163,16 @@ export function CategoryPicker({
             align="start"
             sideOffset={6}
             collisionPadding={12}
-            onOpenAutoFocus={(e) => e.preventDefault()}
+            onOpenAutoFocus={(e) => {
+              e.preventDefault();
+              inputRef.current?.focus();
+            }}
             className={cn('z-50 flex w-[max(var(--radix-popover-trigger-width),300px)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg', popoverMotion)}
           >
             <label className="flex items-center gap-2 border-b border-border px-3.5">
               <Search className="size-4 shrink-0 text-subtle" aria-hidden />
               <input
+                ref={inputRef}
                 autoFocus
                 value={query}
                 onChange={(e) => {
@@ -164,7 +180,7 @@ export function CategoryPicker({
                   setActive(0);
                 }}
                 onKeyDown={onKeyDown}
-                placeholder="Buscar..."
+                placeholder="Buscar…"
                 role="combobox"
                 aria-expanded
                 aria-controls={listId}

@@ -8,6 +8,7 @@
 // saving a process as a template: `registry`). Static
 // paths are registered before `/:id` (the browser demo's router takes the first match).
 
+import { registryReport } from './registry-report';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -205,6 +206,8 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
     run(req, (ctx) => taskDashboard(ctx, req.query)),
   );
   app.get('/activity', async (req) => run(req, (ctx) => recentActivity(ctx)));
+  // "Relatório cadastral" (owner, 08/12/2026): with the reports page, like the other reports.
+  app.get('/registry-report', { ...reportsPage }, async (req) => run(req, (ctx) => registryReport(ctx)));
   // The personal area: only your numbers and your department's aggregate.
   app.get('/me/overview', { schema: { querystring: taskMyOverviewQuerySchema } }, async (req) =>
     run(req, (ctx) => myOverview(ctx, req.query)),

@@ -61,7 +61,7 @@ export function ClientDocumentsSheet({ client, open, onOpenChange }: { client: C
       open={open}
       onOpenChange={onOpenChange}
       title="Documentos e certidões"
-      description={`${client.tradeName || client.name}: certificados, certidões e alvarás com vencimento`}
+      description={`${client.name}: certificados, certidões e alvarás com vencimento`}
       width="lg"
       footer={
         <>

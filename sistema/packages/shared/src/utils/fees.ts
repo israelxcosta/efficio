@@ -39,3 +39,19 @@ export function twelveMonthsFrom(startDate: ISODate): { startDate: ISODate; endD
 export function feeCovering<T extends { startDate: ISODate; endDate: ISODate }>(fees: readonly T[], date: ISODate): T | undefined {
   return fees.find((f) => f.startDate <= date && date <= f.endDate);
 }
+
+/**
+ * The period after `last` (the first one when there is none): while `last` keeps its default dates the
+ * contract's calendar goes on (`feePeriod`, so a 29/02 contract comes back to the 29th); once its dates
+ * were changed, 12 months from the day after it ends. One rule for the screen, "+ nova vigência" and the
+ * yearly adjustment (audit 08/12/2026).
+ */
+export function nextFeePeriod(
+  contractStart: ISODate,
+  last?: { index: number; startDate: ISODate; endDate: ISODate } | null,
+): FeePeriod {
+  if (!last) return feePeriod(contractStart, 0);
+  const standard = feePeriod(contractStart, last.index);
+  if (standard.startDate === last.startDate && standard.endDate === last.endDate) return feePeriod(contractStart, last.index + 1);
+  return { index: last.index + 1, ...twelveMonthsFrom(addDays(last.endDate, 1)) };
+}

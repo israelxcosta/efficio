@@ -71,6 +71,7 @@ export function SearchSelect({
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
     const q = normalize(query.trim());
@@ -79,11 +80,11 @@ export function SearchSelect({
   }, [options, query]);
   const selected = options.find((o) => o.value === value);
 
-  function setOpenState(o: boolean) {
+  function setOpenState(o: boolean, seed = '') {
     setOpen(o);
     onOpenChange?.(o);
     if (o) {
-      setQuery('');
+      setQuery(seed);
       const current = options.findIndex((opt) => opt.value === value);
       setActive(current >= 0 ? current : 0);
     }
@@ -92,6 +93,13 @@ export function SearchSelect({
   function choose(option: SearchSelectOption) {
     onChange(option.value);
     setOpenState(false);
+  }
+
+  /** Typing on the closed select opens it with what was typed already in the search (owner, 08/12/2026). */
+  function onTriggerKeyDown(e: KeyboardEvent<HTMLElement>) {
+    if (open || e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || e.key === ' ') return;
+    e.preventDefault();
+    setOpenState(true, e.key);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -111,7 +119,7 @@ export function SearchSelect({
   return (
     <Popover.Root open={open} onOpenChange={setOpenState}>
       {trigger ? (
-        <Popover.Trigger asChild disabled={disabled}>
+        <Popover.Trigger asChild disabled={disabled} onKeyDown={onTriggerKeyDown}>
           {trigger}
         </Popover.Trigger>
       ) : (
@@ -123,6 +131,7 @@ export function SearchSelect({
           aria-invalid={ariaInvalid}
           aria-describedby={ariaDescribedBy}
           aria-haspopup="listbox"
+          onKeyDown={onTriggerKeyDown}
           className={cn(
             inputClasses,
             'group/ss flex cursor-pointer items-center gap-2 text-left data-[state=open]:border-brand-500 data-[state=open]:ring-[3px] data-[state=open]:ring-brand-500/15',
@@ -141,13 +150,18 @@ export function SearchSelect({
           align={align}
           sideOffset={6}
           collisionPadding={12}
-          onOpenAutoFocus={(e) => e.preventDefault()}
+          // The search takes the focus at once: typing filters without clicking "Buscar".
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            inputRef.current?.focus();
+          }}
           onClick={(e) => e.stopPropagation()}
           className={cn('z-50 flex w-[min(max(var(--radix-popover-trigger-width),280px),calc(100vw-24px))] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg', popoverMotion)}
         >
           <label className="flex items-center gap-2 border-b border-border px-3.5">
             <Search className="size-4 shrink-0 text-subtle" aria-hidden />
             <input
+              ref={inputRef}
               autoFocus
               value={query}
               onChange={(e) => {

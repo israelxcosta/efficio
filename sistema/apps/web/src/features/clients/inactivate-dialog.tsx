@@ -65,7 +65,7 @@ export function InactivateDialog({
       title="Inativar cliente"
       description={
         client
-          ? `${client.tradeName || client.name} sai da lista de ativos. Lançamentos e honorários continuam registrados.`
+          ? `${client.name} sai da lista de ativos. Lançamentos e honorários continuam registrados.`
           : undefined
       }
       footer={

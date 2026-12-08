@@ -150,7 +150,7 @@ export function FeesDialog({ client, onClose }: { client: Client | null; onClose
       title="Honorários"
       description={
         client
-          ? `${client.tradeName || client.name} · vigência anual a partir de ${formatDateBR(client.contractStartDate)}`
+          ? `${client.name} · contrato desde ${formatDateBR(client.contractStartDate)}`
           : undefined
       }
       className="max-w-lg"

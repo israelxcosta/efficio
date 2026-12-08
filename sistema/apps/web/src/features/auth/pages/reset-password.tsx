@@ -40,7 +40,7 @@ export default function ResetPasswordPage() {
   const onSubmit = form.handleSubmit(async ({ password }) => {
     try {
       await resetPassword({ token, password });
-      toast.success('Senha redefinida. Entre com a nova senha.');
+      toast.success('Senha redefinida. Entre com a nova senha (recebeu um convite? Entre pelo link do convite).');
       navigate('/login', { replace: true });
     } catch (error) {
       toast.error(errorMessage(error));

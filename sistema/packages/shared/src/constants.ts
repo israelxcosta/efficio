@@ -1147,3 +1147,26 @@ export const CERTIFICATE_TASK_CATEGORY = 'Certificado digital';
 export const CERTIFICATE_TASK_DEPARTMENT = 'Societário';
 /** Income category of the charges of the "Tabela de serviços". */
 export const SERVICE_CHARGE_CATEGORY = 'Serviços avulsos';
+
+/** "Relatório cadastral" (Gestão › Relatórios, owner 08/12/2026): what is missing in the clients' registration. */
+export const REGISTRY_PENDINGS = [
+  'certificate_missing',
+  'certificate_expired',
+  'contacts_missing',
+  'state_registration_missing',
+  'municipal_registration_missing',
+  'accountant_password_missing',
+  'simples_code_missing',
+  'simples_annex_missing',
+] as const;
+export type RegistryPending = (typeof REGISTRY_PENDINGS)[number];
+export const REGISTRY_PENDING_LABELS: Record<RegistryPending, string> = {
+  certificate_missing: 'Sem certificado digital',
+  certificate_expired: 'Certificado digital vencido',
+  contacts_missing: 'Sem contatos',
+  state_registration_missing: 'Sem inscrição estadual',
+  municipal_registration_missing: 'Sem inscrição municipal',
+  accountant_password_missing: 'Sem senha do contador',
+  simples_code_missing: 'Sem código do Simples',
+  simples_annex_missing: 'Sem anexo do Simples',
+};

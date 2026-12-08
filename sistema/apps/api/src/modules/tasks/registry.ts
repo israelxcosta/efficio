@@ -381,7 +381,7 @@ export async function clientOptions(
     })
     .from(contacts)
     .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.kind, 'client')))
-    .orderBy(sql`lower(coalesce(${contacts.tradeName}, ${contacts.name}))`, asc(contacts.id));
+    .orderBy(sql`lower(${contacts.name})`, asc(contacts.id));
   return rows.map((r) => ({
     id: r.id,
     name: clientDisplayName(r),

@@ -13,8 +13,7 @@ import {
   adjustByBps,
   adjustmentNoticeDeadline,
   chosenAdjustmentIndex,
-  addDays,
-  twelveMonthsFrom,
+  nextFeePeriod,
   indexValuesOf,
   monthRange,
   renewalPeriodIn,
@@ -33,6 +32,7 @@ import {
   type feeAdjustmentPreviewQuerySchema,
   type FeePeriod,
   type ISODate,
+  type MonthKey,
   type Paginated,
 } from '@effinance/shared';
 import type { z } from 'zod';
@@ -149,6 +149,44 @@ async function clientCounts(db: DbExecutor, workspaceId: string, ids: string[]):
 }
 
 /**
+ * What the yearly adjustment of `month` means for one client, from the periods' own dates (audit
+ * 08/12/2026: the contract's anniversary missed periods ended early or started mid-year):
+ * - the next period (`nextFeePeriod` after the latest) starts in `month` → `ready` (or `no_previous_fee`);
+ * - the latest period already starts in `month` (and is not the first) → `already_adjusted`;
+ * - a client without any period whose contract anniversary falls in `month` → `no_previous_fee`.
+ */
+function renewalOf(client: { contractStartDate: ISODate | null }, own: ClientFeeRow[], month: MonthKey) {
+  if (!client.contractStartDate) return null;
+  const latest = [...own].sort((a, b) => b.periodIndex - a.periodIndex)[0];
+  if (!latest) {
+    const period = renewalPeriodIn(client.contractStartDate, month);
+    return period ? { period, previous: null, existing: null } : null;
+  }
+  const next = nextFeePeriod(client.contractStartDate, { index: latest.periodIndex, startDate: latest.startDate, endDate: latest.endDate });
+  if (next.startDate.slice(0, 7) === month) return { period: next, previous: latest, existing: null };
+  // Periods that lapsed long ago (the next one should have started before `month`): the contract's
+  // anniversary still lists the client, as "no previous period" (nothing to adjust from).
+  if (next.startDate.slice(0, 7) < month) {
+    const period = renewalPeriodIn(client.contractStartDate, month);
+    if (period) {
+      return {
+        period,
+        previous: own.find((f) => f.periodIndex === period.index - 1) ?? null,
+        existing: own.find((f) => f.periodIndex === period.index) ?? null,
+      };
+    }
+  }
+  if (latest.periodIndex > 0 && latest.startDate.slice(0, 7) === month) {
+    return {
+      period: { index: latest.periodIndex, startDate: latest.startDate, endDate: latest.endDate },
+      previous: own.find((f) => f.periodIndex === latest.periodIndex - 1) ?? null,
+      existing: latest,
+    };
+  }
+  return null;
+}
+
+/**
  * The active clients whose next fee period starts in `q.month` (contract started in that month of an
  * earlier year), with the values of the period in force before it and the adjusted ones, the notice
  * deadline (start − 30 days) and whether it has passed; those already registered for the month
@@ -163,8 +201,6 @@ export async function previewFeeAdjustment(
   const indices = { igpmBps: q.igpmBps, ipcaBps: q.ipcaBps, inpcBps: q.inpcBps, cctBps: q.cctBps };
   const suggested = suggestedAdjustment(indexValuesOf(indices));
   const appliedBps = q.appliedBps ?? suggested.bps;
-  const monthNumber = Number(q.month.slice(5, 7));
-
   const clients = await db
     .select(CLIENT_COLUMNS)
     .from(contacts)
@@ -173,7 +209,6 @@ export async function previewFeeAdjustment(
         eq(contacts.workspaceId, workspaceId),
         eq(contacts.kind, 'client'),
         eq(contacts.status, 'active'),
-        sql`extract(month from ${contacts.contractStartDate}) = ${monthNumber}`,
         lt(contacts.contractStartDate, monthRange(q.month).from),
       ),
     );
@@ -184,17 +219,8 @@ export async function previewFeeAdjustment(
   );
 
   const candidates = clients.flatMap((client) => {
-    const period = client.contractStartDate ? renewalPeriodIn(client.contractStartDate, q.month) : null;
-    if (!period) return [];
-    const own = fees.get(client.id) ?? [];
-    return [
-      {
-        client,
-        period,
-        previous: own.find((f) => f.periodIndex === period.index - 1) ?? null,
-        existing: own.find((f) => f.periodIndex === period.index) ?? null,
-      },
-    ];
+    const renewal = renewalOf(client, fees.get(client.id) ?? [], q.month);
+    return renewal ? [{ client, ...renewal }] : [];
   });
   const batches = await batchOfFees(
     db,
@@ -289,17 +315,16 @@ export async function applyFeeAdjustment(
       skipped.push({ clientId: id, name, reason: 'inactive' });
       continue;
     }
-    const period = client.contractStartDate ? renewalPeriodIn(client.contractStartDate, input.month) : null;
-    if (!period) {
+    const renewal = renewalOf(client, fees.get(id) ?? [], input.month);
+    if (!renewal) {
       skipped.push({ clientId: id, name, reason: 'not_due' });
       continue;
     }
-    const own = fees.get(id) ?? [];
-    if (own.some((f) => f.periodIndex === period.index)) {
+    const { period, previous, existing } = renewal;
+    if (existing) {
       skipped.push({ clientId: id, name, reason: 'already_adjusted' });
       continue;
     }
-    const previous = own.find((f) => f.periodIndex === period.index - 1);
     if (!previous) {
       skipped.push({ clientId: id, name, reason: 'no_previous_fee' });
       continue;
@@ -315,8 +340,9 @@ export async function applyFeeAdjustment(
             workspaceId,
             clientId: p.client.id,
             periodIndex: p.period.index,
-            // The renewal follows the previous period (its own dates since 0041): 12 months after it.
-            ...twelveMonthsFrom(addDays(p.previous.endDate, 1)),
+            // The same period the preview showed (renewalOf → nextFeePeriod).
+            startDate: p.period.startDate,
+            endDate: p.period.endDate,
             dueDay: p.previous.dueDay,
             amount: p.values.amount,
             employeeFee: p.values.employeeFee,

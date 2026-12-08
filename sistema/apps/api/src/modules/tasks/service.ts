@@ -104,8 +104,7 @@ import {
   myName,
   personRef,
   requiredMemberRef,
-  resolveTaskDepartment,
-} from './shared';
+  resolveTaskDepartment, clientDisplayName } from './shared';
 import {
   bucketSql,
   CLOSED_SQL,
@@ -578,7 +577,7 @@ async function fieldChanges(ctx: TaskContext, current: TaskRow, patch: TaskPatch
       : [];
     const name = (id: string | null) => {
       const r = rows.find((x) => x.id === id);
-      return r ? (r.tradeName?.trim() ? r.tradeName : r.name) : null;
+      return r ? clientDisplayName(r) : null;
     };
     out.push({ field: 'clientId', from: name(current.clientId), to: name(patch.clientId) });
   }
@@ -634,6 +633,8 @@ export async function createTask(ctx: TaskContext, input: TaskInput): Promise<Ta
     .returning({ id: tasks.id });
   await recordEvent(ctx, { taskId: row!.id, kind: 'created', data: { origin: 'manual', status: input.status } });
   if (series) await generateSeries(ctx, series.id);
+  // Created already concluded (API): the priced category bills like a conclusion (audit 08/12/2026, A4).
+  if (input.status === 'done') await chargeOnCompletion(ctx.db, ctx.workspaceId, row!.id, ctx.today, myName(ctx));
   return getTaskDetail(ctx, row!.id);
 }
 
@@ -889,7 +890,7 @@ export async function changeTaskStatus(
     if (status === 'done') {
       activated = await advanceOnCompletion(ctx, id);
       // "Tabela de serviços": a task of a priced category bills its client (once per task).
-      await chargeOnCompletion(ctx.db, ctx.workspaceId, id, ctx.today);
+      await chargeOnCompletion(ctx.db, ctx.workspaceId, id, ctx.today, myName(ctx));
     }
   }
   return {

@@ -1332,3 +1332,250 @@ describe('auditoria 03/12/2026 — inventário, registro de e-mails, entregas e 
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------------
+// auditoria 08/12/2026 — Tabela de serviços, cobrança ao concluir, certificado digital, vigências com
+// datas e convite (commits 7f38cea e 1b6540a; migrações 0041/0042)
+// ---------------------------------------------------------------------------------------------------
+
+describe('auditoria 08/12/2026 — Tabela de serviços, cobrança ao concluir, certificado, vigências e convite', () => {
+  const shared = () => import('@effinance/shared');
+  const today = async () => (await import('../src/lib/clock')).todayIn((await shared()).TASK_TIME_ZONE);
+  const incomeOf = async (clientId: string) =>
+    (await admin().execute(
+      sql`select id, amount::bigint::text as amount, paid, workspace_id from transactions where contact_id = ${clientId} and type = 'income' order by created_at`,
+    )) as unknown as { id: string; amount: string; paid: boolean; workspace_id: string }[];
+  const tasksOf = async (clientId: string) =>
+    (await admin().execute(
+      sql`select t.id, t.assignee_id, t.created_by_name, d.name as department, k.name as category
+            from tasks t join task_departments d on d.id = t.department_id left join task_categories k on k.id = t.category_id
+           where t.client_id = ${clientId} order by t.created_at`,
+    )) as unknown as { id: string; assignee_id: string; created_by_name: string; department: string; category: string }[];
+
+  /** Office A (Ana dona, Bruno editor, Carla colaboradora) with a client and a priced task category. */
+  async function priced(amount = 25_000) {
+    const o = await office(app);
+    const client = await createClient(o.ana, { name: `Padaria ${MARK} Ltda` });
+    const category = ok(await o.ana.post('/tasks/categories', { name: `Abertura ${MARK}` })).id as string;
+    ok(await o.ana.put(`/service-prices/${category}`, { amount }));
+    return { ...o, client, category };
+  }
+
+  // ------------------------------------------------------------------------- Tabela de serviços
+
+  it('GET/PUT /service-prices: dono, sócio e editor (finance); colaboradora e editor sem finance → 403, nada gravado', async () => {
+    const o = await priced();
+    const socio = await member(app, o.ana, 'partner', 'Sócio Teste');
+    for (const c of [o.ana, o.bruno, socio]) {
+      expect((await c.get('/service-prices')).status).toBe(200);
+      expect((await c.put(`/service-prices/${o.category}`, { amount: 25_000 })).status).toBe(200);
+    }
+    expect((await o.carla.get('/service-prices')).status).toBe(403);
+    expect((await o.carla.put(`/service-prices/${o.category}`, { amount: 1 })).status).toBe(403);
+    ok(await o.ana.put(`/workspaces/current/members/${o.bruno.userId}/permissions`, { overrides: { finance: false } }));
+    expect((await o.bruno.get('/service-prices')).status).toBe(403);
+    expect((await o.bruno.put(`/service-prices/${o.category}`, { amount: 1 })).status).toBe(403);
+    // Corpo com campos extras (workspaceId, categoryId) não muda o dono: zod remove, a rota usa o escritório da sessão.
+    const prices = await admin().execute(sql`select workspace_id, amount::bigint::text as amount from service_prices where category_id = ${o.category}`);
+    expect([...prices]).toEqual([{ workspace_id: await workspaceOf(o.ana), amount: '25000' }]);
+  });
+
+  it('PUT /service-prices/:categoryId com categoria de outro escritório → 404; a lista de B não traz categorias nem preços de A', async () => {
+    const o = await priced();
+    const b = await registerUser(app, 'Dono B');
+    const res = await b.put(`/service-prices/${o.category}`, { amount: 1, workspaceId: await workspaceOf(o.ana) });
+    expect(res.status).toBe(404);
+    expect(res.body.message ?? '').not.toContain(MARK);
+    const list = JSON.stringify((await b.get('/service-prices')).body);
+    expect(list).not.toContain(MARK);
+    expect(list).not.toContain(o.category);
+    const prices = await admin().execute(sql`select workspace_id, amount::bigint::text as amount from service_prices where category_id = ${o.category}`);
+    expect([...prices]).toEqual([{ workspace_id: await workspaceOf(o.ana), amount: '25000' }]);
+  });
+
+  // ------------------------------------------------------------------------- cobrança ao concluir
+
+  it('cobrança ao concluir: colaboradora sem finance conclui e a conta a receber nasce; a resposta não traz valor, conta nem vencimento', async () => {
+    const o = await priced(25_000);
+    const task = ok(await myTask(o.carla, { title: 'Abertura', clientId: o.client, categoryId: o.category })).id as string;
+    const done = await o.carla.patch(`/tasks/${task}/status`, { status: 'done' });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    const charges = await incomeOf(o.client);
+    expect(charges.map((c) => c.amount)).toEqual(['25000']);
+    // BOPLA: nada do financeiro volta para quem não tem finance (nem no detalhe, nem no histórico).
+    const text = JSON.stringify(done.body) + JSON.stringify((await o.carla.get(`/tasks/${task}`)).body);
+    expect(text).not.toMatch(/25000|250,00|250\.00/);
+    expect(text).not.toContain(charges[0]!.id);
+    expect((await o.carla.get('/transactions')).status).toBe(403);
+    expect((await o.carla.get('/service-prices')).status).toBe(403);
+  });
+
+  it('cobrança ao concluir: sem finance, a colaboradora gera quantas contas a receber quiser (uma tarefa avulsa por cobrança), sem registro de quem gerou', async () => {
+    // Regra do dono ("concluiu, cobra"). Prova do alcance: cada tarefa nova de categoria com preço,
+    // criada e concluída por quem não tem finance, vira uma conta a receber do cliente escolhido.
+    const o = await priced(25_000);
+    for (let n = 0; n < 3; n += 1) {
+      const id = ok(await myTask(o.carla, { title: `Avulsa ${n}`, clientId: o.client, categoryId: o.category })).id as string;
+      expect((await o.carla.patch(`/tasks/${id}/status`, { status: 'done' })).status).toBe(200);
+    }
+    expect((await incomeOf(o.client)).map((c) => c.amount)).toEqual(['25000', '25000', '25000']);
+    // Nada liga a conta a quem concluiu: nenhum evento de tarefa nem registro de auditoria fala da cobrança.
+    const trail = await admin().execute(
+      sql`select count(*)::int as n from audit_logs where workspace_id = ${await workspaceOf(o.ana)} and (action ilike '%charge%' or action ilike '%transaction%')`,
+    );
+    expect(trail[0]).toEqual({ n: 0 });
+  });
+
+  it('cobrança ao concluir: cliente ou categoria de outro escritório na tarefa → 404; B não cobra cliente de A; tarefa alheia → 403 sem cobrança', async () => {
+    const o = await priced(25_000);
+    const b = await registerUser(app, 'Dono B');
+    const bClient = await createClient(b, { name: 'Cliente B Ltda' });
+    const bCategory = ok(await b.post('/tasks/categories', { name: 'Serviço B' })).id as string;
+    ok(await b.put(`/service-prices/${bCategory}`, { amount: 9_900 }));
+    const bTask = ok(await myTask(b, { title: 'Tarefa B', clientId: bClient, categoryId: bCategory })).id as string;
+
+    expect((await myTask(b, { title: 'x', clientId: o.client, categoryId: bCategory })).status).toBe(404);
+    expect((await myTask(b, { title: 'x', clientId: bClient, categoryId: o.category })).status).toBe(404);
+    expect((await b.patch(`/tasks/${bTask}`, { clientId: o.client })).status).toBe(404);
+    expect((await b.patch(`/tasks/${bTask}`, { categoryId: o.category })).status).toBe(404);
+    expect((await b.patch(`/tasks/${bTask}/status`, { status: 'done' })).status).toBe(200);
+    // A cobrança de B fica em B, com o preço de B; nada em A.
+    expect((await incomeOf(bClient)).map((c) => [c.amount, c.workspace_id])).toEqual([['9900', await workspaceOf(b)]]);
+    expect(await incomeOf(o.client)).toEqual([]);
+    // B tentando concluir a tarefa de A: 404. Carla concluindo tarefa de Ana (não é dela): 403. Sem cobrança.
+    const anaTask = ok(await myTask(o.ana, { title: 'Da Ana', clientId: o.client, categoryId: o.category })).id as string;
+    expect((await b.patch(`/tasks/${anaTask}/status`, { status: 'done' })).status).toBe(404);
+    expect((await o.carla.patch(`/tasks/${anaTask}/status`, { status: 'done' })).status).toBe(403);
+    expect(await incomeOf(o.client)).toEqual([]);
+  });
+
+  // ------------------------------------------------------------------------- certificado digital
+
+  it('certificado: colaboradora (só `clients`) salva documentos → o sistema cria departamento Societário, categoria e a tarefa atribuída a ela', async () => {
+    const { addDays } = await shared();
+    const o = await office(app);
+    const client = await createClient(o.ana);
+    const expires = addDays(await today(), 5);
+    const res = await o.carla.put(`/clients/${client}/documents`, { documents: [{ kind: 'digital_certificate', expiresAt: expires, note: 'A1' }] });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const created = await tasksOf(client);
+    expect(created).toHaveLength(1);
+    // Sem membros no Societário (criado agora, por efeito colateral de quem não tem `registry`), a tarefa
+    // vai para quem salvou: aceitável (é dela o trabalho), mas o departamento/categoria nascem sem `registry`.
+    expect(created[0]).toMatchObject({ assignee_id: o.carla.userId, department: 'Societário', category: 'Certificado digital', created_by_name: 'Automático' });
+    expect((await o.carla.post('/tasks/departments', { name: 'Outro', memberIds: [] })).status).toBe(403);
+  });
+
+  it('certificado: com membros no Societário a tarefa vai ao primeiro deles (não a quem salvou); sem `clients` → 403 sem tarefa; B com cliente de A → 404 sem tarefa', async () => {
+    const { addDays } = await shared();
+    const o = await office(app);
+    ok(await o.ana.post('/tasks/departments', { name: 'Societário', memberIds: [o.bruno.userId] }));
+    const expires = addDays(await today(), 5);
+    const doc = { documents: [{ kind: 'digital_certificate', expiresAt: expires, note: 'A1' }] };
+    const c1 = await createClient(o.ana);
+    expect((await o.carla.put(`/clients/${c1}/documents`, doc)).status).toBe(200);
+    expect((await tasksOf(c1)).map((t) => t.assignee_id)).toEqual([o.bruno.userId]);
+
+    const c2 = await createClient(o.ana);
+    ok(await o.ana.put(`/workspaces/current/members/${o.carla.userId}/permissions`, { overrides: { clients: false } }));
+    expect((await o.carla.put(`/clients/${c2}/documents`, doc)).status).toBe(403);
+    expect(await tasksOf(c2)).toEqual([]);
+
+    const b = await registerUser(app, 'Dono B');
+    expect((await b.put(`/clients/${c2}/documents`, doc)).status).toBe(404);
+    expect(await tasksOf(c2)).toEqual([]);
+    // Nenhum departamento/categoria criado em B pela tentativa.
+    const inB = await admin().execute(sql`select count(*)::int as n from task_departments where workspace_id = ${await workspaceOf(b)} and name = 'Societário'`);
+    expect(inB[0]).toEqual({ n: 0 });
+  });
+
+  // ------------------------------------------------------------------------- vigências com datas
+
+  it('vigências: colaboradora 403; fee de outro cliente do mesmo escritório → 404; B com ids de A → 404; campos extras não trocam cliente nem escritório', async () => {
+    const o = await office(app);
+    const c1 = await createClient(o.ana, { contractStartDate: '2025-01-10' });
+    const c2 = await createClient(o.ana, { contractStartDate: '2025-01-10' });
+    const fee1 = ok(await o.ana.post(`/clients/${c1}/fees`, { amount: 100_000 })).id as string;
+    const fee2 = ok(await o.ana.post(`/clients/${c2}/fees`, { amount: 200_000 })).id as string;
+    const body = { amount: 1, startDate: '2025-01-10', endDate: '2025-02-10', dueDay: 1 };
+
+    for (const p of [
+      ['GET', `/clients/${c1}/fees`],
+      ['POST', `/clients/${c1}/fees`, body],
+      ['PUT', `/clients/${c1}/fees/${fee1}`, body],
+      ['DELETE', `/clients/${c1}/fees/${fee1}`],
+    ] as Probe[]) expect((await call(o.carla, p)).status, p.join(' ')).toBe(403);
+
+    expect((await o.bruno.put(`/clients/${c1}/fees/${fee2}`, body)).status).toBe(404);
+    expect((await o.bruno.del(`/clients/${c1}/fees/${fee2}`)).status).toBe(404);
+
+    const b = await registerUser(app, 'Dono B');
+    const bClient = await createClient(b);
+    for (const p of [
+      ['GET', `/clients/${c1}/fees`],
+      ['POST', `/clients/${c1}/fees`, body],
+      ['PUT', `/clients/${c1}/fees/${fee1}`, body],
+      ['PUT', `/clients/${bClient}/fees/${fee1}`, body],
+      ['DELETE', `/clients/${bClient}/fees/${fee1}`],
+    ] as Probe[]) expect((await call(b, p)).status, p.join(' ')).toBe(404);
+
+    // Campos de dono no corpo (clientId, workspaceId, periodIndex): ignorados.
+    const added = ok(await o.ana.post(`/clients/${c1}/fees`, { amount: 110_000, clientId: bClient, workspaceId: await workspaceOf(b), periodIndex: 99 }));
+    const rows = await admin().execute(
+      sql`select client_id, workspace_id, period_index, amount::bigint::text as amount, start_date::text as s, end_date::text as e from client_fees where id in (${fee1}, ${fee2}, ${added.id}) order by amount`,
+    );
+    expect([...rows].map((r: any) => [r.client_id, r.workspace_id, r.period_index, r.amount])).toEqual([
+      [c1, await workspaceOf(o.ana), 0, '100000'],
+      [c1, await workspaceOf(o.ana), 1, '110000'],
+      [c2, await workspaceOf(o.ana), 0, '200000'],
+    ]);
+    // Colaboradora lendo o cliente: sem vigências, sem dia de vencimento da vigência, sem valores.
+    const seenBody = (await o.carla.get(`/clients/${c1}`)).body;
+    expect([seenBody.currentFee, seenBody.latestFee, seenBody.fees ?? null]).toEqual([null, null, null]);
+    const seen = JSON.stringify(seenBody);
+    expect(seen).not.toMatch(/:\s*(110000|100000)\b|dueDay/);
+    expect(seen).not.toContain(fee1);
+  });
+
+  // ------------------------------------------------------------------------- convite
+
+  it('convite: senha errada + convite válido → 401 e não entra; quem já tem escritório e manda inviteToken no login não é incluído', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    const aWs = await workspaceOf(ana);
+    const email = `removida-${randomUUID()}@teste.com`;
+    const first = await ana.post('/workspaces/current/invites', { email, role: 'editor' });
+    const guest = await registerUser(app, 'Removida', email);
+    expect((await guest.post(`/invites/${first.body.inviteUrl.split('/convite/')[1]}/accept`)).status).toBe(200);
+    const again = await ana.post('/workspaces/current/invites', { email: `nova-${randomUUID()}@teste.com`, role: 'viewer' });
+    const token = again.body.inviteUrl.split('/convite/')[1] as string;
+    const login = (body: object) => app.inject({ method: 'POST', url: '/api/auth/login', payload: body });
+
+    // Senha errada com o convite certo (de outro e-mail também): 401, sem membro novo.
+    const before = await admin().execute(sql`select count(*)::int as n from workspace_members where workspace_id = ${aWs}`);
+    expect((await login({ email: guest.email, password: 'senha-errada-999', inviteToken: token })).statusCode).toBe(401);
+
+    // Dono de outro escritório (B) com o convite de outra pessoa no login: entra no próprio, não em A.
+    const b = await registerUser(app, 'Dono B');
+    const res = await login({ email: b.email, password: (await import('./helpers')).TEST_PASSWORD, inviteToken: token });
+    expect(res.statusCode).toBe(200);
+    const after = await admin().execute(sql`select count(*)::int as n from workspace_members where workspace_id = ${aWs}`);
+    expect(after).toEqual(before);
+    expect((await admin().execute(sql`select accepted_at from workspace_invites where token_hash = encode(sha256(${token}::bytea), 'hex')`))[0]).toEqual({ accepted_at: null });
+  });
+
+  it('convite: a prévia mostra `hasAccount` — um dono descobre se um e-mail qualquer tem conta no Efficio (cada teste manda um e-mail ao alvo)', async () => {
+    const b = await registerUser(app, 'Dono B');
+    const vitima = await registerUser(app, 'Pessoa de outro escritório');
+    const probe = async (email: string) => {
+      const inv = await b.post('/workspaces/current/invites', { email, role: 'viewer' });
+      expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+      return (await app.inject({ method: 'GET', url: `/api/invites/${inv.body.inviteUrl.split('/convite/')[1]}` })).json().hasAccount;
+    };
+    expect(await probe(vitima.email)).toBe(true);
+    expect(await probe(`ninguem-${randomUUID()}@teste.com`)).toBe(false);
+    // Nada além disso: a prévia não traz nome, papel ou escritório da conta existente.
+    const inv = await b.post('/workspaces/current/invites', { email: vitima.email, role: 'viewer' });
+    const preview = (await app.inject({ method: 'GET', url: `/api/invites/${inv.body.inviteUrl.split('/convite/')[1]}` })).json();
+    expect(JSON.stringify(preview)).not.toContain('Pessoa de outro escritório');
+  });
+});

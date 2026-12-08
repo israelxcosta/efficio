@@ -109,11 +109,13 @@ describe('permissions per person (spec §13.10)', () => {
     expect(navItemsFor('gestao', () => false).map((i) => i.to)).toEqual(['/', '/tarefas']);
     expect(navItemsFor('gestao')).toBe(GESTAO_NAV_ITEMS);
     expect(railItemsFor('gestao', () => false).map((i) => i.to)).toEqual(['/', '/tarefas']);
-    // The hub pages leave the rail but stay in ⌘K.
+    // Recorrentes (hub) leaves the rail but stays in ⌘K; Auditoria and Processos are in the rail (08/12/2026).
     const canOwner = () => true;
     const all = navItemsFor('gestao', canOwner).map((i) => i.to);
     expect(all).toEqual(expect.arrayContaining(['/tarefas/auditoria', '/tarefas/recorrentes', '/tarefas/processos']));
-    expect(railItemsFor('gestao', canOwner).map((i) => i.to)).not.toContain('/tarefas/auditoria');
+    const rail = railItemsFor('gestao', canOwner).map((i) => i.to);
+    expect(rail).toEqual(expect.arrayContaining(['/tarefas/auditoria', '/tarefas/processos']));
+    expect(rail).not.toContain('/tarefas/recorrentes');
   });
 
   it('maps each Gestão path to its page key (the URL shows "Acesso restrito")', () => {

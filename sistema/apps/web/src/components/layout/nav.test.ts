@@ -55,19 +55,19 @@ describe('areas', () => {
     expect(areaOf('/tarefasx')).toBe('common');
   });
 
-  it('has the 5-item rail of the Gestão and keeps the hub pages in the list (spec §2.2, revision 4)', () => {
+  it('has the rail of the Gestão (Auditoria and Processos in it since 08/12/2026) and keeps Recorrentes in the hub', () => {
     expect(GESTAO_NAV_ITEMS.map((i) => i.to)).toEqual([
       '/',
       '/tarefas',
+      '/tarefas/auditoria',
+      '/tarefas/processos',
       '/tarefas/clientes',
       '/tarefas/relatorios',
       '/tarefas/cadastros',
-      '/tarefas/auditoria',
       '/tarefas/recorrentes',
-      '/tarefas/processos',
     ]);
-    expect(railItemsFor('gestao').map((i) => i.short ?? i.label)).toEqual(['Início', 'Tarefas', 'Clientes', 'Relatórios', 'Cadastros']);
-    expect(GESTAO_NAV_ITEMS.filter((i) => i.place === 'hub').map((i) => i.to)).toEqual(['/tarefas/auditoria', '/tarefas/recorrentes', '/tarefas/processos']);
+    expect(railItemsFor('gestao').map((i) => i.short ?? i.label)).toEqual(['Início', 'Tarefas', 'Auditoria', 'Processos', 'Clientes', 'Relatórios', 'Cadastros']);
+    expect(GESTAO_NAV_ITEMS.filter((i) => i.place === 'hub').map((i) => i.to)).toEqual(['/tarefas/recorrentes']);
     expect(GESTAO_NAV_ITEMS.filter((i) => i.mobile).map((i) => i.label)).toEqual(['Início', 'Tarefas', 'Clientes']);
     expect(navItemsFor('gestao')).toBe(GESTAO_NAV_ITEMS);
     expect(railItemsFor('financeiro')).toEqual(FINANCE_NAV_ITEMS);
@@ -84,9 +84,10 @@ describe('isActivePath', () => {
   it('marks Tarefas on its page and on the hub pages, not on the other Gestão pages', () => {
     const tarefas = GESTAO_NAV_ITEMS[1]!;
     expect(isActivePath('/tarefas', tarefas)).toBe(true);
-    expect(isActivePath('/tarefas/auditoria', tarefas)).toBe(true);
+    expect(isActivePath('/tarefas/auditoria', tarefas)).toBe(false);
     expect(isActivePath('/tarefas/recorrentes', tarefas)).toBe(true);
-    expect(isActivePath('/tarefas/processos/x', tarefas)).toBe(true);
+    expect(isActivePath('/tarefas/processos/x', tarefas)).toBe(false);
+    expect(isActivePath('/tarefas/auditoria', GESTAO_NAV_ITEMS.find((i) => i.to === '/tarefas/auditoria')!)).toBe(true);
     expect(isActivePath('/tarefas/clientes', tarefas)).toBe(false);
     expect(isActivePath('/tarefas/relatorios', tarefas)).toBe(false);
     expect(isActivePath('/tarefas/auditoriax', tarefas)).toBe(false);
@@ -128,8 +129,8 @@ describe('the phone\'s "Mais"', () => {
     expect(moreMenuItemsFor('gestao').map((i) => i.label)).toEqual([
       'Início',
       'Tarefas',
-      'Auditoria mensal',
       'Tarefas recorrentes',
+      'Auditoria mensal',
       'Processos',
       'Clientes',
       'Relatórios de tarefas',

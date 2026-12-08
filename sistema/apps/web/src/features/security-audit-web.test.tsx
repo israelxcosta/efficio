@@ -515,3 +515,226 @@ describe('auditoria 03/12/2026 — Configurações › E-mails e sino de notific
     expect(auth).toMatch(/qc\.removeQueries\(notMe\)/);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// auditoria 08/12/2026 — Tabela de serviços, Honorários (datas e vencimento), "Descartar o que foi
+// preenchido?", convite (hasAccount/accepted) e login com inviteToken, listas com razão social.
+// Testes "FALHA" provam um achado aberto e ficam falhando até a correção.
+// ---------------------------------------------------------------------------------------------
+import { useState as useStateA8 } from 'react';
+import { rolePermissions as rolePermissionsA8, type InvitePreview as InvitePreviewA8, type MeResponse as MeResponseA8, type MemberRole as MemberRoleA8, type ServicePricesResponse as ServicePricesA8 } from '@effinance/shared';
+import { AuthProvider as AuthProviderA8 } from '@/features/auth/auth-context';
+import { useDiscardGuard as useDiscardGuardA8 } from '@/components/ui/discard-guard';
+import ServicePricesPageA8 from './service-prices/pages/service-prices';
+import InvitePageA8 from './workspaces/pages/invite';
+import { inviteTokenFrom as inviteTokenFromA8 } from './auth/pages/register';
+
+describe('auditoria 08/12/2026 — Tabela de serviços, Honorários, Descartar, convite e razão social', () => {
+  const evil = `<img src=x onerror=alert(1)>"'<script>alert(2)</script>`;
+  const src = (path: string) => sources.find((s) => s.path === path)!.text;
+  const apiSrc = (path: string) => readFileSync(join(REPO, 'apps/api/src', path), 'utf8');
+
+  function withSession(opts: { role?: MemberRoleA8 | null; canWrite?: boolean; email?: string; seed?: (qc: QueryClient) => void }) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const role = opts.role === undefined ? 'owner' : opts.role;
+    const workspace = role
+      ? { id: ID, name: 'Escritório', kind: 'business', role, permissions: rolePermissionsA8(role), subscription: { canWrite: opts.canWrite ?? true } }
+      : null;
+    const user = opts.email ? { id: 'me', name: 'Ana', email: opts.email, photoUpdatedAt: null } : null;
+    qc.setQueryData(qk.me, (user ? { user, workspace, workspaces: workspace ? [workspace] : [] } : null) as unknown as MeResponseA8);
+    opts.seed?.(qc);
+    return (node: React.ReactNode, entries: Parameters<typeof MemoryRouter>[0]['initialEntries'] = ['/']) =>
+      renderToStaticMarkup(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={entries}>
+            <AuthProviderA8>{node}</AuthProviderA8>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+  }
+
+  // ---- Tabela de serviços ----------------------------------------------------------------------
+  const prices: ServicePricesA8 = {
+    items: [
+      { categoryId: ID, categoryName: `Certidões ${evil}`, color: 'url(https://t.example/p)', amount: 15000 },
+      { categoryId: '55555555-5555-4555-8555-555555555555', categoryName: 'Certificado digital', color: '#0E7490', amount: null },
+    ],
+  };
+  const seedPrices = (qc: QueryClient) => qc.setQueryData(['service-prices'], prices);
+
+  it('OK: nome da categoria vira texto; a cor só entra como propriedade CSS (sem HTML); o servidor exige #RRGGBB', () => {
+    const html = withSession({ email: 'a@x.com', seed: seedPrices })(<ServicePricesPageA8 />);
+    expect(html).toContain('Certidões &lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toMatch(/<img|<script/i);
+    // React escreve só `background:<valor>` (no pior caso uma requisição de imagem, não script);
+    // a entrada é colorSchema = /^#[0-9a-fA-F]{6}$/ (taskCategoryInputSchema) e as cores padrão são constantes.
+    expect(readFileSync(join(REPO, 'packages/shared/src/schemas.ts'), 'utf8')).toMatch(/colorSchema = z\.string\(\)\.regex\(\/\^#\[0-9a-fA-F\]\{6\}\$\//);
+  });
+
+  it('OK: WriteGate — dono vê "Alterar/Definir preço/Remover"; assinatura sem escrita desabilita; Colaborador nem chega (FinanceGate + financeOnly no servidor)', () => {
+    const owner = withSession({ email: 'a@x.com', seed: seedPrices })(<ServicePricesPageA8 />);
+    expect(owner).toContain('Alterar');
+    expect(owner).toContain('Definir preço');
+    expect(owner).toContain('Remover');
+    // Assinatura sem escrita: o WriteGate desabilita só com BILLING_ENABLED (gateFor → subscriptionReason); o servidor barra com 402.
+    const viewer = withSession({ email: 'a@x.com', role: 'viewer', seed: seedPrices })(<ServicePricesPageA8 />);
+    expect(viewer).not.toMatch(/Alterar|Definir preço|Remover/);
+    expect(src('app/routes.tsx')).toMatch(/element: <FinanceGate \/>[\s\S]*tabela-de-servicos[\s\S]*?\]/);
+    expect(apiSrc('modules/service-billing/routes.ts')).toMatch(/financeOnly\(app\)/);
+  });
+
+  it('FALHA (Baixa, UX): "Remover" de uma linha fecha o editor aberto em outra linha (perde o valor digitado) e o "Salvar" dela gira junto (isPending é um só)', () => {
+    const text = src('features/service-prices/pages/service-prices.tsx');
+    // submit(categoryId, …) sempre faz setEditing(null), qualquer que seja a linha; o loading é de save.isPending global.
+    const closesAny = /async function submit\(categoryId[^)]*\)\s*\{[\s\S]*?setEditing\(null\)/.test(text) && !/setEditing\(\(e\) => \(e === categoryId/.test(text);
+    const sharedPending = /loading=\{save\.isPending\}/.test(text) && !/save\.variables\?\.categoryId === item\.categoryId/.test(text);
+    expect({ closesAny, sharedPending }).toEqual({ closesAny: false, sharedPending: false });
+  });
+
+  // ---- Descartar o que foi preenchido? -----------------------------------------------------------
+  /** Renders a form with the guard and asks to close once during render (SSR re-runs render-phase updates). */
+  function guardRun(dirty: boolean) {
+    const out = { closed: 0, asking: false, confirm: undefined as undefined | (() => void), cancel: undefined as undefined | ((o: boolean) => void) };
+    function Form() {
+      const guard = useDiscardGuardA8(dirty, () => (out.closed += 1));
+      const [asked, setAsked] = useStateA8(false);
+      if (!asked) {
+        setAsked(true);
+        guard.requestClose();
+      }
+      const props = (guard.dialog as React.ReactElement<{ open: boolean; onConfirm: () => void; onOpenChange: (o: boolean) => void; cancelLabel: string }>).props;
+      out.asking = props.open;
+      out.confirm = props.onConfirm;
+      out.cancel = props.onOpenChange;
+      return null;
+    }
+    renderToStaticMarkup(<Form />);
+    return out;
+  }
+
+  it('OK: limpo fecha na hora; preenchido pergunta e NÃO fecha; "Descartar" fecha uma vez', () => {
+    const clean = guardRun(false);
+    expect(clean).toMatchObject({ closed: 1, asking: false });
+    const dirty = guardRun(true);
+    expect(dirty).toMatchObject({ closed: 0, asking: true });
+    dirty.confirm!();
+    expect(dirty.closed).toBe(1);
+  });
+
+  it('OK: ClientSheet — clique fora, Esc e X (onOpenChange do Sheet) e "Cancelar" passam pelo guard; salvar fecha direto (não é bloqueado)', () => {
+    const text = src('features/clients/client-sheet.tsx');
+    expect(text).toContain('useDiscardGuard(formState.isDirty, () => onOpenChange(false))');
+    expect(text).toMatch(/onOpenChange=\{\(o\) => \(o \? onOpenChange\(true\) : guard\.requestClose\(\)\)\}/);
+    expect(text).toMatch(/<Button variant="ghost" onClick=\{guard\.requestClose\}>\s*Cancelar/);
+    // Os dois caminhos de sucesso do submit chamam onOpenChange(false) sem o guard.
+    const submit = text.slice(text.indexOf('const onSubmit = handleSubmit'), text.indexOf('async function importFromReceita'));
+    expect(submit.match(/onOpenChange\(false\)/g)).toHaveLength(2);
+    expect(submit).not.toContain('requestClose');
+    // O aviso é um estado do próprio guard: "Descartar" e "Continuar editando" o zeram, e o diálogo
+    // (Radix, aninhado) trata Esc/clique fora antes do Sheet. Ao reabrir, reset(defaults(client)) limpa o isDirty.
+    const guard = src('components/ui/discard-guard.tsx');
+    expect(guard).toMatch(/onConfirm=\{\(\) => \{\s*setAsking\(false\);\s*close\(\);/);
+    expect(guard).toContain('onOpenChange={setAsking}');
+    expect(text).toMatch(/if \(open\) \{\s*reset\(defaults\(client\)\)/);
+  });
+
+  // ---- Convite e login com inviteToken -----------------------------------------------------------
+  const TOKEN = 'a'.repeat(43);
+  const invite = (over: Partial<InvitePreviewA8> = {}): InvitePreviewA8 => ({
+    workspaceName: `Escritório ${evil}`,
+    workspaceKind: 'business',
+    invitedBy: `Ana ${evil}`,
+    name: `Bruno ${evil}`,
+    email: 'bruno@exemplo.com.br',
+    role: 'editor',
+    expired: false,
+    hasAccount: false,
+    accepted: false,
+    ...over,
+  });
+  const renderInvite = (preview: InvitePreviewA8, email?: string) =>
+    withSession({ email, role: email ? 'owner' : null, seed: (qc) => qc.setQueryData(qk.invitePreview(TOKEN), preview) })(
+      <Routes>
+        <Route path="/convite" element={<InvitePageA8 />} />
+      </Routes>,
+      [{ pathname: '/convite', state: { inviteToken: TOKEN } }],
+    );
+
+  it('OK: nome do escritório, do convidado e e-mail viram texto; o token não aparece no HTML; hasAccount mostra só "Entrar" e "Esqueci"', () => {
+    const fresh = renderInvite(invite());
+    expect(fresh).toContain('Olá, Bruno &lt;img');
+    expect(fresh).not.toMatch(/<img|<script/i);
+    expect(fresh).not.toContain(TOKEN);
+    expect(fresh).toContain('Criar conta');
+    const again = renderInvite(invite({ hasAccount: true }));
+    expect(again).not.toContain('Criar conta');
+    expect(again).toContain('href="/esqueci-senha"');
+    expect(again).not.toContain(TOKEN);
+  });
+
+  it('OK: login lê o inviteToken só do state do histórico (`from` interno), nunca da URL; corpo do POST, não query', () => {
+    expect(inviteTokenFromA8(`/convite/${TOKEN}`)).toBe(TOKEN);
+    expect(inviteTokenFromA8(`/convite/${TOKEN}/x`)).toBeUndefined();
+    expect(inviteTokenFromA8(safeInternalPath(`//evil.example/convite/${TOKEN}`))).toBeUndefined();
+    expect(inviteTokenFromA8(safeInternalPath('/convite/%E0%A4%A'))).toBeUndefined();
+    const login = src('features/auth/pages/login.tsx');
+    expect(login).toMatch(/safeInternalPath\(\(location\.state as \{ from\?: unknown \} \| null\)\?\.from\)/);
+    expect(login).toMatch(/login\(inviteToken \? \{ \.\.\.values, inviteToken \} : values\)/);
+    expect(login).not.toMatch(/useSearchParams|location\.search/);
+  });
+
+  it('FALHA (Média, UX/fluxo): "Esqueci minha senha" na página do convite perde o convite — depois de redefinir, o login vai sem inviteToken e a pessoa removida é recusada como senha errada (A6)', () => {
+    // 1) o link do convite não leva o convite adiante (sem state);
+    const inviteText = src('features/workspaces/pages/invite.tsx');
+    const forgotCarriesInvite = /to="\/esqueci-senha"[^>]*state=/.test(inviteText);
+    // 2) o link do e-mail de redefinição abre uma aba nova e, no fim, vai para /login sem `from`;
+    const reset = src('features/auth/pages/reset-password.tsx');
+    expect(reset).toMatch(/navigate\('\/login', \{ replace: true \}\)/);
+    const tokenAfterReset = inviteTokenFromA8(safeInternalPath(undefined));
+    // 3) nem a página do convite nem a de redefinição avisam "volte ao link do convite".
+    const hasAccountBranch = inviteText.slice(inviteText.indexOf('!user && invite.hasAccount'), inviteText.indexOf(') : !user ? ('));
+    const guidance = /convite/i.test(reset.slice(reset.indexOf('Senha redefinida'), reset.indexOf("navigate('/login'"))) || /(volte|abra de novo|depois de redefinir)/i.test(hasAccountBranch);
+    // O servidor recusa esse login (prova em apps/api/test/security-audit-html.test.ts, "auditoria 08/12/2026").
+    expect({ forgotCarriesInvite, tokenAfterReset: tokenAfterReset ?? null, guidance }).toMatchObject({ tokenAfterReset: null });
+    expect(forgotCarriesInvite || guidance).toBe(true);
+  });
+
+  it('FALHA (Baixa, UX): convite já aceito diz "Você já faz parte" a quem está logado com OUTRO e-mail', () => {
+    const html = renderInvite(invite({ accepted: true }), 'outra.pessoa@exemplo.com.br');
+    expect(html).not.toContain('Você já faz parte');
+  });
+
+  // ---- Razão social nas listas ------------------------------------------------------------------
+  it('FALHA (Baixa, UX): as listas mostram a razão social, mas a API ordena por coalesce(nome fantasia, razão social) — a lista parece fora de ordem', () => {
+    expect(src('features/clients/pages/clients.tsx')).toMatch(/\{c\.name\}/);
+    expect(src('features/tasks/pages/clients.tsx')).toMatch(/const name = c\.name;/);
+    const byTradeName = ['modules/clients/service.ts', 'modules/tasks/registry.ts', 'modules/tasks/dashboard.ts'].filter((p) =>
+      /coalesce\(\$\{contacts\.tradeName\}, \$\{contacts\.name\}\)/.test(apiSrc(p)),
+    );
+    expect(byTradeName).toEqual([]);
+  });
+
+  it('FALHA (Baixa, UX): diálogos abertos a partir dessas listas ainda chamam o cliente pelo nome fantasia (e Honorários fala em "vigência anual a partir do contrato")', () => {
+    const files = [
+      'features/clients/fees-dialog.tsx',
+      'features/clients/inactivate-dialog.tsx',
+      'features/clients/client-documents-sheet.tsx',
+      'features/clients/client-records.tsx',
+    ];
+    expect(files.filter((p) => /tradeName \|\| (client|c)\.name/.test(src(p)))).toEqual([]);
+    expect(src('features/clients/fees-dialog.tsx')).not.toContain('vigência anual a partir de');
+  });
+
+  it('OK: Honorários — lápis só manda datas quando aberto; fim < início barrado no cliente, no esquema e no servidor; vencimento 1–31', () => {
+    const text = src('features/clients/fees-dialog.tsx');
+    expect(text).toContain('...(editDates ? { startDate, endDate } : {})');
+    expect(text).toMatch(/editDates && \(!startDate \|\| !endDate \|\| endDate < startDate\)/);
+    expect(readFileSync(join(REPO, 'packages/shared/src/schemas.ts'), 'utf8')).toMatch(/!v\.startDate \|\| !v\.endDate \|\| v\.endDate >= v\.startDate/);
+    const api = apiSrc('modules/clients/service.ts');
+    expect(api).toMatch(/if \(after && endDate >= after\.startDate\)/);
+    expect(api).toMatch(/if \(last && startDate <= last\.startDate\)/);
+    // Editar/Excluir só com canWrite; "Nova vigência" no WriteGate (finance).
+    expect(text).toMatch(/\{canWrite \? \(\s*<div className="flex gap-0\.5">/);
+    expect(text).toMatch(/<WriteGate>\s*<Button[\s\S]*?Nova vigência/);
+  });
+});

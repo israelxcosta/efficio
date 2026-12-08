@@ -45,6 +45,9 @@ import {
   unions,
   userPhotos,
   workspaces,
+  servicePrices,
+  taskCharges,
+  certificateRenewals,
 } from '../../db/schema';
 import { platformDecryptBytes } from '../../lib/crypto/platform-keys';
 import { toDataUri } from '../../lib/images';
@@ -109,7 +112,7 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
   ]);
 
   const data = await withTenant(db, access.workspaceId, async (tx) => {
-    const [cats, accs, cards, goalRows, contributionRows, contactRows, feeRows, seriesRows, txRows, adjustmentRows, adjustmentItemRows] = await Promise.all([
+    const [cats, accs, cards, goalRows, contributionRows, contactRows, feeRows, seriesRows, txRows, adjustmentRows, adjustmentItemRows, priceRows, chargeRows, renewalRows] = await Promise.all([
       tx.select().from(categories).orderBy(asc(categories.createdAt)),
       tx.select().from(accounts).orderBy(asc(accounts.createdAt)),
       tx.select().from(creditCards).orderBy(asc(creditCards.createdAt)),
@@ -122,6 +125,10 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
       // Fee adjustment batches and their per-client items (audit 30/11/2026, D6).
       tx.select().from(feeAdjustments).orderBy(asc(feeAdjustments.createdAt)),
       tx.select().from(feeAdjustmentItems).orderBy(asc(feeAdjustmentItems.adjustmentId), asc(feeAdjustmentItems.createdAt)),
+      // Migration 0042 (audit 08/12/2026, B1): Tabela de serviços, the charges of concluded tasks, certificate renewals.
+      tx.select().from(servicePrices).orderBy(asc(servicePrices.createdAt)),
+      tx.select().from(taskCharges).orderBy(asc(taskCharges.createdAt)),
+      tx.select().from(certificateRenewals).orderBy(asc(certificateRenewals.createdAt)),
     ]);
     const decrypt = (table: string, column: string, value: string | null) => cipher.decrypt(table, column, value);
     // Connections and import batches: metadata only (no aggregator ids, blind indexes or cursors).
@@ -251,6 +258,9 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
       // Fee periods (honorários): dates derive from the client's contract start + period index.
       clientFees: feeRows,
       feeAdjustments: adjustmentRows.map((a) => ({ ...a, items: adjustmentItemRows.filter((i) => i.adjustmentId === a.id) })),
+      servicePrices: priceRows,
+      taskCharges: chargeRows,
+      certificateRenewals: renewalRows,
       recurrences: await Promise.all(
         seriesRows.map(async (r) => ({
           ...r,

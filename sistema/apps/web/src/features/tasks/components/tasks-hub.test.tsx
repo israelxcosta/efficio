@@ -13,12 +13,12 @@ const can = (k: PermissionKey) => owner[k] === true;
 
 function render(views: HubViewItem[] = hubViewItems(can)) {
   return renderToStaticMarkup(
-    <MemoryRouter initialEntries={['/tarefas/auditoria']}>
+    <MemoryRouter initialEntries={['/tarefas/recorrentes']}>
       <TooltipProvider>
         <TasksHubView
           views={views}
-          active="audit"
-          hrefOf={(id) => hubViewHref(id, '/tarefas/auditoria', new URLSearchParams())}
+          active="recurring"
+          hrefOf={(id) => hubViewHref(id, '/tarefas/recorrentes', new URLSearchParams())}
           replaceViews={false}
           creates={createActions(can)}
           blockedReason={null}
@@ -34,15 +34,15 @@ function render(views: HubViewItem[] = hubViewItems(can)) {
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
 describe('TasksHubView', () => {
-  it('has the nav of pages with the seven names once each and one current page', () => {
+  it('has the nav of pages with the five names once each and one current page', () => {
     const html = render();
     expect(html).toContain('aria-label="Páginas de tarefas"');
-    for (const name of ['Lista', 'Quadro', 'Calendário', 'Auditoria mensal', 'Tarefas recorrentes', 'Grupos por regime', 'Processos'])
+    for (const name of ['Lista', 'Quadro', 'Calendário', 'Tarefas recorrentes', 'Grupos por regime'])
       expect(count(html, `aria-label="${name}"`)).toBe(1);
     expect(count(html, 'aria-current="page"')).toBe(1);
     const at = html.indexOf('aria-current="page"');
     const current = html.slice(html.lastIndexOf('<a', at), html.indexOf('>', at));
-    expect(current).toContain('href="/tarefas/auditoria"');
+    expect(current).toContain('href="/tarefas/recorrentes"');
   });
 
   it('has the Criar group with the four buttons, hidden on phones', () => {
@@ -58,7 +58,7 @@ describe('TasksHubView', () => {
   it('names each item only in attributes on the computer, and under the icon on touch or narrow screens', () => {
     const html = render();
     const captions = [...html.matchAll(/<span data-hub-caption="true" aria-hidden="true" class="([^"]*)">([^<]*)<\/span>/g)];
-    expect(captions.map((c) => c[2])).toEqual(['Lista', 'Quadro', 'Calendário', 'Auditoria', 'Recorrentes', 'Por regime', 'Processos', 'Tarefa', 'Compromisso', 'Recorrente', 'Processo']);
+    expect(captions.map((c) => c[2])).toEqual(['Lista', 'Quadro', 'Calendário', 'Recorrentes', 'Por regime', 'Tarefa', 'Compromisso', 'Recorrente', 'Processo']);
     for (const [, cls = ""] of captions) {
       expect(cls.split(' ')).toContain('hidden');
       expect(cls).toContain('max-sm:block');

@@ -93,7 +93,7 @@ async function documentsCard(ctx: TaskContext, certificates: boolean): Promise<D
       .from(clientDocuments)
       .innerJoin(contacts, activeClientOfDocument)
       .where(scope)
-      .orderBy(sql`${clientDocuments.expiresAt} asc nulls last`, sql`lower(coalesce(${contacts.tradeName}, ${contacts.name}))`, asc(clientDocuments.id))
+      .orderBy(sql`${clientDocuments.expiresAt} asc nulls last`, sql`lower(${contacts.name})`, asc(clientDocuments.id))
       .limit(MAX_DASHBOARD_DOCUMENTS + 1),
   ]);
   const items: DashboardDocumentItem[] = rows.slice(0, MAX_DASHBOARD_DOCUMENTS).map((r) => ({
@@ -168,7 +168,7 @@ async function incompleteCard(ctx: TaskContext): Promise<NonNullable<TaskDashboa
     })
     .from(contacts)
     .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.kind, 'client'), eq(contacts.status, 'active')))
-    .orderBy(sql`lower(coalesce(${contacts.tradeName}, ${contacts.name}))`, asc(contacts.id));
+    .orderBy(sql`lower(${contacts.name})`, asc(contacts.id));
   const all = rows.map((r) => {
     const regime = (r.taxRegime ?? 'other') as TaxRegime;
     const fields = completenessFieldsOf(regime);

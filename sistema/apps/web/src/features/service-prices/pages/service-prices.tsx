@@ -20,14 +20,18 @@ export default function ServicePricesPage() {
   const save = useSetServicePrice();
   const [editing, setEditing] = useState<string | null>(null);
   const [value, setValue] = useState(0);
+  const [saving, setSaving] = useState<string | null>(null);
 
   async function submit(categoryId: string, amount: number) {
+    setSaving(categoryId);
     try {
       await save.mutateAsync({ categoryId, amount });
       toast.success(amount ? 'Preço salvo' : 'Categoria sem cobrança');
-      setEditing(null);
+      setEditing((e) => (e === categoryId ? null : e));
     } catch (error) {
       toastError(error);
+    } finally {
+      setSaving(null);
     }
   }
 
@@ -51,7 +55,7 @@ export default function ServicePricesPage() {
                     <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
                       Cancelar
                     </Button>
-                    <Button size="sm" loading={save.isPending} onClick={() => void submit(item.categoryId, value)}>
+                    <Button size="sm" loading={saving === item.categoryId} onClick={() => void submit(item.categoryId, value)}>
                       Salvar
                     </Button>
                   </div>

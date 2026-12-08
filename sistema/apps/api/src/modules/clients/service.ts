@@ -7,6 +7,8 @@ import {
   addDays,
   feeCovering,
   feePeriod,
+  MAX_YEAR,
+  nextFeePeriod,
   twelveMonthsFrom,
   formatDateBR,
   onlyDigits,
@@ -378,7 +380,7 @@ export async function listClients(
       .from(contacts)
       .where(where)
       // As listed: trade name when there is one, else the legal name.
-      .orderBy(sql`lower(coalesce(${contacts.tradeName}, ${contacts.name}))`, asc(contacts.id))
+      .orderBy(sql`lower(${contacts.name})`, asc(contacts.id))
       .limit(q.pageSize)
       .offset((q.page - 1) * q.pageSize),
     db.select({ total: countAll() }).from(contacts).where(where),
@@ -633,7 +635,7 @@ export async function listFees(db: DbExecutor, workspaceId: string, clientId: st
   return {
     current: pickFees(items, client, today()).current,
     items,
-    next: { index: last ? last.periodIndex + 1 : 0, ...twelveMonthsFrom(last ? addDays(last.endDate, 1) : client.contractStartDate!) },
+    next: nextFeePeriod(client.contractStartDate!, last ? { index: last.periodIndex, startDate: last.startDate, endDate: last.endDate } : null),
   };
 }
 
@@ -646,9 +648,12 @@ export async function listFees(db: DbExecutor, workspaceId: string, clientId: st
 export async function addFee(db: DbExecutor, workspaceId: string, clientId: string, input: FeeInput): Promise<ClientFee> {
   const client = await getClientOrThrow(db, workspaceId, clientId);
   const [last] = await feeRows(db, workspaceId, clientId);
-  const startDate = input.startDate ?? (last ? addDays(last.endDate, 1) : client.contractStartDate!);
-  const endDate = input.endDate ?? twelveMonthsFrom(startDate).endDate;
+  // Default: the contract's calendar while the previous period keeps its default dates (29/02 included).
+  const standard = nextFeePeriod(client.contractStartDate!, last ? { index: last.periodIndex, startDate: last.startDate, endDate: last.endDate } : null);
+  const startDate = input.startDate ?? standard.startDate;
+  const endDate = input.endDate ?? (input.startDate ? twelveMonthsFrom(startDate).endDate : standard.endDate);
   if (endDate < startDate) throw new ValidationError('O fim da vigência deve ser depois do início');
+  if (Number(endDate.slice(0, 4)) > MAX_YEAR) throw new ValidationError(`A vigência deve terminar até ${MAX_YEAR}`);
   if (last && startDate <= last.startDate) {
     throw new ValidationError(`A nova vigência deve começar depois de ${formatDateBR(last.startDate)} (início da vigência anterior)`);
   }
@@ -730,4 +735,15 @@ export async function deleteFee(db: DbExecutor, workspaceId: string, clientId: s
     throw new ValidationError('Só a vigência mais recente pode ser excluída');
   }
   await db.delete(clientFees).where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.id, feeId)));
+  // A period that started inside the previous one ended it the day before ("Nova vigência" mid-year):
+  // removing it gives the previous one back its 12 months (audit 08/12/2026).
+  const before = (await feeRows(db, workspaceId, clientId))[0];
+  if (before && before.endDate === addDays(fee.startDate, -1)) {
+    const client = await getClientOrThrow(db, workspaceId, clientId);
+    const standard = feePeriod(client.contractStartDate!, before.periodIndex);
+    const endDate = standard.startDate === before.startDate ? standard.endDate : twelveMonthsFrom(before.startDate).endDate;
+    if (endDate > before.endDate) {
+      await db.update(clientFees).set({ endDate }).where(and(eq(clientFees.workspaceId, workspaceId), eq(clientFees.id, before.id)));
+    }
+  }
 }
