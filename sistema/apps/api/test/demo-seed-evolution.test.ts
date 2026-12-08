@@ -60,8 +60,8 @@ describe('demo seed: rework and the client-base evolution', () => {
     expect(months.slice(2, -1).every((m: any) => m.received > 0)).toBe(true);
     expect(evolution.comparison.metrics.newClients).toMatchObject({ current: 0, previous: 1, diff: -1 });
     // Who came in and who left, with the reasons of the seed.
-    expect(months[10].newList.map((c: any) => c.name)).toEqual(['Vida Saudável']);
-    expect(months[5].churnedList).toEqual([expect.objectContaining({ name: 'Arte & Forma', reason: 'company_closure' })]);
-    expect(months[9].churnedList).toEqual([expect.objectContaining({ name: 'Bom Preço', reason: 'accounting_transfer' })]);
+    expect(months[10].newList.map((c: any) => c.name)).toEqual(['Farmácia Vida Saudável Ltda']);
+    expect(months[5].churnedList).toEqual([expect.objectContaining({ name: 'Studio Arte & Forma Ltda', reason: 'company_closure' })]);
+    expect(months[9].churnedList).toEqual([expect.objectContaining({ name: 'Mercadinho Bom Preço Ltda', reason: 'accounting_transfer' })]);
   });
 });

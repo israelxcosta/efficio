@@ -468,7 +468,7 @@ describe('tasks: registries', () => {
     const client = await createClient(ana);
     const options = (await carla.get('/tasks/options')).body;
     expect(options).not.toHaveProperty('clientResponsibles');
-    expect(options.clients).toEqual([expect.objectContaining({ id: client, name: 'Pão Dourado', taxRegime: 'simples_nacional' })]);
+    expect(options.clients).toEqual([expect.objectContaining({ id: client, name: 'Padaria Pão Dourado Ltda', taxRegime: 'simples_nacional' })]);
     expect(options.me).toMatchObject({
       id: carla.userId,
       role: 'viewer',
@@ -560,7 +560,7 @@ describe('tasks: list, summary and start page', () => {
         title: 'Atrasada antiga',
         dueDate: '2026-10-08',
         daysOverdue: 12,
-        client: { id: client, name: 'Pão Dourado' },
+        client: { id: client, name: 'Padaria Pão Dourado Ltda' },
       },
     });
     expect(all.groups).toEqual({ overdue: 2, targetMissed: 0, today: 1, next7Days: 1, later: 1, noDueDate: 1 });
@@ -598,7 +598,7 @@ describe('tasks: list, summary and start page', () => {
     ]);
     expect(mine.summary.openByClient).toEqual([
       { client: null, open: 2, overdue: 0 },
-      { client: { id: client, name: 'Pão Dourado' }, open: 1, overdue: 1 },
+      { client: { id: client, name: 'Padaria Pão Dourado Ltda' }, open: 1, overdue: 1 },
     ]);
 
     const dept = (await carla.get('/tasks?scope=department&situation=open')).body;
@@ -671,7 +671,7 @@ describe('tasks: list, summary and start page', () => {
     ]);
     expect(home.byClient).toEqual([
       { client: null, total: 6, open: 4, overdue: 1 },
-      { client: { id: client, name: 'Pão Dourado' }, total: 1, open: 1, overdue: 1 },
+      { client: { id: client, name: 'Padaria Pão Dourado Ltda' }, total: 1, open: 1, overdue: 1 },
     ]);
     expect(home.mine).toMatchObject({ open: 2, overdue: 1, dueToday: 0, occurrences: [] });
     expect(home.mine.tasks.map((x: any) => x.title)).toEqual([

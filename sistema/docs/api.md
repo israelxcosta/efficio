@@ -2381,3 +2381,16 @@ no lugar das marcações `[se …]`); montagem pura e testável: `buildOnboardin
   documento ou, no job diário, o dono). Roda ao salvar os documentos do cliente e no job diário das 03:00.
   Uma tarefa por data de vencimento (`certificate_renewals`): o novo vencimento informado depois da
   renovação gera a próxima tarefa no ciclo seguinte.
+
+**Correções de 08/12/2026 (auditoria):** uma tarefa de renovação aberta por cliente (a data corrigida
+atualiza o prazo); prazo no dia útil anterior; tarefa no departamento de quem a recebe (no Societário,
+quem tem menos tarefas abertas); a cobrança vence junto do próximo honorário real e leva nas observações
+a tarefa e quem concluiu; tarefa criada já concluída também cobra. O reajuste anual segue as datas
+gravadas das vigências (`nextFeePeriod`).
+
+## Relatório cadastral (`GET /api/tasks/registry-report`, página de relatórios)
+
+Empresas ativas: quantas faltam em cada item (sem certificado, certificado vencido, sem contatos, sem
+inscrição estadual — isentas não contam —, sem inscrição municipal, sem senha do contador, sem código do
+Simples, sem anexo do Simples), as empresas por regime e a lista de cada empresa com o que falta (só
+presença dos campos cifrados; o CNPJ é decifrado para listar). Substitui o card "Cadastro incompleto".

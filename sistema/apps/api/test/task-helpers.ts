@@ -42,7 +42,8 @@ export async function createClient(
   seed += 7;
   const regime = overrides.taxRegime ?? 'simples_nacional';
   const res = await owner.post('/clients', {
-    name: overrides.name ?? `Cliente ${seed} Ltda`,
+    // Inside the office the client is named by the razão social (08/12/2026): a short name given by a test is it.
+    name: overrides.name ?? overrides.tradeName ?? `Cliente ${seed} Ltda`,
     tradeName: overrides.tradeName ?? `Cliente ${seed}`,
     document: cnpj(seed),
     taxRegime: regime,

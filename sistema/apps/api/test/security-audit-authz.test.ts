@@ -1461,8 +1461,8 @@ describe('auditoria 08/12/2026 — Tabela de serviços, cobrança ao concluir, c
     const created = await tasksOf(client);
     expect(created).toHaveLength(1);
     // Sem membros no Societário (criado agora, por efeito colateral de quem não tem `registry`), a tarefa
-    // vai para quem salvou: aceitável (é dela o trabalho), mas o departamento/categoria nascem sem `registry`.
-    expect(created[0]).toMatchObject({ assignee_id: o.carla.userId, department: 'Societário', category: 'Certificado digital', created_by_name: 'Automático' });
+    // vai para quem salvou, no departamento dela (corrigido 08/12: tarefa no departamento do responsável).
+    expect(created[0]).toMatchObject({ assignee_id: o.carla.userId, department: 'Fiscal', category: 'Certificado digital', created_by_name: 'Automático' });
     expect((await o.carla.post('/tasks/departments', { name: 'Outro', memberIds: [] })).status).toBe(403);
   });
 

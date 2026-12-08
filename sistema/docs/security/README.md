@@ -1,5 +1,9 @@
 # Segurança — auditoria de 19–20/11/2026
 
+> **Atualização de 08/12/2026:** `auditoria-2026-12-08.md`: 8 agentes (inclui QA financeiro e de gestão e
+> teste de invasão focado em vazamento). 0 crítico/alto, nenhum vazamento entre escritórios; médios e
+> baixos corrigidos com teste (reajuste pelas datas das vigências, tarefa do certificado, convite e 2ª etapa).
+
 > **Atualização de 03/12/2026:** `auditoria-2026-12-03.md` auditou do zero a v2026.12.7 (painel de
 > e-mails), com 7 agentes em paralelo mais as varreduras. Achou 1 crítico: a 12.7 entregue não subia
 > por causa de um import errado, e não chegou a ser instalada. Os 7 médios e os baixos foram corrigidos,

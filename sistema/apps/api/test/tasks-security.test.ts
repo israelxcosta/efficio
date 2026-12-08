@@ -154,6 +154,7 @@ const MEMBER_ROUTES = new Set([
   // concluded by someone else and saving a process as a template, for a collaborator).
   'GET /api/tasks/calendar',
   'GET /api/tasks/reports',
+  'GET /api/tasks/registry-report',
   'GET /api/tasks/reports/export.csv',
   'GET /api/tasks/audit',
   'GET /api/tasks/recurring',
@@ -639,7 +640,7 @@ describe('tasks security: what a collaborator sees', () => {
     expect((await carla.get('/tasks/activity')).body).toHaveLength(1);
     expect((await carla.get(`/tasks/${task.body.id}`)).body.client).toEqual({
       id: client.body.id,
-      name: 'Pão Dourado',
+      name: 'Padaria Pão Dourado Ltda',
     });
   });
 });

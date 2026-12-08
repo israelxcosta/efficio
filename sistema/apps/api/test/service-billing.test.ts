@@ -4,7 +4,7 @@
 
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { addDays, TASK_TIME_ZONE } from '@effinance/shared';
+import { addDays, adjustToBusinessDay, TASK_TIME_ZONE } from '@effinance/shared';
 import { todayIn } from '../src/lib/clock';
 import type { App } from '../src/app';
 import { admin, createTestApp, registerUser, resetDb, type Client } from './helpers';
@@ -67,7 +67,8 @@ describe('digital certificate renewal', () => {
     const tasks = await renewalTasks(id);
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({ title: 'Renovar certificado digital', priority: 'high', status: 'todo', department: 'Societário', category: 'Certificado digital' });
-    expect(String(tasks[0]!.due_date).slice(0, 10)).toBe(addDays(expires, -3));
+    // 3 days before the expiry, on the business day before (audit 08/12/2026).
+    expect(String(tasks[0]!.due_date).slice(0, 10)).toBe(adjustToBusinessDay(addDays(expires, -3), 'anticipate'));
     expect(tasks[0]!.assignee_id).toBe(c.userId);
 
     // Saving the client again does not create a second task for the same expiry.
