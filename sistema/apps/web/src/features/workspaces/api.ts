@@ -192,13 +192,21 @@ export function useAuditLog(page: number, enabled: boolean) {
   });
 }
 
+/** The filters go as `query`: the API client refuses a path with "?" ("Endereço inválido"). */
+export function fetchEmailLog(query: EmailLogQuery): Promise<EmailLogResponse> {
+  const { status, kind, day, page, pageSize } = query;
+  return api<EmailLogResponse>('/workspaces/current/email-log', {
+    query: { status, kind, day, page: page as number | undefined, pageSize: pageSize as number | undefined },
+  });
+}
+
 /** Configurações › E-mails (owner): the office's outgoing e-mails and the day's count. */
 export function useEmailLog(query: EmailLogQuery, enabled: boolean) {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') params.set(k, String(v));
   return useQuery({
     queryKey: [...qk.emailLog, params.toString()],
-    queryFn: () => api<EmailLogResponse>(`/workspaces/current/email-log?${params}`),
+    queryFn: () => fetchEmailLog(query),
     enabled,
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
