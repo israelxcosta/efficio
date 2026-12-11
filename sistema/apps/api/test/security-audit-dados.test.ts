@@ -1043,7 +1043,7 @@ describe('auditoria 08/12/2026 — vigências com datas (0041), Tabela de servi�
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const client = res.body.id as string;
     const cert = ((await owner.get('/service-prices')).body.items as { categoryId: string; categoryName: string }[]).find((i) => i.categoryName === 'Certificado digital')!;
-    expect((await owner.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 })).status).toBe(200);
+    expect((await owner.post(`/service-prices/${cert.categoryId}/periods`, { amount: 25_000 })).status).toBe(200);
     const [task] = await rows<{ id: string }>(sql`select id from tasks where client_id = ${client}`);
     expect(task, 'tarefa de renovação criada').toBeDefined();
     expect((await owner.patch(`/tasks/${task!.id}/status`, { status: 'done' })).status).toBe(200);
@@ -1072,7 +1072,7 @@ describe('auditoria 08/12/2026 — vigências com datas (0041), Tabela de servi�
       expect(moved?.code, table).toBe('42501');
     }
     // Linha de A apontando para registro de B: a FK composta (workspace_id, id) recusa.
-    expect((await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`insert into service_prices (workspace_id, category_id, amount) values (${a.ws}, ${b.categoryId}, 100)`))))?.code).toBe('23503');
+    expect((await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`insert into service_prices (workspace_id, category_id, amount, start_date, end_date) values (${a.ws}, ${b.categoryId}, 100, '2026-01-01', '2026-12-31')`))))?.code).toBe('23503');
     expect((await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`insert into task_charges (workspace_id, task_id, amount) values (${a.ws}, ${b.taskId}, 100)`))))?.code).toBe('23503');
     expect((await pgFailure(asApp(a.ws, (tx) => tx.execute(sql`insert into certificate_renewals (workspace_id, client_id, expires_at) values (${a.ws}, ${b.client}, '2027-01-01')`))))?.code).toBe('23503');
     // Sem FK (de propósito): o id de um lançamento de B é aceito em A. Só o servidor grava a coluna e

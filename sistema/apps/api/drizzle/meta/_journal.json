@@ -302,6 +302,13 @@
       "when": 1796735745126,
       "tag": "0042_service_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797014703840,
+      "tag": "0043_service_price_periods",
+      "breakpoints": true
     }
   ]
 }

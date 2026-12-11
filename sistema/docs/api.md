@@ -2365,20 +2365,32 @@ no lugar das marcações `[se …]`); montagem pura e testável: `buildOnboardin
 - **Lacunas**: cidade aproximada do acesso; PDF (gerado no web); envio automático (o sistema só monta a
   mensagem/`wa.me`); o link antigo não pode ser exibido de novo (só o hash existe).
 
-## Tabela de serviços e renovação do certificado digital (migração 0042)
+## Tabela de serviços e renovação do certificado digital (migrações 0042 e 0043)
 
-- `GET /service-prices` lista cada categoria de tarefa com o preço (`amount` em centavos, ou `null` sem
-  cobrança); `PUT /service-prices/:categoryId` `{ amount }` define o preço (0 remove). Só o financeiro
-  (`financeOnly`).
-- Ao **concluir** uma tarefa com cliente cuja categoria tem preço, gera uma conta a receber do cliente
+- Cada preço tem **vigência** (migração 0043, 11/12/2026: os valores são reajustados todo ano), com as
+  mesmas regras das vigências de honorários: 12 meses por padrão, datas editáveis (lápis), sem sobreposição.
+- `GET /service-prices`: cada categoria de tarefa com `periods` (mais recente primeiro), `current` (a
+  vigência que cobre hoje), `amount` (o valor de hoje, `null` sem cobrança) e `next` (datas padrão da
+  próxima). Só o financeiro (`financeOnly`); toda escrita devolve a lista.
+- `POST /service-prices/:categoryId/periods` `{ amount, startDate?, endDate? }`: nova vigência; sem datas,
+  começa no dia seguinte ao fim da última (hoje, a primeira), 12 meses. Início dentro da última a encerra
+  na véspera; início igual ou antes do início da última → 422.
+- `PATCH /service-prices/:categoryId/periods/:periodId` (valor e datas; sem sobrepor as vizinhas → 422) e
+  `DELETE` (só a mais recente; se ela tinha encerrado a anterior, a anterior volta a ter 12 meses).
+- `POST /service-prices/adjust` `{ bps, startDate, apply }`: reajuste em lote. Cada categoria com preço
+  ganha uma vigência de 12 meses a partir de `startDate` com o último valor + `bps` (arredondado ao
+  centavo); categoria cuja última vigência já começa em `startDate` ou depois fica como está (`skipped`).
+  `apply: false` só mostra a prévia.
+- Ao **concluir** uma tarefa com cliente cuja categoria tem **vigência cobrindo o dia da conclusão**, gera
+  uma conta a receber do cliente com o valor dessa vigência (sem vigência no dia, não cobra)
   (`Serviços avulsos › <categoria>`, boleto, sem conta bancária) com vencimento no **próximo vencimento do
   honorário** (dia da vigência em vigor, em dia útil). Uma vez por tarefa (`task_charges`): reabrir e
   concluir de novo não cobra outra vez; uma cobrança excluída no financeiro não volta.
 - **Certificado digital** (documento `digital_certificate` do cliente): 10 dias antes do vencimento (ou
   vencido há até 30 dias), cria a tarefa "Renovar certificado digital" no departamento **Societário**
   (criado se não existir), categoria **Certificado digital**, prioridade alta, prazo 3 dias antes do
-  vencimento (nunca antes de hoje), para o primeiro membro do departamento (sem membros: quem salvou o
-  documento ou, no job diário, o dono). Roda ao salvar os documentos do cliente e no job diário das 03:00.
+  vencimento (nunca antes de hoje), para o membro do departamento com menos tarefas abertas (sem membros:
+  quem salvou o documento ou, no job diário, o dono). Roda ao salvar os documentos do cliente e no job diário das 03:00.
   Uma tarefa por data de vencimento (`certificate_renewals`): o novo vencimento informado depois da
   renovação gera a próxima tarefa no ciclo seguinte.
 

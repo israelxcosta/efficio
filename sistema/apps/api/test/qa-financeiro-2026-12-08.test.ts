@@ -309,7 +309,7 @@ describe('2. honorários por competência com vigências datadas', () => {
 async function pricedCategory(amount: number, name = 'Alteração contratual') {
   const cat = ((await c.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === name);
   expect(cat, name).toBeTruthy();
-  expect((await c.put(`/service-prices/${cat.categoryId}`, { amount })).status).toBe(200);
+  expect((await c.post(`/service-prices/${cat.categoryId}/periods`, { amount })).status).toBe(200);
   return cat.categoryId as string;
 }
 
@@ -362,11 +362,13 @@ describe('3. Tabela de serviços', () => {
     await doneTask({ categoryId }); // sem cliente
     expect(Number(((await admin().execute(sql`select count(*)::int as n from task_charges`)) as unknown as any[])[0].n)).toBe(0);
     await doneTask({ clientId: id, categoryId });
-    await pricedCategory(20_000);
+    // 11/12/2026: the price lives in a period (vigência); editing it changes only the next charges.
+    const period = ((await c.get('/service-prices')).body.items as any[]).find((i) => i.categoryId === categoryId).current;
+    expect((await c.patch(`/service-prices/${categoryId}/periods/${period.id}`, { amount: 20_000 })).status).toBe(200);
     expect((await serviceCharges(id)).map((r) => r.amount)).toEqual([10_000]);
     await doneTask({ clientId: id, categoryId });
     expect((await serviceCharges(id)).map((r) => r.amount)).toEqual([10_000, 20_000]);
-    await pricedCategory(0);
+    expect((await c.del(`/service-prices/${categoryId}/periods/${period.id}`)).status).toBe(200);
     await doneTask({ clientId: id, categoryId });
     expect((await serviceCharges(id)).map((r) => r.amount)).toEqual([10_000, 20_000]);
   });

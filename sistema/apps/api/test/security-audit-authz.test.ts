@@ -1357,35 +1357,48 @@ describe('auditoria 08/12/2026 — Tabela de serviços, cobrança ao concluir, c
     const o = await office(app);
     const client = await createClient(o.ana, { name: `Padaria ${MARK} Ltda` });
     const category = ok(await o.ana.post('/tasks/categories', { name: `Abertura ${MARK}` })).id as string;
-    ok(await o.ana.put(`/service-prices/${category}`, { amount }));
+    ok(await o.ana.post(`/service-prices/${category}/periods`, { amount }));
     return { ...o, client, category };
   }
 
   // ------------------------------------------------------------------------- Tabela de serviços
 
-  it('GET/PUT /service-prices: dono, sócio e editor (finance); colaboradora e editor sem finance → 403, nada gravado', async () => {
+  it('GET /service-prices e vigências: dono, sócio e editor (finance); colaboradora e editor sem finance → 403, nada gravado', async () => {
     const o = await priced();
     const socio = await member(app, o.ana, 'partner', 'Sócio Teste');
+    const period = ((await o.ana.get('/service-prices')).body.items as any[]).find((i) => i.categoryId === o.category).current.id as string;
     for (const c of [o.ana, o.bruno, socio]) {
       expect((await c.get('/service-prices')).status).toBe(200);
-      expect((await c.put(`/service-prices/${o.category}`, { amount: 25_000 })).status).toBe(200);
+      expect((await c.patch(`/service-prices/${o.category}/periods/${period}`, { amount: 25_000 })).status).toBe(200);
+      expect((await c.post('/service-prices/adjust', { bps: 500, startDate: '2030-01-01' })).status).toBe(200);
     }
-    expect((await o.carla.get('/service-prices')).status).toBe(403);
-    expect((await o.carla.put(`/service-prices/${o.category}`, { amount: 1 })).status).toBe(403);
+    const denied = async (c: Client) => {
+      expect((await c.get('/service-prices')).status).toBe(403);
+      expect((await c.post(`/service-prices/${o.category}/periods`, { amount: 1 })).status).toBe(403);
+      expect((await c.patch(`/service-prices/${o.category}/periods/${period}`, { amount: 1 })).status).toBe(403);
+      expect((await c.del(`/service-prices/${o.category}/periods/${period}`)).status).toBe(403);
+      expect((await c.post('/service-prices/adjust', { bps: 500, startDate: '2030-01-01', apply: true })).status).toBe(403);
+    };
+    await denied(o.carla);
     ok(await o.ana.put(`/workspaces/current/members/${o.bruno.userId}/permissions`, { overrides: { finance: false } }));
-    expect((await o.bruno.get('/service-prices')).status).toBe(403);
-    expect((await o.bruno.put(`/service-prices/${o.category}`, { amount: 1 })).status).toBe(403);
+    await denied(o.bruno);
     // Corpo com campos extras (workspaceId, categoryId) não muda o dono: zod remove, a rota usa o escritório da sessão.
     const prices = await admin().execute(sql`select workspace_id, amount::bigint::text as amount from service_prices where category_id = ${o.category}`);
     expect([...prices]).toEqual([{ workspace_id: await workspaceOf(o.ana), amount: '25000' }]);
   });
 
-  it('PUT /service-prices/:categoryId com categoria de outro escritório → 404; a lista de B não traz categorias nem preços de A', async () => {
+  it('vigências de categoria de outro escritório → 404; o reajuste de B não toca A; a lista de B não traz categorias nem preços de A', async () => {
     const o = await priced();
     const b = await registerUser(app, 'Dono B');
-    const res = await b.put(`/service-prices/${o.category}`, { amount: 1, workspaceId: await workspaceOf(o.ana) });
+    const period = ((await o.ana.get('/service-prices')).body.items as any[]).find((i) => i.categoryId === o.category).current.id as string;
+    const res = await b.post(`/service-prices/${o.category}/periods`, { amount: 1, workspaceId: await workspaceOf(o.ana) });
     expect(res.status).toBe(404);
     expect(res.body.message ?? '').not.toContain(MARK);
+    expect((await b.patch(`/service-prices/${o.category}/periods/${period}`, { amount: 1 })).status).toBe(404);
+    expect((await b.del(`/service-prices/${o.category}/periods/${period}`)).status).toBe(404);
+    const bCategory = ok(await b.post('/tasks/categories', { name: 'Serviço B' })).id as string;
+    expect((await b.patch(`/service-prices/${bCategory}/periods/${period}`, { amount: 1 })).status).toBe(404);
+    expect((await b.post('/service-prices/adjust', { bps: 1000, startDate: '2030-01-01', apply: true })).body.items).toEqual([]);
     const list = JSON.stringify((await b.get('/service-prices')).body);
     expect(list).not.toContain(MARK);
     expect(list).not.toContain(o.category);
@@ -1431,7 +1444,7 @@ describe('auditoria 08/12/2026 — Tabela de serviços, cobrança ao concluir, c
     const b = await registerUser(app, 'Dono B');
     const bClient = await createClient(b, { name: 'Cliente B Ltda' });
     const bCategory = ok(await b.post('/tasks/categories', { name: 'Serviço B' })).id as string;
-    ok(await b.put(`/service-prices/${bCategory}`, { amount: 9_900 }));
+    ok(await b.post(`/service-prices/${bCategory}/periods`, { amount: 9_900 }));
     const bTask = ok(await myTask(b, { title: 'Tarefa B', clientId: bClient, categoryId: bCategory })).id as string;
 
     expect((await myTask(b, { title: 'x', clientId: o.client, categoryId: bCategory })).status).toBe(404);

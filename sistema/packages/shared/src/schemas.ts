@@ -1985,9 +1985,34 @@ export const contractTemplateInputSchema = z
   });
 export type ContractTemplateInput = z.input<typeof contractTemplateInputSchema>;
 
-/** PUT /service-prices/:categoryId — the price of a task category; 0 removes it (not charged). */
-export const servicePriceInputSchema = z.object({
-  amount: z.int({ message: 'Valor inválido' }).min(0, { message: 'Valor inválido' }).max(100_000_000_000, { message: 'Valor muito alto' }),
-});
+const servicePriceAmountSchema = z
+  .int({ message: 'Valor inválido' })
+  .min(1, { message: 'Informe o valor' })
+  .max(100_000_000_000, { message: 'Valor muito alto' });
+
+/**
+ * POST /service-prices/:categoryId/periods and PATCH /service-prices/:categoryId/periods/:periodId — a
+ * price with its 12-month validity (owner, 11/12/2026: "os valores são reajustados anualmente"). Without
+ * dates, a new period starts the day after the latest one ends (today for the first one).
+ */
+export const servicePriceInputSchema = z
+  .object({
+    amount: servicePriceAmountSchema,
+    startDate: isoDateSchema.optional(),
+    endDate: isoDateSchema.optional(),
+  })
+  .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, { message: 'O fim deve ser depois do início', path: ['endDate'] });
 export type ServicePriceInput = z.infer<typeof servicePriceInputSchema>;
 export const servicePriceParamsSchema = z.object({ categoryId: idSchema });
+export const servicePricePeriodParamsSchema = z.object({ categoryId: idSchema, periodId: idSchema });
+
+/**
+ * POST /service-prices/adjust — the yearly adjustment of every priced category: a new 12-month period from
+ * `startDate` with the latest price + `bps` (rounded to the cent). `apply: false` only previews.
+ */
+export const serviceAdjustmentInputSchema = z.object({
+  bps: z.int({ message: 'Percentual inválido' }).min(1, { message: 'Informe o percentual' }).max(MAX_FEE_ADJUSTMENT_BPS, { message: 'Use um percentual entre 0% e 100%' }),
+  startDate: isoDateSchema,
+  apply: z.boolean().default(false),
+});
+export type ServiceAdjustmentInput = z.input<typeof serviceAdjustmentInputSchema>;

@@ -2766,16 +2766,47 @@ export interface ClientContractResponse {
 }
 
 /** A row of the "Tabela de serviços" (Financeiro): each task category with its price (null: not charged). */
+/** A price of a task category and its validity (12 months by default). */
+export interface ServicePricePeriod {
+  id: string;
+  startDate: ISODate;
+  endDate: ISODate;
+  /** Cents. */
+  amount: number;
+}
+
 export interface ServicePrice {
   categoryId: string;
   categoryName: string;
   color: string;
-  /** Cents; null when the category is not charged. */
+  /** Cents charged today; null when no period covers today (the category is not charged). */
   amount: number | null;
+  /** The period covering today. */
+  current: ServicePricePeriod | null;
+  /** Every period, the most recent first. */
+  periods: ServicePricePeriod[];
+  /** The default dates of the next period ("+ Nova vigência"). */
+  next: { startDate: ISODate; endDate: ISODate };
 }
 
 export interface ServicePricesResponse {
   items: ServicePrice[];
+}
+
+/** POST /service-prices/adjust: one row per category with a price. */
+export interface ServiceAdjustmentResponse {
+  applied: boolean;
+  startDate: ISODate;
+  endDate: ISODate;
+  bps: number;
+  items: {
+    categoryId: string;
+    categoryName: string;
+    from: number;
+    to: number;
+    /** Already has a period starting on or after `startDate`: left as is. */
+    skipped: boolean;
+  }[];
 }
 
 /** GET /tasks/registry-report — the active clients' registration, organized (replaces "Cadastro incompleto"). */

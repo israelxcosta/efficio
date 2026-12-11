@@ -4,11 +4,11 @@
 
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { addDays, adjustToBusinessDay, TASK_TIME_ZONE } from '@effinance/shared';
+import { addDays, addMonths, adjustToBusinessDay, TASK_TIME_ZONE } from '@effinance/shared';
 import { todayIn } from '../src/lib/clock';
 import type { App } from '../src/app';
 import { admin, createTestApp, registerUser, resetDb, type Client } from './helpers';
-import { member } from './task-helpers';
+import { member, myTask } from './task-helpers';
 
 let app: App;
 let c: Client;
@@ -46,17 +46,84 @@ const renewalTasks = (clientId: string) =>
   ) as unknown as Promise<{ id: string; title: string; due_date: string; priority: string; status: string; assignee_id: string; department: string; category: string }[]>;
 
 describe('Tabela de serviços', () => {
-  it('lists every task category with its price; 0 removes it; finance only', async () => {
-    const list = (await c.get('/service-prices')).body.items as { categoryId: string; categoryName: string; amount: number | null }[];
-    const cert = list.find((i) => i.categoryName === 'Certificado digital')!;
-    expect(cert.amount).toBeNull();
-    const set = await c.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 });
-    expect(set.status).toBe(200);
-    expect(set.body.items.find((i: any) => i.categoryId === cert.categoryId).amount).toBe(25_000);
-    expect((await c.put(`/service-prices/${cert.categoryId}`, { amount: 0 })).body.items.find((i: any) => i.categoryId === cert.categoryId).amount).toBeNull();
+  const certOf = async () => ((await c.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
+
+  it('a price has a 12-month validity from today (the first) and the next one follows it; finance only', async () => {
+    const cert = await certOf();
+    expect(cert).toMatchObject({ amount: null, current: null, periods: [], next: { startDate: today(), endDate: addDays(addMonths(today(), 12), -1) } });
+    const set = await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 25_000 });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    const after = set.body.items.find((i: any) => i.categoryId === cert.categoryId);
+    expect(after.amount).toBe(25_000);
+    expect(after.current).toMatchObject({ startDate: today(), endDate: addDays(addMonths(today(), 12), -1), amount: 25_000 });
+    expect(after.next.startDate).toBe(addMonths(today(), 12));
     const viewer = await member(app, c, 'viewer', 'Vera Colaboradora');
     expect((await viewer.get('/service-prices')).status).toBe(403);
-    expect((await c.put(`/service-prices/00000000-0000-4000-8000-000000000000`, { amount: 100 })).status).toBe(404);
+    expect((await viewer.post(`/service-prices/${cert.categoryId}/periods`, { amount: 1 })).status).toBe(403);
+    expect((await c.post(`/service-prices/00000000-0000-4000-8000-000000000000/periods`, { amount: 100 })).status).toBe(404);
+    expect((await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 0 })).status).toBe(400);
+  });
+
+  it('a new period mid-year ends the current one the day before; deleting it gives the 12 months back', async () => {
+    const cert = await certOf();
+    await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 20_000, startDate: '2026-01-01' });
+    const mid = await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 22_000, startDate: '2026-07-01' });
+    expect(mid.status, JSON.stringify(mid.body)).toBe(200);
+    const periods = mid.body.items.find((i: any) => i.categoryId === cert.categoryId).periods;
+    expect(periods.map((p: any) => [p.startDate, p.endDate, p.amount])).toEqual([
+      ['2026-07-01', '2027-06-30', 22_000],
+      ['2026-01-01', '2026-06-30', 20_000],
+    ]);
+    // Not before the latest start; only the latest can be removed; dates may not overlap the neighbours.
+    expect((await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 1, startDate: '2026-07-01' })).status).toBe(422);
+    expect((await c.del(`/service-prices/${cert.categoryId}/periods/${periods[1].id}`)).status).toBe(422);
+    expect((await c.patch(`/service-prices/${cert.categoryId}/periods/${periods[1].id}`, { amount: 20_000, endDate: '2026-07-01' })).status).toBe(422);
+    const edited = await c.patch(`/service-prices/${cert.categoryId}/periods/${periods[0].id}`, { amount: 23_000 });
+    expect(edited.body.items.find((i: any) => i.categoryId === cert.categoryId).current).toMatchObject({ amount: 23_000, startDate: '2026-07-01' });
+    const removed = await c.del(`/service-prices/${cert.categoryId}/periods/${periods[0].id}`);
+    expect(removed.status).toBe(200);
+    expect(removed.body.items.find((i: any) => i.categoryId === cert.categoryId).periods.map((p: any) => [p.startDate, p.endDate])).toEqual([['2026-01-01', '2026-12-31']]);
+  });
+
+  it('the conclusion is billed with the price of the period covering that day; an expired price bills nothing', async () => {
+    const cert = await certOf();
+    const id = await client(null);
+    await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 18_000, startDate: '2025-01-01' }); // until 31/12/2025
+    expect((await myTask(c, { title: 'Renovar', clientId: id, categoryId: cert.categoryId, status: 'done' })).status).toBe(201);
+    const income = async () =>
+      ((await admin().execute(sql`select amount from transactions where contact_id = ${id} and type = 'income' order by amount`)) as unknown as { amount: number }[]).map((r) => Number(r.amount));
+    expect(await income()).toEqual([]);
+    await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 21_000 }); // 01/01/2026 → 31/12/2026
+    expect((await myTask(c, { title: 'Renovar de novo', clientId: id, categoryId: cert.categoryId, status: 'done' })).status).toBe(201);
+    expect(await income()).toEqual([21_000]);
+  });
+
+  it('the yearly adjustment previews, then opens a 12-month period with +x% in every priced category (once)', async () => {
+    const items = (await c.get('/service-prices')).body.items as any[];
+    const [a, b] = [items.find((i) => i.categoryName === 'Certificado digital'), items.find((i) => i.categoryName === 'Alteração contratual')];
+    await c.post(`/service-prices/${a.categoryId}/periods`, { amount: 25_000, startDate: '2026-01-01' });
+    await c.post(`/service-prices/${b.categoryId}/periods`, { amount: 33_333, startDate: '2026-03-01' });
+    const preview = await c.post('/service-prices/adjust', { bps: 500, startDate: '2027-01-01' });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body).toMatchObject({ applied: false, startDate: '2027-01-01', endDate: '2027-12-31', bps: 500 });
+    expect(preview.body.items.map((i: any) => [i.categoryName, i.from, i.to, i.skipped])).toEqual([
+      ['Alteração contratual', 33_333, 35_000, false],
+      ['Certificado digital', 25_000, 26_250, false],
+    ]);
+    const before = (await admin().execute(sql`select count(*)::int as n from service_prices`)) as unknown as { n: number }[];
+    expect(before).toEqual([{ n: 2 }]);
+    expect((await c.post('/service-prices/adjust', { bps: 500, startDate: '2027-01-01', apply: true })).body.applied).toBe(true);
+    const list = (await c.get('/service-prices')).body.items as any[];
+    expect(list.find((i) => i.categoryId === b.categoryId).periods.map((p: any) => [p.startDate, p.endDate, p.amount])).toEqual([
+      ['2027-01-01', '2027-12-31', 35_000],
+      ['2026-03-01', '2026-12-31', 33_333],
+    ]);
+    // Applied again: already adjusted, nothing new.
+    const again = await c.post('/service-prices/adjust', { bps: 500, startDate: '2027-01-01', apply: true });
+    expect(again.body.items.every((i: any) => i.skipped)).toBe(true);
+    expect((await admin().execute(sql`select count(*)::int as n from service_prices`)) as unknown as { n: number }[]).toEqual([{ n: 4 }]);
+    const viewer = await member(app, c, 'viewer', 'Vera Colaboradora');
+    expect((await viewer.post('/service-prices/adjust', { bps: 500, startDate: '2027-01-01', apply: true })).status).toBe(403);
   });
 });
 
@@ -83,7 +150,7 @@ describe('digital certificate renewal', () => {
     // The price of the category, then the conclusion bills the client once, due with the next fee.
     await c.post(`/clients/${id}/fees`, { amount: 100_000, dueDay: 10 });
     const cert = ((await c.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
-    await c.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 });
+    await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 25_000 });
     expect((await c.patch(`/tasks/${tasks[0]!.id}/status`, { status: 'done' })).status).toBe(200);
     const charges = (await admin().execute(
       sql`select amount, date::text as date, contact_id, paid, description from transactions where contact_id = ${id} and type = 'income'`,

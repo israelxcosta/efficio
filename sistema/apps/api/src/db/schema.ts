@@ -2757,15 +2757,19 @@ export const servicePrices = pgTable(
     id: id(),
     workspaceId: workspaceRef().notNull(),
     categoryId: uuid().notNull(),
-    /** Price charged to the client when a task of the category is concluded (cents). */
+    /** Price charged to the client when a task of the category is concluded within the period (cents). */
     amount: money().notNull(),
+    /** Validity (migration 0043): 12 months by default, editable; periods of a category do not overlap. */
+    startDate: date({ mode: 'string' }).notNull(),
+    endDate: date({ mode: 'string' }).notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     tenantUnique('service_prices', t),
-    uniqueIndex('service_prices_category_uq').on(t.workspaceId, t.categoryId),
+    uniqueIndex('service_prices_category_start_uq').on(t.workspaceId, t.categoryId, t.startDate),
     check('service_prices_amount_chk', sql`${t.amount} > 0 and ${t.amount} <= 100000000000`),
+    check('service_prices_dates_chk', sql`${t.endDate} >= ${t.startDate}`),
     foreignKey({
       name: 'service_prices_category_fk',
       columns: [t.workspaceId, t.categoryId],

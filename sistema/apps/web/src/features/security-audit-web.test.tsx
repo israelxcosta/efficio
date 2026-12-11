@@ -556,8 +556,24 @@ describe('auditoria 08/12/2026 — Tabela de serviços, Honorários, Descartar, 
   // ---- Tabela de serviços ----------------------------------------------------------------------
   const prices: ServicePricesA8 = {
     items: [
-      { categoryId: ID, categoryName: `Certidões ${evil}`, color: 'url(https://t.example/p)', amount: 15000 },
-      { categoryId: '55555555-5555-4555-8555-555555555555', categoryName: 'Certificado digital', color: '#0E7490', amount: null },
+      {
+        categoryId: ID,
+        categoryName: `Certidões ${evil}`,
+        color: 'url(https://t.example/p)',
+        amount: 15000,
+        current: { id: '66666666-6666-4666-8666-666666666666', startDate: '2026-01-01', endDate: '2099-12-31', amount: 15000 },
+        periods: [{ id: '66666666-6666-4666-8666-666666666666', startDate: '2026-01-01', endDate: '2099-12-31', amount: 15000 }],
+        next: { startDate: '2100-01-01', endDate: '2100-12-31' },
+      },
+      {
+        categoryId: '55555555-5555-4555-8555-555555555555',
+        categoryName: 'Certificado digital',
+        color: '#0E7490',
+        amount: null,
+        current: null,
+        periods: [],
+        next: { startDate: '2026-12-11', endDate: '2027-12-10' },
+      },
     ],
   };
   const seedPrices = (qc: QueryClient) => qc.setQueryData(['service-prices'], prices);
@@ -571,24 +587,17 @@ describe('auditoria 08/12/2026 — Tabela de serviços, Honorários, Descartar, 
     expect(readFileSync(join(REPO, 'packages/shared/src/schemas.ts'), 'utf8')).toMatch(/colorSchema = z\.string\(\)\.regex\(\/\^#\[0-9a-fA-F\]\{6\}\$\//);
   });
 
-  it('OK: WriteGate — dono vê "Alterar/Definir preço/Remover"; assinatura sem escrita desabilita; Colaborador nem chega (FinanceGate + financeOnly no servidor)', () => {
+  it('OK: WriteGate — dono vê "Reajustar"; assinatura sem escrita desabilita; Colaborador nem chega (FinanceGate + financeOnly no servidor)', () => {
     const owner = withSession({ email: 'a@x.com', seed: seedPrices })(<ServicePricesPageA8 />);
-    expect(owner).toContain('Alterar');
+    expect(owner).toContain('Reajustar');
+    expect(owner).toContain('Vigências');
     expect(owner).toContain('Definir preço');
-    expect(owner).toContain('Remover');
-    // Assinatura sem escrita: o WriteGate desabilita só com BILLING_ENABLED (gateFor → subscriptionReason); o servidor barra com 402.
+    // Vigência e valor vigente na linha (11/12/2026).
+    expect(owner).toContain('01/01/2026 a 31/12/2099');
     const viewer = withSession({ email: 'a@x.com', role: 'viewer', seed: seedPrices })(<ServicePricesPageA8 />);
-    expect(viewer).not.toMatch(/Alterar|Definir preço|Remover/);
+    expect(viewer).not.toContain('Reajustar');
     expect(src('app/routes.tsx')).toMatch(/element: <FinanceGate \/>[\s\S]*tabela-de-servicos[\s\S]*?\]/);
     expect(apiSrc('modules/service-billing/routes.ts')).toMatch(/financeOnly\(app\)/);
-  });
-
-  it('FALHA (Baixa, UX): "Remover" de uma linha fecha o editor aberto em outra linha (perde o valor digitado) e o "Salvar" dela gira junto (isPending é um só)', () => {
-    const text = src('features/service-prices/pages/service-prices.tsx');
-    // submit(categoryId, …) sempre faz setEditing(null), qualquer que seja a linha; o loading é de save.isPending global.
-    const closesAny = /async function submit\(categoryId[^)]*\)\s*\{[\s\S]*?setEditing\(null\)/.test(text) && !/setEditing\(\(e\) => \(e === categoryId/.test(text);
-    const sharedPending = /loading=\{save\.isPending\}/.test(text) && !/save\.variables\?\.categoryId === item\.categoryId/.test(text);
-    expect({ closesAny, sharedPending }).toEqual({ closesAny: false, sharedPending: false });
   });
 
   // ---- Descartar o que foi preenchido? -----------------------------------------------------------

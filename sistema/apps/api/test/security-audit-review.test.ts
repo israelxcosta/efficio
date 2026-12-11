@@ -246,7 +246,7 @@ describe('auditoria 08/12/2026', () => {
     const ana = await registerUser(app, 'Ana Dona');
     const id = await feeClient(ana, '2025-01-15', 51_000_004);
     const cert = ((await ana.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
-    await ana.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 });
+    await ana.post(`/service-prices/${cert.categoryId}/periods`, { amount: 25_000 });
     const task = await myTask(ana, { title: 'Certificado emitido', clientId: id, categoryId: cert.categoryId, status: 'done', dueDate: '2026-12-10' });
     expect(task.status, JSON.stringify(task.body)).toBe(201);
     const n = (await admin().execute(sql`select count(*)::int as n from transactions where contact_id = ${id}`)) as unknown as { n: number }[];
@@ -257,7 +257,7 @@ describe('auditoria 08/12/2026', () => {
     const ana = await registerUser(app, 'Ana Dona');
     const id = await feeClient(ana, '2025-01-15', 51_000_005);
     const cert = ((await ana.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
-    await ana.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 });
+    await ana.post(`/service-prices/${cert.categoryId}/periods`, { amount: 25_000 });
     const task = await myTask(ana, { title: 'Certificado', clientId: id, categoryId: cert.categoryId, dueDate: '2026-12-10' });
     expect(task.status, JSON.stringify(task.body)).toBe(201);
     const inact = await ana.post(`/clients/${id}/inactivate`, { date: '2026-12-01', reason: 'other', notes: 'Encerrou' });
@@ -272,7 +272,7 @@ describe('auditoria 08/12/2026', () => {
     const ana = await registerUser(app, 'Ana Dona');
     const id = await feeClient(ana, '2025-01-15', 51_000_006);
     const cert = ((await ana.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
-    await ana.put(`/service-prices/${cert.categoryId}`, { amount: 25_000 });
+    await ana.post(`/service-prices/${cert.categoryId}/periods`, { amount: 25_000 });
     const task = await myTask(ana, { title: 'Certificado', clientId: id, categoryId: cert.categoryId, dueDate: '2026-12-10' });
     const results = await Promise.all([1, 2, 3].map(() => ana.patch(`/tasks/${task.body.id}/status`, { status: 'done' })));
     expect(results.every((r) => r.status === 200)).toBe(true);

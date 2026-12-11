@@ -1,5 +1,5 @@
 // Service billing (owner, 08/12/2026; migration 0042).
-// - "Tabela de serviços": a price per task category. Concluding a task of a priced category, with a
+// - "Tabela de serviços": a price per task category, with a 12-month validity (migration 0043). Concluding a task of a priced category, with a
 //   client, bills that client once (task_charges): a receivable due on the client's next fee due date
 //   ("vencimento junto do honorário"), in "Serviços avulsos › <categoria>".
 // - Digital certificate: 10 days before a client's certificate expires (client documents), a renewal
@@ -8,7 +8,7 @@
 //   (certificate_renewals): a new expiry typed after the renewal gets its own task next time.
 // Runs inside the office's transaction (RLS); no Node-only imports (the demo runs these modules).
 
-import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import {
   addDays,
   addMonthKey,
@@ -28,7 +28,13 @@ import {
   TASK_CATEGORY_DEFAULTS,
   toISODate,
   type ISODate,
+  adjustByBps,
+  MAX_YEAR,
+  twelveMonthsFrom,
   type MonthKey,
+  type ServiceAdjustmentResponse,
+  type ServicePriceInput,
+  type ServicePricePeriod,
   type ServicePricesResponse,
 } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
@@ -46,7 +52,8 @@ import {
   transactions,
 } from '../../db/schema';
 import type { FieldCipher } from '../../lib/crypto/field-cipher';
-import { NotFoundError } from '../../lib/errors';
+import { groupBy } from '../../lib/collections';
+import { NotFoundError, ValidationError } from '../../lib/errors';
 import { ensureCategoryPath } from '../categories/service';
 import { encryptNotes } from '../transactions/notes';
 import { encryptTaskText, TASK_DESCRIPTION } from '../tasks/encrypted-text';
@@ -58,31 +65,163 @@ export const AUTOMATIC_AUTHOR = 'Automático';
 // Tabela de serviços
 // ---------------------------------------------------------------------------
 
-export async function listServicePrices(db: DbExecutor, workspaceId: string): Promise<ServicePricesResponse> {
-  const rows = await db
-    .select({ categoryId: taskCategories.id, categoryName: taskCategories.name, color: taskCategories.color, amount: servicePrices.amount })
-    .from(taskCategories)
-    .leftJoin(servicePrices, and(eq(servicePrices.workspaceId, taskCategories.workspaceId), eq(servicePrices.categoryId, taskCategories.id)))
-    .where(eq(taskCategories.workspaceId, workspaceId))
-    .orderBy(asc(taskCategories.name));
-  return { items: rows.map((r) => ({ ...r, amount: r.amount ?? null })) };
+type PriceRow = typeof servicePrices.$inferSelect;
+const toPeriod = (r: PriceRow): ServicePricePeriod => ({ id: r.id, startDate: r.startDate, endDate: r.endDate, amount: r.amount });
+
+/** Default dates of the period after `latest`: the day after it ends (today for the first one), 12 months. */
+function nextPricePeriod(latest: { endDate: ISODate } | undefined, today: ISODate): { startDate: ISODate; endDate: ISODate } {
+  return twelveMonthsFrom(latest ? addDays(latest.endDate, 1) : today);
 }
 
-/** Sets the price of a task category; 0 removes it (the category is no longer charged). */
-export async function setServicePrice(db: DbExecutor, workspaceId: string, categoryId: string, amount: number): Promise<void> {
+/** Every task category with its periods, the price charged today and the dates of the next period. */
+export async function listServicePrices(db: DbExecutor, workspaceId: string, today: ISODate): Promise<ServicePricesResponse> {
+  const [categories, rows] = await Promise.all([
+    db
+      .select({ categoryId: taskCategories.id, categoryName: taskCategories.name, color: taskCategories.color })
+      .from(taskCategories)
+      .where(eq(taskCategories.workspaceId, workspaceId))
+      .orderBy(asc(sql`lower(${taskCategories.name})`)),
+    db.select().from(servicePrices).where(eq(servicePrices.workspaceId, workspaceId)).orderBy(desc(servicePrices.startDate)),
+  ]);
+  const byCategory = groupBy(rows, (r) => r.categoryId);
+  return {
+    items: categories.map((c) => {
+      const periods = (byCategory.get(c.categoryId) ?? []).map(toPeriod);
+      const current = feeCovering(periods, today) ?? null;
+      return { ...c, amount: current?.amount ?? null, current, periods, next: nextPricePeriod(periods[0], today) };
+    }),
+  };
+}
+
+async function categoryOrThrow(db: DbExecutor, workspaceId: string, categoryId: string): Promise<void> {
   const [category] = await db
     .select({ id: taskCategories.id })
     .from(taskCategories)
     .where(and(eq(taskCategories.workspaceId, workspaceId), eq(taskCategories.id, categoryId)));
   if (!category) throw new NotFoundError('Categoria não encontrada');
-  if (amount === 0) {
-    await db.delete(servicePrices).where(and(eq(servicePrices.workspaceId, workspaceId), eq(servicePrices.categoryId, categoryId)));
-    return;
+}
+
+/** The category's periods, the most recent first. */
+async function priceRows(db: DbExecutor, workspaceId: string, categoryId: string): Promise<PriceRow[]> {
+  return db
+    .select()
+    .from(servicePrices)
+    .where(and(eq(servicePrices.workspaceId, workspaceId), eq(servicePrices.categoryId, categoryId)))
+    .orderBy(desc(servicePrices.startDate));
+}
+
+function checkEnd(endDate: ISODate): void {
+  if (Number(endDate.slice(0, 4)) > MAX_YEAR) throw new ValidationError(`A vigência deve terminar até ${MAX_YEAR}`);
+}
+
+/**
+ * A new period of a category's price — the same rules as the fees: by default the day after the latest
+ * one ends (today for the first), 12 months; a start typed inside the latest period ends it the day
+ * before; a start on or before the latest one's start is refused.
+ */
+export async function addServicePrice(db: DbExecutor, workspaceId: string, categoryId: string, input: ServicePriceInput, today: ISODate): Promise<void> {
+  await categoryOrThrow(db, workspaceId, categoryId);
+  const [latest] = await priceRows(db, workspaceId, categoryId);
+  const standard = nextPricePeriod(latest, today);
+  const startDate = input.startDate ?? standard.startDate;
+  const endDate = input.endDate ?? (input.startDate ? twelveMonthsFrom(startDate).endDate : standard.endDate);
+  if (endDate < startDate) throw new ValidationError('O fim da vigência deve ser depois do início');
+  checkEnd(endDate);
+  if (latest && startDate <= latest.startDate) {
+    throw new ValidationError(`A nova vigência deve começar depois de ${formatDateBR(latest.startDate)} (início da vigência anterior)`);
+  }
+  if (latest && startDate <= latest.endDate) {
+    await db
+      .update(servicePrices)
+      .set({ endDate: addDays(startDate, -1), updatedAt: new Date() })
+      .where(and(eq(servicePrices.workspaceId, workspaceId), eq(servicePrices.id, latest.id)));
+  }
+  await db.insert(servicePrices).values({ workspaceId, categoryId, amount: input.amount, startDate, endDate });
+}
+
+/** Value and (the pencil) dates; the dates may not overlap the periods before and after. */
+export async function updateServicePrice(
+  db: DbExecutor,
+  workspaceId: string,
+  categoryId: string,
+  periodId: string,
+  input: ServicePriceInput,
+): Promise<void> {
+  await categoryOrThrow(db, workspaceId, categoryId);
+  const rows = await priceRows(db, workspaceId, categoryId);
+  const at = rows.findIndex((r) => r.id === periodId);
+  if (at < 0) throw new NotFoundError('Vigência não encontrada');
+  const period = rows[at]!;
+  const startDate = input.startDate ?? period.startDate;
+  const endDate = input.endDate ?? period.endDate;
+  if (endDate < startDate) throw new ValidationError('O fim da vigência deve ser depois do início');
+  checkEnd(endDate);
+  const after = rows[at - 1];
+  const before = rows[at + 1];
+  if (before && startDate <= before.endDate) {
+    throw new ValidationError(`A vigência anterior vai até ${formatDateBR(before.endDate)}: comece depois dessa data ou ajuste a anterior`);
+  }
+  if (after && endDate >= after.startDate) {
+    throw new ValidationError(`A vigência seguinte começa em ${formatDateBR(after.startDate)}: termine antes dessa data ou ajuste a seguinte`);
   }
   await db
-    .insert(servicePrices)
-    .values({ workspaceId, categoryId, amount })
-    .onConflictDoUpdate({ target: [servicePrices.workspaceId, servicePrices.categoryId], set: { amount, updatedAt: new Date() } });
+    .update(servicePrices)
+    .set({ amount: input.amount, startDate, endDate, updatedAt: new Date() })
+    .where(and(eq(servicePrices.workspaceId, workspaceId), eq(servicePrices.id, periodId)));
+}
+
+/**
+ * Only the most recent period can be removed (the others stay back to back). One that started inside the
+ * previous period gives it back its 12 months.
+ */
+export async function deleteServicePrice(db: DbExecutor, workspaceId: string, categoryId: string, periodId: string): Promise<void> {
+  await categoryOrThrow(db, workspaceId, categoryId);
+  const rows = await priceRows(db, workspaceId, categoryId);
+  if (!rows.some((r) => r.id === periodId)) throw new NotFoundError('Vigência não encontrada');
+  const [latest, before] = rows as [PriceRow, PriceRow | undefined];
+  if (latest.id !== periodId) throw new ValidationError('Só a vigência mais recente pode ser excluída');
+  await db.delete(servicePrices).where(and(eq(servicePrices.workspaceId, workspaceId), eq(servicePrices.id, periodId)));
+  if (before && before.endDate === addDays(latest.startDate, -1)) {
+    const endDate = twelveMonthsFrom(before.startDate).endDate;
+    if (endDate > before.endDate) {
+      await db.update(servicePrices).set({ endDate, updatedAt: new Date() }).where(and(eq(servicePrices.workspaceId, workspaceId), eq(servicePrices.id, before.id)));
+    }
+  }
+}
+
+/**
+ * The yearly adjustment: every category with a price gets a new 12-month period from `startDate` with its
+ * latest price + `bps` (rounded to the cent). A category whose latest period already starts on or after
+ * `startDate` is left as is (adjusted already). `apply: false` only previews.
+ */
+export async function adjustServicePrices(
+  db: DbExecutor,
+  workspaceId: string,
+  input: { bps: number; startDate: ISODate; apply: boolean },
+  today: ISODate,
+): Promise<ServiceAdjustmentResponse> {
+  const { endDate } = twelveMonthsFrom(input.startDate);
+  checkEnd(endDate);
+  const list = await listServicePrices(db, workspaceId, today);
+  const items = list.items
+    .filter((c) => c.periods.length > 0)
+    .map((c) => {
+      const latest = c.periods[0]!;
+      return {
+        categoryId: c.categoryId,
+        categoryName: c.categoryName,
+        from: latest.amount,
+        to: Math.min(adjustByBps(latest.amount, input.bps), 100_000_000_000),
+        skipped: latest.startDate >= input.startDate,
+      };
+    });
+  if (input.apply) {
+    for (const item of items) {
+      if (item.skipped) continue;
+      await addServicePrice(db, workspaceId, item.categoryId, { amount: item.to, startDate: input.startDate, endDate }, today);
+    }
+  }
+  return { applied: input.apply, startDate: input.startDate, endDate, bps: input.bps, items };
 }
 
 // ---------------------------------------------------------------------------
@@ -146,7 +285,15 @@ export async function chargeOnCompletion(
     .select({ amount: servicePrices.amount, categoryName: taskCategories.name })
     .from(servicePrices)
     .innerJoin(taskCategories, and(eq(taskCategories.workspaceId, servicePrices.workspaceId), eq(taskCategories.id, servicePrices.categoryId)))
-    .where(and(eq(servicePrices.workspaceId, workspaceId), eq(servicePrices.categoryId, task.categoryId)));
+    .where(
+      and(
+        eq(servicePrices.workspaceId, workspaceId),
+        eq(servicePrices.categoryId, task.categoryId),
+        lte(servicePrices.startDate, today),
+        gte(servicePrices.endDate, today),
+      ),
+    );
+  // The price of the period covering the conclusion day; none (expired, not renewed) = not charged.
   if (!price) return null;
   const [claim] = await db
     .insert(taskCharges)

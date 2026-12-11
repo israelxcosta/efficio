@@ -323,7 +323,7 @@ describe('onde a tarefa aparece', () => {
 describe('conclusão e cobrança (Tabela de serviços)', () => {
   async function priceCertificate(amount: number) {
     const cert = ((await ana.get('/service-prices')).body.items as { categoryId: string; categoryName: string }[]).find((i) => i.categoryName === 'Certificado digital')!;
-    expect((await ana.put(`/service-prices/${cert.categoryId}`, { amount })).status).toBe(200);
+    expect((await ana.post(`/service-prices/${cert.categoryId}/periods`, { amount })).status).toBe(200);
   }
   const incomes = async (clientId: string) =>
     (await admin().execute(

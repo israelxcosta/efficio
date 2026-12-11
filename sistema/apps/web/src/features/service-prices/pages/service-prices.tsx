@@ -1,43 +1,38 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { TrendingUp } from 'lucide-react';
 import { formatBRL } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ErrorState, PageHeader } from '@/components/ui/misc';
-import { MoneyInput } from '@/components/ui/money-input';
 import { SkeletonRows } from '@/components/ui/skeleton';
-import { toastError } from '@/lib/notify';
 import { WriteGate } from '@/features/auth/permissions';
-import { useServicePrices, useSetServicePrice } from '../api';
+import { useServicePrices } from '../api';
+import { AdjustDialog } from '../components/adjust-dialog';
+import { periodLabel, PricePeriodsDialog } from '../components/price-periods-dialog';
 
 /**
  * Financeiro › Tabela de serviços (owner, 08/12/2026): the price of each task category. Concluding a task
- * of a priced category, with a client, bills that client (due with the next fee). "Certificado digital"
- * is the renewal task the system creates 10 days before a client's certificate expires.
+ * of a priced category, with a client, bills that client (due with the next fee) at the price of the
+ * period covering that day. Prices have 12-month periods (vigências) and a yearly adjustment (11/12/2026).
  */
 export default function ServicePricesPage() {
   const prices = useServicePrices();
-  const save = useSetServicePrice();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [value, setValue] = useState(0);
-  const [saving, setSaving] = useState<string | null>(null);
-
-  async function submit(categoryId: string, amount: number) {
-    setSaving(categoryId);
-    try {
-      await save.mutateAsync({ categoryId, amount });
-      toast.success(amount ? 'Preço salvo' : 'Categoria sem cobrança');
-      setEditing((e) => (e === categoryId ? null : e));
-    } catch (error) {
-      toastError(error);
-    } finally {
-      setSaving(null);
-    }
-  }
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [adjusting, setAdjusting] = useState(false);
+  const selected = prices.data?.items.find((i) => i.categoryId === openId) ?? null;
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Tabela de serviços" />
+      <PageHeader
+        title="Tabela de serviços"
+        actions={
+          <WriteGate scope="finance">
+            <Button variant="outline" onClick={() => setAdjusting(true)}>
+              <TrendingUp /> Reajustar
+            </Button>
+          </WriteGate>
+        }
+      />
       <Card>
         {prices.isError ? (
           <ErrorState className="m-4" error={prices.error} onRetry={() => prices.refetch()} />
@@ -49,47 +44,22 @@ export default function ServicePricesPage() {
               <li key={item.categoryId} className="flex min-h-14 items-center gap-3 px-4 py-2.5">
                 <span className="size-2.5 shrink-0 rounded-full" style={{ background: item.color }} aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-body-sm font-medium text-fg">{item.categoryName}</span>
-                {editing === item.categoryId ? (
-                  <div className="flex items-center gap-2">
-                    <MoneyInput value={value} onChange={setValue} autoFocus aria-label={`Preço de ${item.categoryName}`} />
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
-                      Cancelar
-                    </Button>
-                    <Button size="sm" loading={saving === item.categoryId} onClick={() => void submit(item.categoryId, value)}>
-                      Salvar
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    <span className={item.amount ? 'tabular text-body-sm font-semibold text-fg' : 'text-body-sm text-muted'}>
-                      {item.amount ? formatBRL(item.amount) : 'Sem cobrança'}
-                    </span>
-                    <WriteGate scope="finance">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setValue(item.amount ?? 0);
-                          setEditing(item.categoryId);
-                        }}
-                      >
-                        {item.amount ? 'Alterar' : 'Definir preço'}
-                      </Button>
-                    </WriteGate>
-                    {item.amount ? (
-                      <WriteGate scope="finance">
-                        <Button size="sm" variant="ghost" onClick={() => void submit(item.categoryId, 0)}>
-                          Remover
-                        </Button>
-                      </WriteGate>
-                    ) : null}
-                  </>
-                )}
+                <div className="text-right">
+                  <p className={item.current ? 'tabular text-body-sm font-semibold text-fg' : 'text-body-sm text-muted'}>
+                    {item.current ? formatBRL(item.current.amount) : 'Sem cobrança'}
+                  </p>
+                  {item.current ? <p className="tabular text-micro text-muted">{periodLabel(item.current)}</p> : null}
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setOpenId(item.categoryId)}>
+                  {item.periods.length ? 'Vigências' : 'Definir preço'}
+                </Button>
               </li>
             ))}
           </ul>
         )}
       </Card>
+      <PricePeriodsDialog item={selected} onClose={() => setOpenId(null)} />
+      <AdjustDialog open={adjusting} onClose={() => setAdjusting(false)} />
     </div>
   );
 }
