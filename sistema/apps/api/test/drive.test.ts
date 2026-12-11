@@ -111,7 +111,7 @@ describe('Google Drive', () => {
     expect(file.status).toBe(201);
     await settleOpenFinanceJobs();
     const [id] = [...fake.files.keys()];
-    expect(fake.pathOf(id!)).toBe('EFFICIO CONTABILIDADE/Padaria Aurora/Geral/2026/10 - OUTUBRO/holerites.pdf');
+    expect(fake.pathOf(id!)).toBe('EFFICIO CONTABILIDADE/Padaria Aurora Ltda/Geral/2026/10 - OUTUBRO/holerites.pdf');
     expect(Buffer.from(fake.files.get(id!)!.bytes).equals(Buffer.from(PDF_BASE64, 'base64'))).toBe(true);
     const listed = (await ana.get(`/tasks/${taskId}/attachments`)).body;
     expect(listed[0].inDrive).toBe(true);

@@ -1,6 +1,6 @@
 // The office's Google Drive (owner, 02/12/2026; docs/api.md → "Google Drive do escritório"). The owner
 // connects the Google account once; from then on each task attachment is copied to
-// `EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>` (the task's competence, else its due
+// `EFFICIO CONTABILIDADE/<RAZÃO SOCIAL>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>` (the task's competence, else its due
 // date, else the upload date). The file stays in the system too (the delivery links serve it from there):
 // the Drive is the office's archive. Network calls happen outside the tenant transactions; failures are
 // recorded on the attachment and retried by the daily job.
@@ -256,7 +256,6 @@ async function loadJob(db: DbExecutor, workspaceId: string, attachmentId: string
         competence: tasks.competence,
         dueDate: tasks.dueDate,
         clientName: contacts.name,
-        clientTradeName: contacts.tradeName,
         department: taskDepartments.name,
       })
       .from(taskAttachments)
@@ -269,7 +268,7 @@ async function loadJob(db: DbExecutor, workspaceId: string, attachmentId: string
     const month = (row.referenceMonth ?? row.competence ?? (row.dueDate ? row.dueDate.slice(0, 7) : row.createdAt.toISOString().slice(0, 7))) as MonthKey;
     const path = attachmentPath({
       office: office?.tradeName?.trim() || office?.legalName?.trim() || 'Efficio Contabilidade',
-      client: row.clientName === null ? null : row.clientTradeName?.trim() ? row.clientTradeName : row.clientName,
+      client: row.clientName, // razão social, as in every internal use
       department: row.department,
       month,
     });

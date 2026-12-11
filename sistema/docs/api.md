@@ -269,8 +269,8 @@ no fuso do escritório (`America/Sao_Paulo`: o "hoje" é `todayIn`). Valores em 
 (`partial: true`):
 
 - `newClients`: clientes com **início de contrato** (`contractStartDate`) no mês, até `asOf` (contrato
-  que começa depois de hoje espera o dia). `newList` (por nome: `id`, `name` = nome fantasia, senão a
-  razão social, `fee` = honorário com que entra na base do `asOf`, 0 sem vigência ou se já saiu).
+  que começa depois de hoje espera o dia). `newList` (por nome: `id`, `name` = razão social,
+  `fee` = honorário com que entra na base do `asOf`, 0 sem vigência ou se já saiu).
 - `churnedClients`: clientes com **data de inativação** (`inactivatedAt`) no mês, até `asOf`;
   `churnedList` (por nome, com `reason` = `inactivationReason` e `fee` = o honorário que tinham no fim do
   mês anterior). Ponte do honorário: `anterior + Σ newList.fee − Σ churnedList.fee + reajustes =
@@ -1623,7 +1623,7 @@ O sino mostra "E-mails não enviados" ao proprietário quando há falhas nos úl
 ## Google Drive do escritório (migração 0035)
 
 Cada anexo de tarefa é copiado para o Drive da conta Google que o **proprietário** conectar, em
-`EFFICIO CONTABILIDADE/<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>` (competência da tarefa; sem ela, o mês
+`EFFICIO CONTABILIDADE/<RAZÃO SOCIAL>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>` (competência da tarefa; sem ela, o mês
 do vencimento; sem vencimento, o do envio). Tarefa sem cliente: pasta `ESCRITÓRIO`; sem departamento: `Geral`.
 O arquivo continua no sistema (os links de entrega servem dele): o Drive é o arquivo do escritório.
 
