@@ -6,9 +6,13 @@ cliente naquele vencimento: honorário, taxa por empregado, serviços da Tabela 
 lançamentos a receber feitos no financeiro.
 
 Decisões do dono (13/12/2026):
-- **O Efficio gera o PDF do boleto** (o banco só registra: "cliente emite").
+- **O Efficio gera o arquivo de remessa; o PDF dos boletos sai do Net Empresa** (o dono importa o arquivo
+  lá e baixa os boletos). O Efficio não desenha boleto nem código de barras.
+- Cada boleto traz a **descrição de cada valor** que o compõe, com base nos lançamentos do Efficio
+  (mensagens do registro tipo 2).
 - **Retorno na mesma entrega**: importar o arquivo de retorno dá baixa nos lançamentos do boleto pago.
-- **Multa 2% e juros 1% ao mês** (configuráveis), e o desconto de pontualidade da vigência, quando houver.
+- **Multa 2% e juros 1% ao mês** (configuráveis); **desconto só para quem tem desconto cadastrado** (o
+  desconto de pontualidade da vigência do honorário).
 
 ## Layout: CNAB 400 do Bradesco (cobrança)
 
@@ -56,7 +60,7 @@ esquerda com brancos, sem acentos, maiúsculas. Nome do arquivo: `CBDDMMxx.REM` 
 | 071–081 | Nosso número (11) |
 | 082 | Dígito do nosso número (módulo 11, base 7, sobre carteira + nosso número; resto 1 → `P`, resto 0 → `0`) |
 | 083–092 | Desconto por dia (zeros) |
-| 093 | `2` = cliente emite o boleto, o banco só registra |
+| 093 | `2` = a empresa emite (imprime no Net Empresa); `1` = o banco emite e envia (configurável) |
 | 094 | branco |
 | 095–105 | brancos |
 | 106 | `2` = não emite aviso de débito |
@@ -86,10 +90,25 @@ esquerda com brancos, sem acentos, maiúsculas. Nome do arquivo: `CBDDMMxx.REM` 
 ### Trailer (tipo 9)
 `9`, brancos até 394, sequencial em 395–400.
 
-### Código de barras e linha digitável (boleto em PDF)
-Campo livre (posições 20–44 do código de barras): agência (4) + carteira (2) + nosso número (11) + conta (7) +
-`0`. Banco `237`, moeda `9`, fator de vencimento + valor (10), DV geral em módulo 11. Linha digitável com os
-DVs em módulo 10. Código de barras intercalado 2 de 5.
+### Mensagens (tipo 2, opcional, logo após o tipo 1 do boleto)
+| Pos. | Conteúdo |
+|---|---|
+| 001 | `2` |
+| 002–081 | Mensagem 1 (80) |
+| 082–161 | Mensagem 2 (80) |
+| 162–241 | Mensagem 3 (80) |
+| 242–321 | Mensagem 4 (80) |
+| 322–366 | 2º e 3º descontos (zeros) e brancos |
+| 367–369 | Carteira |
+| 370–374 | Agência |
+| 375–381 | Conta |
+| 382 | Dígito da conta |
+| 383–393 | Nosso número |
+| 394 | Dígito do nosso número |
+| 395–400 | Nº sequencial do registro |
+
+As posições do tipo 2 vêm de implementações de mercado; **conferir na homologação** se o Net Empresa imprime
+as 4 mensagens na 2ª via. Se não imprimir, a descrição segue no relatório que o Efficio gera junto da remessa.
 
 ### Retorno (CNAB 400)
 Detalhe tipo 1: nosso número 071–082, nº de controle 038–062, ocorrência 109–110, data da ocorrência 111–116,
@@ -100,22 +119,22 @@ Ocorrências usadas: `02` entrada confirmada, `03` rejeitada (motivos), `06` liq
 
 ## Como funciona no Efficio
 
-1. **Parâmetros › Cobrança Bradesco** (dono): agência e dígito, conta e dígito, carteira (09), código da
-   empresa (20 dígitos, dado pelo Bradesco), conta do Efficio onde cai o dinheiro, próximo nosso número,
-   multa (2%) e juros ao mês (1%).
+1. **Configurações › Cobrança** (dono): agência e dígito, conta e dígito, carteira (09), código da empresa
+   (20 dígitos, dado pelo Bradesco), quem emite (empresa ou banco), conta do Efficio onde cai o dinheiro,
+   próximo nosso número, multa (2%) e juros ao mês (1%).
 2. **Financeiro › Boletos › Gerar**: período de vencimento (de/até) e empresas (todas ou selecionadas). A
    prévia agrupa os lançamentos a receber em aberto **por cliente e vencimento**: cada grupo vira um boleto
-   com a soma (honorário, empregados, serviços, outros), com o detalhe de cada linha. Lançamento que já está
+   com a soma (honorário, empregados, serviços, outros) e a descrição de cada linha. Lançamento que já está
    num boleto ativo não entra de novo. Cliente sem CNPJ/CPF, endereço ou CEP fica bloqueado com o motivo.
-3. **Gerar remessa**: grava os boletos (nosso número, valor, vencimento, lançamentos que somou) e baixa o
-   arquivo `.REM` para enviar no Net Empresa. Os PDFs ficam disponíveis por cliente e em lote.
+3. **Gerar remessa**: grava os boletos (nosso número, valor, desconto, vencimento, lançamentos que somou) e
+   baixa o arquivo `.REM` para importar no Net Empresa, onde saem os PDFs.
 4. **Importar retorno** (`.RET`): confirma o registro, mostra rejeições com o motivo e, no pagamento, dá baixa
    em todos os lançamentos do boleto (data do crédito, conta configurada), com juros e multa recebidos
-   lançados à parte, como já faz a baixa manual.
-5. Enquanto o boleto está ativo, valor e vencimento dos lançamentos dele ficam travados (alterar exige pedir
-   a baixa do boleto, que vai na próxima remessa com a ocorrência `02`).
+   lançados à parte e o desconto concedido no honorário, como já faz a baixa manual.
+5. Enquanto o boleto está ativo, valor, vencimento, cliente e exclusão dos lançamentos dele ficam travados.
+   "Pedir baixa" vai na próxima remessa (ocorrência `02`); o retorno de baixa libera os lançamentos.
 
-Tudo amarrado ao cliente (`client_id`), pronto para o portal do cliente mostrar a 2ª via no futuro.
+Tudo amarrado ao cliente (`client_id`), pronto para o portal do cliente mostrar os boletos no futuro.
 
 ## Antes de usar em produção
 O Bradesco exige **homologação**: o escritório pede ao gerente a cobrança com registro (carteira 09, "cliente
