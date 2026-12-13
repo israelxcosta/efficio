@@ -19,7 +19,10 @@ import {
   clientCredentialRevealSchema,
   clientDocumentInputSchema,
   clientDocumentsInputSchema,
+  clientImportInputSchema,
   clientRegistrationInputSchema,
+  type ClientImportPreviewResponse,
+  type ClientImportResult,
   idSchema,
   MAX_CREDENTIAL_REVEALS_PER_MINUTE,
   type ClientCredentialField,
@@ -38,6 +41,7 @@ import { runScoped } from '../../lib/scoped-context';
 import { assertSubscriptionAllowsWrite } from '../workspaces/access';
 import { addDocument, deleteDocument, loadDocuments, replaceDocuments, revealCredential, updateDocument, type Actor } from '../clients/fiscal';
 import { updateClientRegistration } from '../clients/service';
+import { analyzeClientImport } from './import';
 import { getClientOrThrow } from '../common/ownership';
 import { templateVersion } from '../office/service';
 
@@ -135,6 +139,44 @@ export const clientRecordRoutes: FastifyPluginAsyncZod = async (app) => {
     });
     if (fields.length > 0) await recordChange(req, REGISTRATION_UPDATED_ACTION, { fields });
     return client;
+  });
+
+  // Importação do cadastro por CNPJ (dono, 13/12/2026): a prévia não grava nada; a importação aplica só as
+  // linhas sem erro, cada empresa num ponto de salvamento próprio (uma que falhe não desfaz as outras).
+  app.post('/import/preview', { ...registry, schema: { body: clientImportInputSchema } }, async (req): Promise<ClientImportPreviewResponse> =>
+    run(req, async (ctx) => (await analyzeClientImport(ctx.db, ctx.cipher, ctx.workspaceId, req.body.content)).preview),
+  );
+
+  app.post('/import', { ...registry, schema: { body: clientImportInputSchema } }, async (req): Promise<ClientImportResult> => {
+    assertSubscriptionAllowsWrite(req.access);
+    const done: { clientId: string; fields: string[]; documents: { kind: string }[] | null }[] = [];
+    const result = await run(req, async (ctx) => {
+      const { preview, plans } = await analyzeClientImport(ctx.db, ctx.cipher, ctx.workspaceId, req.body.content);
+      const failed: ClientImportResult['failed'] = [];
+      for (const plan of plans) {
+        try {
+          await ctx.db.transaction(async (tx) => {
+            let fields: string[] = [];
+            if (plan.registration) {
+              fields = (await updateClientRegistration(tx, ctx.workspaceId, plan.clientId, plan.registration, { fees: ctx.permissions.finance === true })).fields;
+              if (fields.length > 0) await syncClientTasks(app.db, { db: tx, workspaceId: ctx.workspaceId, userId: req.userId, access: req.access, log: req.log }, plan.clientId);
+            }
+            if (plan.documents) await replaceDocuments(tx, ctx.cipher, ctx.workspaceId, plan.clientId, plan.documents, actorOf(req));
+            done.push({ clientId: plan.clientId, fields, documents: plan.documents });
+          });
+        } catch (error) {
+          failed.push({ line: plan.line, cnpj: plan.cnpj, error: error instanceof Error ? error.message : 'Não foi possível salvar' });
+        }
+      }
+      const { summary } = preview;
+      return { updated: done.length, unchanged: summary.unchanged, skipped: summary.withErrors + summary.notFound, failed };
+    });
+    for (const d of done) {
+      const target = { ...req, params: { id: d.clientId } } as FastifyRequest & { params: { id: string } };
+      if (d.fields.length > 0) await recordChange(target, REGISTRATION_UPDATED_ACTION, { fields: d.fields, source: 'import' });
+      if (d.documents) await recordChange(target, DOCUMENTS_REPLACED_ACTION, { count: d.documents.length, kinds: d.documents.map((x) => x.kind), source: 'import' });
+    }
+    return result;
   });
 
   app.put('/:id/documents', { ...registry, schema: { params, body: clientDocumentsInputSchema } }, async (req): Promise<ClientDocument[]> => {

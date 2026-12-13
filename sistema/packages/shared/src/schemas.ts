@@ -603,6 +603,12 @@ export const clientRegistrationInputSchema = z
 /** Every field optional; the same input types as the client form. */
 export type ClientRegistrationInput = Partial<Pick<ClientInput, ClientRegistrationField>>;
 
+/** `POST /clients/import/preview` and `/clients/import` (permission `clients`): the filled template (CSV text). */
+export const clientImportInputSchema = z.object({
+  content: z.string().min(1, { message: 'Arquivo vazio' }).max(1_000_000, { message: 'Arquivo grande demais (máximo de 1 MB)' }),
+});
+export type ClientImportInput = z.infer<typeof clientImportInputSchema>;
+
 /** `PUT /clients/:id/documents` (permission `clients`): the full list replaces the stored one. */
 export const clientDocumentsInputSchema = z.object({ documents: clientDocumentListSchema });
 export type ClientDocumentsInput = z.input<typeof clientDocumentsInputSchema>;

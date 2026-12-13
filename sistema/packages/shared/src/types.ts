@@ -2821,3 +2821,32 @@ export interface RegistryReportResponse {
     missing: import('./constants').RegistryPending[];
   }[];
 }
+
+/** One line of the client import preview (POST /clients/import/preview). */
+export interface ClientImportPreviewRow {
+  line: number;
+  cnpj: string;
+  /** The client of this CNPJ in the office; null when not registered (the line is not imported). */
+  client: { id: string; name: string } | null;
+  /** What the import changes, as shown on screen (dates in DD/MM/AAAA). */
+  changes: { column: string; from: string | null; to: string }[];
+  /** "Coluna: problema": a line with errors is not imported. */
+  errors: string[];
+}
+
+export interface ClientImportPreviewResponse {
+  rows: ClientImportPreviewRow[];
+  /** Headers of the file that match no column (ignored). */
+  unknownHeaders: string[];
+  summary: { ready: number; unchanged: number; notFound: number; withErrors: number };
+}
+
+/** POST /clients/import. */
+export interface ClientImportResult {
+  updated: number;
+  unchanged: number;
+  /** Lines with errors or CNPJ not registered. */
+  skipped: number;
+  /** Lines that failed while saving (rules that depend on what is stored). */
+  failed: { line: number; cnpj: string; error: string }[];
+}

@@ -15,6 +15,7 @@ import {
   Trash2,
   UserCheck,
   UserX,
+  FileUp,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -47,6 +48,7 @@ import { isUuid } from '@/lib/safe-url';
 import { cn, initials, pluralize } from '@/lib/utils';
 import { useClient, useClients, useDeleteClient, useReactivateClient } from '../api';
 import { clientPagePath } from '../client-page-logic';
+import { ClientImportDialog } from '../client-import-dialog';
 import { ClientSheet } from '../client-sheet';
 import { ClientsSummary } from '../clients-summary';
 import { FeesDialog } from '../fees-dialog';
@@ -113,7 +115,8 @@ function FeeCell({ client, today, onOpen, align = 'left' }: { client: Client; to
 }
 
 export default function ClientsPage() {
-  const { readOnlyReason } = usePermissions();
+  const { readOnlyReason, can } = usePermissions();
+  const [importing, setImporting] = useState(false);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [searchInput, setSearchInput] = useState('');
@@ -232,6 +235,11 @@ export default function ClientsPage() {
         title="Clientes"
         actions={
           <>
+            {can('clients') ? (
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                <FileUp /> Importar dados
+              </Button>
+            ) : null}
             <Button variant="outline" asChild>
               <Link to="/clientes/reajuste">
                 <BadgePercent /> Reajuste em lote
@@ -490,6 +498,7 @@ export default function ClientsPage() {
         onOpenChange={(o) => setSheet((s) => ({ ...s, open: o }))}
       />
       {contract.dialog}
+      <ClientImportDialog open={importing} onClose={() => setImporting(false)} />
       <FeesDialog client={feesFor} onClose={() => setFeesFor(null)} />
       <InactivateDialog client={toInactivate} onClose={() => setToInactivate(null)} />
       <ConfirmDialog

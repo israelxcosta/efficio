@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { Building2, ChevronLeft, ChevronRight, ClipboardCheck, Ellipsis, ExternalLink, ListChecks, Presentation, Search, Send } from 'lucide-react';
+import { Building2, ChevronLeft, ChevronRight, ClipboardCheck, Ellipsis, ExternalLink, FileUp, ListChecks, Presentation, Search, Send } from 'lucide-react';
 import { formatCNPJ, formatDateBR, TAX_REGIME_LABELS, TAX_REGIMES, type Client, type ClientDocumentAlert, type TaskListSummary, type TaxRegime } from '@effinance/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import { SummaryLabel, toggleClass } from '../components/tasks-summary';
 import { tasksHref } from '../url-state';
 import { activeByRegime, filterClients, type ClientFilters, type ClientSituation } from '../client-filters';
 import { useClientDocumentAlerts } from '@/features/deadlines/api';
+import { ClientImportDialog } from '@/features/clients/client-import-dialog';
 import { mostUrgentText } from '@/features/deadlines/deadline-logic';
 import { clientOnboardingPath, clientPagePath } from '@/features/clients/client-page-logic';
 import { isUuid } from '@/lib/safe-url';
@@ -29,6 +30,8 @@ type Situation = ClientSituation;
 const SITUATION_PARAM: Record<Situation, string> = { active: 'ativos', inactive: 'inativos', all: 'todos' };
 
 export default function TaskClientsPage() {
+  const canImport = usePermissions().can('clients');
+  const [importing, setImporting] = useState(false);
   const [params, setParams] = useSearchParams();
   const options = useTaskOptions();
   const clients = useAllClients();
@@ -98,11 +101,19 @@ export default function TaskClientsPage() {
         title="Clientes"
         description={ready ? pluralize(active.length, 'cliente ativo', 'clientes ativos') : undefined}
         actions={
-          <Button asChild variant="outline">
-            <Link to="/tarefas/relatorios/cadastro">Relatório cadastral</Link>
-          </Button>
+          <>
+            {canImport ? (
+              <Button variant="outline" onClick={() => setImporting(true)}>
+                <FileUp /> Importar dados
+              </Button>
+            ) : null}
+            <Button asChild variant="outline">
+              <Link to="/tarefas/relatorios/cadastro">Relatório cadastral</Link>
+            </Button>
+          </>
         }
       />
+      <ClientImportDialog open={importing} onClose={() => setImporting(false)} />
 
       {clients.isError && !clients.data ? null : (
         <SpotlightRow spotlight={<ClientSpotlight rows={work.data?.summary.openByClient} loading={work.isPending} />}>

@@ -12,6 +12,8 @@ import type {
   ClientFeesResponse,
   ClientDocument,
   ClientDocumentsInput,
+  ClientImportPreviewResponse,
+  ClientImportResult,
   ClientInactivationInput,
   ClientInput,
   ClientListResponse,
@@ -153,5 +155,18 @@ export function useSaveFee() {
 export function useCnpjLookup() {
   return useMutation({
     mutationFn: (cnpj: string) => api<CnpjLookupResult>(`/cnpj/${cnpj}`),
+  });
+}
+
+/** Client import by CNPJ (13/12/2026): the preview changes nothing; the import applies the lines without errors. */
+export function previewClientImport(content: string) {
+  return api<ClientImportPreviewResponse>('/clients/import/preview', { method: 'POST', body: { content } });
+}
+
+export function useImportClients() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (content: string) => api<ClientImportResult>('/clients/import', { method: 'POST', body: { content } }),
+    onSuccess: () => invalidateClients(qc),
   });
 }

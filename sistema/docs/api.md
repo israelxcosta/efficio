@@ -2007,6 +2007,8 @@ em `packages/shared/test/phase3.test.ts`.
 | POST | `/api/clients/:id/credentials/reveal` | `clientCredentialRevealSchema` (`field`) | `ClientCredentialReveal` (`no-store`) | `clientCredentials` |
 | GET | `/api/clients/:id/credentials/views` | — | `ClientCredentialView[]` (até 50, mais recentes) | `clientCredentials` |
 | PATCH | `/api/clients/:id/registration` | `clientRegistrationInputSchema` (só `CLIENT_REGISTRATION_FIELDS`, todos opcionais: ausente = mantém, vazio/`null` = remove) | `Client` como o membro o vê (sem `finance`: sem honorários, vencimento, observações e CPF; auditado `client.registration_updated` com os nomes dos campos) | `clients` (+ assinatura) |
+| POST | `/api/clients/import/preview` | `clientImportInputSchema` (`content`: CSV do modelo, até 1 MB) | `ClientImportPreviewResponse` (por linha: cliente do CNPJ, mudanças de → para, erros; nada é gravado) | `clients` |
+| POST | `/api/clients/import` | `clientImportInputSchema` | `ClientImportResult` (aplica só linhas sem erro, cada empresa num ponto de salvamento; auditado `client.registration_updated` / `client.documents_replaced` com `source: 'import'`) | `clients` (+ assinatura) |
 | PUT | `/api/clients/:id/documents` | `clientDocumentsInputSchema` (`documents`: lista substitutiva, até 50) | `ClientDocument[]` (auditado `client.documents_replaced`) | `clients` (+ assinatura) |
 | POST | `/api/clients/:id/documents` | `clientDocumentInputSchema` (`id` ignorado) | 201 `ClientDocument` (auditado `client.document_added`) | `clients` (+ assinatura) |
 | PUT | `/api/clients/:id/documents/:documentId` | `clientDocumentInputSchema` (`id` ignorado) | `ClientDocument` (renovação: novo vencimento; auditado `client.document_updated`) | `clients` (+ assinatura) |
@@ -2014,6 +2016,16 @@ em `packages/shared/test/phase3.test.ts`.
 | PUT | `/api/profile/photo` | `profilePhotoInputSchema` (data URI, até 100 KB) | `ProfilePhotoResponse` | a própria pessoa |
 | DELETE | `/api/profile/photo` | — | 204 | a própria pessoa |
 | GET | `/api/profile/photos/:userId` | `?v=<photoUpdatedAt>` | a imagem (`image/png\|jpeg\|webp`, `private, max-age=300`) | você ou membros do seu espaço atual |
+
+**Importação do cadastro por CNPJ (13/12/2026).** O modelo (`clientImportTemplateCsv`, botão "Importar
+dados" em Clientes) é um CSV com `;` e BOM, com as colunas de `CLIENT_IMPORT_COLUMNS`: dados da empresa,
+contatos da empresa e do sócio, endereço, inscrições e o vencimento de cada documento (um por tipo, menos
+"Outro"). Cada linha casa com um cliente do escritório pelo índice cego do CNPJ (formatado ou não; zeros à
+esquerda completados). Só as células preenchidas valem (vazia = mantém); os campos passam pelas regras do
+formulário; regime e anexo aceitam os nomes da tela; datas em `DD/MM/AAAA`. O vencimento atualiza o primeiro
+documento do mesmo tipo (observação mantida) ou cria um novo, e o certificado digital dispara a renovação
+como no cadastro. CNPJ não cadastrado, repetido no arquivo ou linha com erro não é importado. Honorários,
+contrato, CPF do sócio e acessos ficam fora do modelo (financeiro e acessos têm telas próprias).
 
 Mudanças aditivas em rotas existentes: `GET /auth/me` (e `switch-workspace`, `/workspaces`) trazem
 `WorkspaceSummary.permissions` e `MeUser.photoUpdatedAt`; `GET /workspaces/current/members` traz
