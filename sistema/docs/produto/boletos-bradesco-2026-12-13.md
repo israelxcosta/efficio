@@ -1,0 +1,123 @@
+# Boletos Bradesco em lote (desenho, 13/12/2026)
+
+Pedido do dono: exportar o arquivo para registrar os boletos no Bradesco e emitir os boletos, com filtro por
+período de vencimento e por empresas. O valor de cada boleto é a soma de tudo o que está em aberto para o
+cliente naquele vencimento: honorário, taxa por empregado, serviços da Tabela de serviços e demais
+lançamentos a receber feitos no financeiro.
+
+Decisões do dono (13/12/2026):
+- **O Efficio gera o PDF do boleto** (o banco só registra: "cliente emite").
+- **Retorno na mesma entrega**: importar o arquivo de retorno dá baixa nos lançamentos do boleto pago.
+- **Multa 2% e juros 1% ao mês** (configuráveis), e o desconto de pontualidade da vigência, quando houver.
+
+## Layout: CNAB 400 do Bradesco (cobrança)
+
+Fonte oficial: Bradesco, *Manual de Procedimentos 4008.524.0121 — Layout de Cobrança* (400 posições). O site
+do banco recusa download automático; as posições abaixo foram conferidas na implementação aberta
+`eduardokum/laravel-boleto` (Bradesco CNAB 400, em produção há anos) e **devem ser validadas no arquivo de
+teste que o Bradesco homologa antes da produção**.
+
+Regras gerais: registros de 400 posições, fim de linha CR LF, numéricos à direita com zeros, alfanuméricos à
+esquerda com brancos, sem acentos, maiúsculas. Nome do arquivo: `CBDDMMxx.REM` (xx = sequência do dia).
+
+### Header (tipo 0)
+| Pos. | Conteúdo |
+|---|---|
+| 001 | `0` |
+| 002 | `1` (remessa) |
+| 003–009 | `REMESSA` |
+| 010–011 | `01` |
+| 012–026 | `COBRANCA` |
+| 027–046 | Código da empresa (20, fornecido pelo Bradesco) |
+| 047–076 | Nome da empresa (razão social do escritório) |
+| 077–079 | `237` |
+| 080–094 | `BRADESCO` |
+| 095–100 | Data de gravação DDMMAA |
+| 101–108 | brancos |
+| 109–110 | `MX` |
+| 111–117 | Nº sequencial da remessa (nunca se repete) |
+| 118–394 | brancos |
+| 395–400 | `000001` |
+
+### Detalhe (tipo 1), um por boleto
+| Pos. | Conteúdo |
+|---|---|
+| 001 | `1` |
+| 002–020 | zeros/brancos (débito automático: não usado) |
+| 021 | `0` |
+| 022–024 | Carteira (`009`) |
+| 025–029 | Agência (5) |
+| 030–036 | Conta (7) |
+| 037 | Dígito da conta |
+| 038–062 | Nº de controle do participante (id do boleto no Efficio) |
+| 063–065 | `000` |
+| 066 | `2` com multa, `0` sem |
+| 067–070 | Percentual da multa (2 casas: `0200` = 2%) |
+| 071–081 | Nosso número (11) |
+| 082 | Dígito do nosso número (módulo 11, base 7, sobre carteira + nosso número; resto 1 → `P`, resto 0 → `0`) |
+| 083–092 | Desconto por dia (zeros) |
+| 093 | `2` = cliente emite o boleto, o banco só registra |
+| 094 | branco |
+| 095–105 | brancos |
+| 106 | `2` = não emite aviso de débito |
+| 107–108 | brancos |
+| 109–110 | Ocorrência: `01` remessa, `02` pedido de baixa, `06` alteração de vencimento |
+| 111–120 | Nº do documento ("seu número") |
+| 121–126 | Vencimento DDMMAA |
+| 127–139 | Valor (13, 2 casas) |
+| 140–147 | zeros |
+| 148–149 | Espécie: `12` duplicata de serviço |
+| 150 | `N` (não aceite) |
+| 151–156 | Emissão DDMMAA |
+| 157–160 | Instruções (`0000`; protesto `06`+dias, se um dia for pedido) |
+| 161–173 | Juros por dia de atraso (valor × 1% ÷ 30) |
+| 174–179 | Data limite do desconto DDMMAA (ou zeros) |
+| 180–192 | Valor do desconto |
+| 193–218 | IOF e abatimento (zeros) |
+| 219–220 | `01` CPF, `02` CNPJ |
+| 221–234 | CPF/CNPJ do pagador |
+| 235–274 | Nome do pagador (razão social) |
+| 275–314 | Endereço completo |
+| 315–326 | 1ª mensagem (bairro) |
+| 327–334 | CEP |
+| 335–394 | Sacador/avalista ou 2ª mensagem |
+| 395–400 | Nº sequencial do registro |
+
+### Trailer (tipo 9)
+`9`, brancos até 394, sequencial em 395–400.
+
+### Código de barras e linha digitável (boleto em PDF)
+Campo livre (posições 20–44 do código de barras): agência (4) + carteira (2) + nosso número (11) + conta (7) +
+`0`. Banco `237`, moeda `9`, fator de vencimento + valor (10), DV geral em módulo 11. Linha digitável com os
+DVs em módulo 10. Código de barras intercalado 2 de 5.
+
+### Retorno (CNAB 400)
+Detalhe tipo 1: nosso número 071–082, nº de controle 038–062, ocorrência 109–110, data da ocorrência 111–116,
+vencimento 147–152, valor 153–165, tarifa 176–188, desconto 241–253, valor pago 254–266, juros 267–279,
+multa 280–292, data do crédito 296–301, motivos 319–328.
+Ocorrências usadas: `02` entrada confirmada, `03` rejeitada (motivos), `06` liquidação, `09`/`10` baixado,
+`15` liquidação em cartório, `17` liquidação após baixa.
+
+## Como funciona no Efficio
+
+1. **Parâmetros › Cobrança Bradesco** (dono): agência e dígito, conta e dígito, carteira (09), código da
+   empresa (20 dígitos, dado pelo Bradesco), conta do Efficio onde cai o dinheiro, próximo nosso número,
+   multa (2%) e juros ao mês (1%).
+2. **Financeiro › Boletos › Gerar**: período de vencimento (de/até) e empresas (todas ou selecionadas). A
+   prévia agrupa os lançamentos a receber em aberto **por cliente e vencimento**: cada grupo vira um boleto
+   com a soma (honorário, empregados, serviços, outros), com o detalhe de cada linha. Lançamento que já está
+   num boleto ativo não entra de novo. Cliente sem CNPJ/CPF, endereço ou CEP fica bloqueado com o motivo.
+3. **Gerar remessa**: grava os boletos (nosso número, valor, vencimento, lançamentos que somou) e baixa o
+   arquivo `.REM` para enviar no Net Empresa. Os PDFs ficam disponíveis por cliente e em lote.
+4. **Importar retorno** (`.RET`): confirma o registro, mostra rejeições com o motivo e, no pagamento, dá baixa
+   em todos os lançamentos do boleto (data do crédito, conta configurada), com juros e multa recebidos
+   lançados à parte, como já faz a baixa manual.
+5. Enquanto o boleto está ativo, valor e vencimento dos lançamentos dele ficam travados (alterar exige pedir
+   a baixa do boleto, que vai na próxima remessa com a ocorrência `02`).
+
+Tudo amarrado ao cliente (`client_id`), pronto para o portal do cliente mostrar a 2ª via no futuro.
+
+## Antes de usar em produção
+O Bradesco exige **homologação**: o escritório pede ao gerente a cobrança com registro (carteira 09, "cliente
+emite"), recebe o código da empresa e envia um arquivo de teste gerado pelo Efficio. Só depois de aprovado os
+boletos valem.
