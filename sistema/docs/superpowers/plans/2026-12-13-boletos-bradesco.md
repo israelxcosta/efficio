@@ -13,12 +13,14 @@
 ## Global Constraints
 
 - Dinheiro em centavos inteiros; datas `YYYY-MM-DD` no banco e `DDMMAA` no arquivo.
-- Registros com exatamente 400 caracteres, fim de linha `\r\n` (também após o trailer), só ASCII maiúsculo sem acento; numérico à direita com zeros, alfanumérico à esquerda com brancos, cortado no tamanho.
+- Registros com exatamente 400 caracteres em ASCII, `\r\n` no fim de cada registro (inclusive o trailer) e o caractere `\x1A` no fim do arquivo; só maiúsculo sem acento; numérico à direita com zeros, alfanumérico à esquerda com brancos, cortado no tamanho.
+- Mensagens do tipo 2: linha com menos de 41 posições preenchidas é completada com `.` até a posição 41 (manual, Nota 1).
 - Banco `237`, carteira padrão `09`, espécie `12` (duplicata de serviço), aceite `N`.
 - Multa padrão `200` bps (2%), juros padrão `100` bps ao mês (1%); juros por dia = `round(valor × jurosBps / 10000 / 30)`.
 - Desconto só quando há honorário com `feeDiscountBps` no boleto: `round(valorDoHonorário × bps / 10000)` somado por item, data limite = vencimento.
 - Nosso número: 11 dígitos, sequencial por escritório, nunca reutilizado; DV módulo 11 base 7 sobre `carteira(2) + nossoNumero(11)`; resto 0 → `0`, resto 1 → `P`, senão `11 − resto`.
-- Nome do arquivo `CBDDMM` + sequência do dia (2 dígitos) + `.REM`; nº sequencial da remessa (header 111–117) nunca se repete.
+- Nome do arquivo `CBDDMM` + sequência do dia (2 dígitos) + `.REM` (`.TST` no arquivo de teste); nº sequencial da remessa (header 111–117) nunca se repete.
+- Fonte das posições: manual Bradesco de março/2023, conferido; DVs do manual: carteira `19` + `2` → `8`, `1` → `P`, `6` → `0`.
 - Cliente = razão social (`contacts.name`). UI em pt-BR, código em inglês. Telas sem textos explicativos (CLAUDE.md).
 - Toda tabela nova: `workspace_id`, RLS ENABLE + FORCE, política `tenant_isolation`, `GRANT` a `effinance_app`; entra em `test/db-roles.ts` (TENANT_TABLES) e na exportação LGPD.
 - Rotas: `financeOnly(app)`; salvar a configuração exige a permissão `office`.
@@ -45,23 +47,25 @@
   - `bradescoNossoNumeroDv(carteira: string, nossoNumero: number): string`
   - `cnabText(value: string, size: number): string` (sem acento, maiúsculo, à esquerda, brancos)
   - `cnabNumber(value: number | string, size: number): string` (à direita, zeros)
-  - `boletoMessages(items: { description: string; amount: number }[]): [string, string, string, string]` (4 linhas de até 80; itens "DESCRIÇÃO R$ 1.234,56" separados por " · "; se não couber, a última linha termina com "+N ITENS")
+  - `boletoMessages(items: { description: string; amount: number }[]): { lines: [string, string, string, string]; summary: string }` (4 linhas de até 80; itens "DESCRIÇÃO R$ 1.234,56" separados por " · "; se não couber, a última linha termina com "+N ITENS"; `summary` ≤ 60 para a 2ª mensagem do tipo 1, ex.: "HONORARIO, EMPREGADOS E 1 SERVICO")
   - `buildRemessa(input: RemessaInput): string` com
     `RemessaInput = { company: { code: string; name: string }; account: { agency: string; account: string; accountDv: string; carteira: string }; issuer: 'company' | 'bank'; sequence: number; date: ISODate; fineBps: number; interestMonthlyBps: number; boletos: RemessaBoleto[] }` e
-    `RemessaBoleto = { occurrence: '01' | '02'; nossoNumero: number; documentNumber: string; dueDate: ISODate; issueDate: ISODate; amount: number; discount: number; payer: { document: string; name: string; address: string; district: string; zipCode: string }; messages: [string, string, string, string] }`
-  - `remessaFileName(date: ISODate, daySequence: number): string`
-  - `parseRetorno(text: string): Retorno` com `Retorno = { companyCode: string; date: ISODate; items: RetornoItem[] }` e `RetornoItem = { nossoNumero: number; occurrence: string; occurrenceDate: ISODate; creditDate: ISODate | null; amount: number; paid: number; discount: number; interest: number; fine: number; reasons: string[] }`
+    `RemessaBoleto = { occurrence: '01' | '02'; nossoNumero: number; documentNumber: string; dueDate: ISODate; issueDate: ISODate; amount: number; discount: number; payer: { document: string; name: string; address: string; zipCode: string }; firstMessage: string /* ≤ 12, ex.: "REF 11/2026" */; summary: string; messages: [string, string, string, string] }` e `RemessaInput.test?: boolean`
+  - `remessaFileName(date: ISODate, daySequence: number, test?: boolean): string`
+  - `parseRetorno(text: string): Retorno` com `Retorno = { companyCode: string; date: ISODate; items: RetornoItem[] }` e `RetornoItem = { nossoNumero: number; occurrence: string; occurrenceDate: ISODate; creditDate: ISODate | null; amount: number; paid: number; discount: number /* 241–253 */; interest: number /* juros de mora 267–279 */; fee: number /* tarifa 176–188 */; reasons: string[] /* 319–328 em pares, sem "00" */ }` (aceita `\r\n` ou `\n`, ignora `\x1A` e linhas vazias; registros tipo 3 e 4 ignorados)
 
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
 it('DV do nosso número: exemplo do manual e os casos 0 e P', () => {
   expect(bradescoNossoNumeroDv('19', 2)).toBe('8');
-  // procurar no teste um nosso número com resto 1 → 'P' e um com resto 0 → '0' (laço de 1 a 200)
+  expect(bradescoNossoNumeroDv('19', 1)).toBe('P');
+  expect(bradescoNossoNumeroDv('19', 6)).toBe('0');
 });
 it('remessa: header, detalhe tipo 1, mensagens tipo 2 e trailer com 400 posições e CRLF', () => {
   const file = buildRemessa(sample); // 1 boleto R$ 1.350,00, desconto R$ 60,00, multa 200, juros 100
-  const lines = file.split('\r\n'); expect(lines.at(-1)).toBe('');
+  expect(file.endsWith('\r\n\x1A')).toBe(true);
+  const lines = file.slice(0, -1).split('\r\n'); expect(lines.at(-1)).toBe('');
   expect(lines.slice(0, -1).every((l) => l.length === 400)).toBe(true);
   expect(lines[0].slice(0, 26)).toBe('01REMESSA01COBRANCA       ');
   expect(lines[0].slice(76, 94)).toBe('237BRADESCO       ');
@@ -75,18 +79,22 @@ it('remessa: header, detalhe tipo 1, mensagens tipo 2 e trailer com 400 posiçõ
   expect(d.slice(179, 192)).toBe('0000000006000');
   expect(d.slice(218, 220)).toBe('02');
   expect(d.slice(234, 274)).toBe(cnabText('Padaria Pão Dourado Ltda', 40)); // 'PADARIA PAO DOURADO LTDA…'
+  expect(d.slice(326, 334)).toBe('01310100'); // CEP 327–331 + sufixo 332–334
+  expect(d.slice(334, 394).trim()).toBe(sample.boletos[0].summary); // 2ª mensagem (60)
   expect(lines[2][0]).toBe('2'); expect(lines[2].slice(1, 81)).toBe(sample.boletos[0].messages[0].padEnd(80));
+  expect(lines[2].slice(366, 394)).toBe(d.slice(21, 37).slice(1) + d.slice(70, 82)); // carteira, agência, conta, dígito, nosso número + DV
   expect(lines[3][0]).toBe('9'); expect(lines.map((l) => l.slice(394, 400)).slice(0, 4)).toEqual(['000001', '000002', '000003', '000004']);
 });
 it('pedido de baixa: ocorrência 02 e sem mensagens', ...);
 it('sem desconto: data limite e valor do desconto zerados', ...);
 it('textos com acento, & e longos saem em ASCII maiúsculo cortado no campo', ...);
-it('mensagens: 4 linhas de até 80; excesso vira "+N ITENS"', ...);
-it('retorno: lê confirmação 02, rejeição 03 com motivos e liquidação 06 com juros, multa, desconto e crédito', ...);
+it('mensagens: 4 linhas de até 80, cada uma com ao menos 41 posições (completa com "."); excesso vira "+N ITENS"', ...);
+it('arquivo de teste: nome .TST e no máximo 10 boletos (11 → erro)', ...);
+it('retorno: lê confirmação 02 com tarifa, rejeição 03 com motivos e liquidação 06 com juros de mora, desconto e data do crédito', ...);
 it('nome do arquivo: CB1312 + 01 + .REM', () => expect(remessaFileName('2026-12-13', 1)).toBe('CB131201.REM'));
 ```
 
-Fixture do retorno: montar as linhas no próprio teste com as posições do spec (detalhe 071–082 nosso número + DV, 109–110 ocorrência, 111–116 data, 153–165 valor, 241–253 desconto, 254–266 pago, 267–279 juros, 280–292 multa, 296–301 crédito, 319–328 motivos).
+Fixture do retorno: montar as linhas no próprio teste com as posições do spec (header `02RETORNO01COBRANCA`, código da empresa 027–046; detalhe 071–082 nosso número + DV, 109–110 ocorrência, 111–116 data, 153–165 valor, 176–188 tarifa, 241–253 desconto, 254–266 pago, 267–279 juros de mora, 296–301 crédito, 319–328 motivos).
 
 - [ ] **Step 2: Run to verify it fails**
 Run (em `apps/api`): `npx vitest run test/cnab400-bradesco.test.ts`
@@ -195,9 +203,9 @@ Regras:
 
 Regras por ocorrência (só boletos do escritório, achados pelo nosso número):
 - `02` → `registered` (de `sent`).
-- `03` → `rejected` + `reasons`; os itens ficam inativos (lançamentos liberados).
-- `06`, `15`, `17` → se `paid ≥ amount − discount`: para cada lançamento `setPaid({ paid: true, paidAt: creditDate ?? occurrenceDate, accountId: settings.accountId, paymentMethod: 'bank_slip' })`; o desconto vai no item de honorário (`discount`), juros e multa no item de maior valor (`interest`, `fine`); status `paid`. Se menor: `paid_divergent`, nada baixado.
-- `09`, `10` → `canceled`, itens inativos.
+- `03`, `24` → `rejected` + `reasons`; os itens ficam inativos.
+- `06`, `15`, `17`, `66` → se `paid ≥ amount − discount`: para cada lançamento `setPaid({ paid: true, paidAt: creditDate ?? occurrenceDate, accountId: settings.accountId, paymentMethod: 'bank_slip' })`; o desconto vai no item de honorário (`discount`); juros = `interest` (mora) e multa = `paid − (amount − discount) − interest` quando positivo, ambos no item de maior valor; status `paid`. Se menor: `paid_divergent`, nada baixado.
+- `09`, `10` → `canceled`, itens inativos. `27` (baixa rejeitada) → volta a `registered` com os motivos.
 - Outras → contadas em `unknown`, sem efeito.
 - O header precisa ter o `company_code` da configuração (senão 422); arquivo com o mesmo SHA-256 → 409; tudo numa transação; grava `boleto_files` (retorno) com o resumo.
 
@@ -237,7 +245,7 @@ Regras por ocorrência (só boletos do escritório, achados pelo nosso número):
 
 - [ ] **Step 1:** testes de autorização: colaborador e editor sem finance → 403 em todas as rotas; escritório B não lê, não gera, não baixa nem importa retorno de A; corpo com `workspaceId` não troca o dono.
 - [ ] **Step 2:** suíte completa da API e do web, `pnpm -r typecheck`, builds de produção e demo, servidor compilado subindo (roteiro `auditoria-seguranca`), migração 0044 testada num banco com dados.
-- [ ] **Step 3:** gerar um `.REM` de exemplo com dados fictícios para a homologação no Bradesco e anexar à entrega.
+- [ ] **Step 3:** botão "Arquivo de teste" em Configurações › Cobrança: gera um `.TST` com até 10 boletos de pagadores fictícios (sem gravar boletos nem avançar o nosso número), para o envio no serviço "Cobrança Teste" do Net Empresa. Teste: nome `CBDDMM01.TST`, 10 detalhes, nada gravado em `boletos`.
 - [ ] **Step 4: Commit e pacote** `"Boletos Bradesco: autorização, docs e arquivo de homologação"`; ZIP da versão com os passos de deploy.
 
 ## Execution notes

@@ -16,13 +16,15 @@ Decisões do dono (13/12/2026):
 
 ## Layout: CNAB 400 do Bradesco (cobrança)
 
-Fonte oficial: Bradesco, *Manual de Procedimentos 4008.524.0121 — Layout de Cobrança* (400 posições). O site
-do banco recusa download automático; as posições abaixo foram conferidas na implementação aberta
-`eduardokum/laravel-boleto` (Bradesco CNAB 400, em produção há anos) e **devem ser validadas no arquivo de
-teste que o Bradesco homologa antes da produção**.
+Fonte oficial: Bradesco, *Manual de Procedimentos Operacionais para Troca de Arquivos — Cobrança Bradesco*,
+versão março/2023 (PDF enviado pelo dono em 13/12/2026). As posições abaixo foram conferidas nele.
 
-Regras gerais: registros de 400 posições, fim de linha CR LF, numéricos à direita com zeros, alfanuméricos à
-esquerda com brancos, sem acentos, maiúsculas. Nome do arquivo: `CBDDMMxx.REM` (xx = sequência do dia).
+Regras gerais: registros de 400 posições em ASCII, com `CR LF` (0D0A) no fim de cada registro e o
+finalizador `1A` depois do trailer; numéricos à direita com zeros, alfanuméricos à esquerda com brancos, sem
+acentos, maiúsculas. Nome do arquivo: `CBDDMM??.REM` (?? = variável alfanumérica do dia; nomes iguais no
+mesmo dia são recusados). **Arquivo de teste:** extensão `.TST`, serviço "Cobrança Teste" no Net Empresa,
+no máximo 10 registros com dados fictícios; o retorno do teste vem como `.RST` no dia seguinte
+(processamento às 10h30, 12h30 e 18h).
 
 ### Header (tipo 0)
 | Pos. | Conteúdo |
@@ -58,7 +60,7 @@ esquerda com brancos, sem acentos, maiúsculas. Nome do arquivo: `CBDDMMxx.REM` 
 | 066 | `2` com multa, `0` sem |
 | 067–070 | Percentual da multa (2 casas: `0200` = 2%) |
 | 071–081 | Nosso número (11) |
-| 082 | Dígito do nosso número (módulo 11, base 7, sobre carteira + nosso número; resto 1 → `P`, resto 0 → `0`) |
+| 082 | Dígito do nosso número (módulo 11, pesos 2 a 7 da direita para a esquerda sobre carteira + nosso número; resto 1 → `P`, resto 0 → `0`; exemplos do manual: carteira 19 + `00000000002` → `8`, `…01` → `P`, `…06` → `0`) |
 | 083–092 | Desconto por dia (zeros) |
 | 093 | `2` = a empresa emite (imprime no Net Empresa); `1` = o banco emite e envia (configurável) |
 | 094 | branco |
@@ -82,9 +84,10 @@ esquerda com brancos, sem acentos, maiúsculas. Nome do arquivo: `CBDDMMxx.REM` 
 | 221–234 | CPF/CNPJ do pagador |
 | 235–274 | Nome do pagador (razão social) |
 | 275–314 | Endereço completo |
-| 315–326 | 1ª mensagem (bairro) |
-| 327–334 | CEP |
-| 335–394 | Sacador/avalista ou 2ª mensagem |
+| 315–326 | 1ª mensagem (12, impressa no boleto) |
+| 327–331 | CEP (5) |
+| 332–334 | Sufixo do CEP (3) |
+| 335–394 | 2ª mensagem (60, impressa no boleto) ou beneficiário final |
 | 395–400 | Nº sequencial do registro |
 
 ### Trailer (tipo 9)
@@ -107,15 +110,22 @@ esquerda com brancos, sem acentos, maiúsculas. Nome do arquivo: `CBDDMMxx.REM` 
 | 394 | Dígito do nosso número |
 | 395–400 | Nº sequencial do registro |
 
-As posições do tipo 2 vêm de implementações de mercado; **conferir na homologação** se o Net Empresa imprime
-as 4 mensagens na 2ª via. Se não imprimir, a descrição segue no relatório que o Efficio gera junto da remessa.
+Confirmado no manual. Duas regras dele: o tipo 2 aparece como "emissão do boleto pelo banco"; e cada
+mensagem precisa ocupar ao menos 41 posições para o banco tratar como uma linha própria (linha curta é
+completada com pontos). **Confirmar com o gerente** se os boletos baixados no Net Empresa com emissão pela
+empresa (posição 093 = 2) trazem as mensagens; se só saírem com emissão pelo banco (093 = 1), saber o custo.
+Em qualquer caso, a 2ª mensagem do tipo 1 (60) leva o resumo e a 1ª (12) a competência.
 
 ### Retorno (CNAB 400)
+Header: `02RETORNO01COBRANCA`, código da empresa 027–046, data 095–100, data do crédito 380–385.
 Detalhe tipo 1: nosso número 071–082, nº de controle 038–062, ocorrência 109–110, data da ocorrência 111–116,
-vencimento 147–152, valor 153–165, tarifa 176–188, desconto 241–253, valor pago 254–266, juros 267–279,
-multa 280–292, data do crédito 296–301, motivos 319–328.
-Ocorrências usadas: `02` entrada confirmada, `03` rejeitada (motivos), `06` liquidação, `09`/`10` baixado,
-`15` liquidação em cartório, `17` liquidação após baixa.
+vencimento 147–152, valor 153–165, tarifa 176–188, abatimento 228–240, desconto 241–253, valor pago 254–266,
+juros de mora 267–279, data do crédito 296–301, motivos 319–328. Não há campo de multa (280–292 "outros
+créditos" vem zerado): o que for pago acima de valor − desconto e não estiver em juros de mora é tratado
+como multa.
+Ocorrências usadas: `02` entrada confirmada, `03` e `24` rejeitada (motivos), `06` liquidação, `15`
+liquidação em cartório, `17` liquidação após baixa, `66` baixado por pagamento via Pix, `09`/`10` baixado,
+`27` baixa rejeitada. Demais (tarifas `28`, protesto etc.) só aparecem no resumo.
 
 ## Como funciona no Efficio
 
