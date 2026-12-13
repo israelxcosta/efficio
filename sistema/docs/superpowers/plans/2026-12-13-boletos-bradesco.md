@@ -156,7 +156,7 @@ Regras:
 - Entram lançamentos `type = 'income'`, `paid = false`, `contact_id` de cliente (`contacts.kind = 'client'`), `late_fee_of is null`, `credit_card_id is null`, `date` entre `from` e `to`, sem `boleto_items.active`. Agrupar por `(contact_id, date)`.
 - Descrição de cada linha: `feeKind = 'fee'` → `Honorário MM/AAAA` (competência); `feeKind = 'employees'` → `Empregados (N) MM/AAAA`; demais → `transactions.description` (descriptografar como a listagem faz).
 - Desconto: soma de `round(amount × feeDiscountBps / 10000)` das linhas de honorário.
-- Endereço do pagador: `rua, número complemento` (40), bairro (12), CEP (8), documento só dígitos; campos cifrados lidos com `ctx.cipher` como em `clients/service.ts › toClient`.
+- Endereço do pagador: `rua, número complemento - bairro` (40, cortado), CEP (8 dígitos), documento só dígitos; 1ª mensagem = `REF MM/AAAA` da competência do honorário (vazia sem honorário); campos cifrados lidos com `ctx.cipher` como em `clients/service.ts › toClient`.
 - Gerar: transação única — relê a prévia (o que mudou entre a prévia e o clique vale o estado atual), ignora grupos com `problems`, reserva `next_nosso_numero` e `next_remessa_seq` com `update … returning`, grava `boletos` (`status 'sent'`), `boleto_items` (ativos), `boleto_files` (remessa), inclui também os boletos `cancel_requested` ainda não enviados como ocorrência `02`. Sem configuração → 422 "Configure a cobrança em Configurações › Cobrança". Nenhum grupo válido e nenhuma baixa pendente → 422.
 
 - [ ] **Step 1: Failing tests** (data fixa 2026-10-20; cliente com honorário gerado + empregados + serviço da Tabela de serviços no mesmo vencimento + 1 receita avulsa noutro dia):
