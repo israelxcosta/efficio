@@ -16,7 +16,7 @@ regimes": o grupo é um alvo da recorrente, e quem está nele é resolvido a cad
 
 ## Abordagens
 1. **Grupo resolvido na geração (escolhida):** tabelas `client_groups` e `client_group_members`;
-   `recurring_tasks.group_ids uuid[]`; `appliesTo` consulta os membros. Comporta-se como o regime.
+   `recurring_task_groups` (recorrente × grupo, com chave estrangeira); `appliesTo` consulta os membros. Comporta-se como o regime.
 2. Copiar as empresas do grupo para `clientIds` ao salvar: mais simples, mas empresa que entra depois no
    grupo não recebe as tarefas. Descartada.
 
