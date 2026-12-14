@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Waves } from 'lucide-react';
 import { formatBRL, type Granularity } from '@effinance/shared';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { axisProps, CHART_COLORS, LegendDot, moneyAxisFormatter, MoneyTooltip } from '@/components/charts/chart-utils';
 import { chartMotion } from '@/components/charts/chart-motion';
+import { ProjectionArea } from '@/components/charts/projection-area';
 import { niceDomain, trimLeadingEmpty, yAxisWidth } from '@/components/charts/chart-scale';
 import { useAccounts } from '@/features/accounts/api';
 import { useCashflowReport } from '../api';
@@ -142,21 +143,5 @@ export function CashflowTab({ from, to }: { from: string; to: string }) {
         </Card>
       ) : null}
     </div>
-  );
-}
-
-/** The projected periods, shaded with the word "Projeção". */
-function ProjectionArea({ from, to }: { from: string; to: string }) {
-  return (
-    <ReferenceArea
-      x1={from}
-      x2={to}
-      fill="var(--app-chart-accent)"
-      fillOpacity={0.06}
-      stroke="var(--app-chart-accent)"
-      strokeOpacity={0.2}
-      strokeDasharray="4 4"
-      label={{ value: 'Projeção', position: 'insideTop', fill: 'var(--app-muted)', fontSize: 11 }}
-    />
   );
 }
