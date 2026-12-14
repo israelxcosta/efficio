@@ -2305,6 +2305,73 @@ export const unionClients = pgTable(
 );
 
 /**
+ * Groups of companies (migration 0045, owner 14/12/2026): a name and its clients. Recurring tasks target
+ * them like tax regimes (`recurringTaskGroups`), resolved at every generation.
+ */
+export const clientGroups = pgTable(
+  'client_groups',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    name: text().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [tenantUnique('client_groups', t), uniqueIndex('client_groups_name_uq').on(t.workspaceId, sql`lower(${t.name})`)],
+);
+
+export const clientGroupMembers = pgTable(
+  'client_group_members',
+  {
+    workspaceId: workspaceRef().notNull(),
+    groupId: uuid().notNull(),
+    clientId: uuid().notNull(),
+    clientKind: text()
+      .$type<'client'>()
+      .generatedAlwaysAs(sql`'client'`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: 'client_group_members_pk', columns: [t.workspaceId, t.groupId, t.clientId] }),
+    index('client_group_members_client_idx').on(t.workspaceId, t.clientId),
+    foreignKey({
+      name: 'client_group_members_group_fk',
+      columns: [t.workspaceId, t.groupId],
+      foreignColumns: [clientGroups.workspaceId, clientGroups.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'client_group_members_client_fk',
+      columns: [t.workspaceId, t.clientId, t.clientKind],
+      foreignColumns: [contacts.workspaceId, contacts.id, contacts.kind],
+    }).onDelete('cascade'),
+  ],
+);
+
+export const recurringTaskGroups = pgTable(
+  'recurring_task_groups',
+  {
+    workspaceId: workspaceRef().notNull(),
+    recurringTaskId: uuid().notNull(),
+    groupId: uuid().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: 'recurring_task_groups_pk', columns: [t.workspaceId, t.recurringTaskId, t.groupId] }),
+    index('recurring_task_groups_group_idx').on(t.workspaceId, t.groupId),
+    foreignKey({
+      name: 'recurring_task_groups_task_fk',
+      columns: [t.workspaceId, t.recurringTaskId],
+      foreignColumns: [recurringTasks.workspaceId, recurringTasks.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'recurring_task_groups_group_fk',
+      columns: [t.workspaceId, t.groupId],
+      foreignColumns: [clientGroups.workspaceId, clientGroups.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
  * The office that runs the workspace (Effy's Office): one row per workspace. The responsible's CPF,
  * e-mail and phone and the Pix key are encrypted; logo and watermark are images checked by signature.
  * `contract_blocks` null = the factory template; `contract_watermark` null = the factory watermark.
