@@ -1,4 +1,5 @@
-// Groups of companies under /api/client-groups (owner, 14/12/2026). Every member reads; `registry` writes.
+// Groups of companies under /api/client-groups (owner, 14/12/2026). Every member reads; `registry` creates
+// and edits; `deleteRegistry` deletes (as unions, departments and the other registries).
 
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { clientGroupInputSchema } from '@effinance/shared';
@@ -7,6 +8,7 @@ import { requireTaskPermission, runTasks, taskGuards } from '../tasks/access';
 import { createGroup, deleteGroup, listGroups, updateGroup } from './service';
 
 const registry = { onRequest: requireTaskPermission('registry') };
+const deleteRegistry = { onRequest: requireTaskPermission('deleteRegistry') };
 
 export const clientGroupRoutes: FastifyPluginAsyncZod = async (app) => {
   taskGuards(app);
@@ -22,7 +24,7 @@ export const clientGroupRoutes: FastifyPluginAsyncZod = async (app) => {
     run(req, (ctx) => updateGroup(ctx, req.params.id, req.body)),
   );
 
-  app.delete('/:id', { ...registry, schema: { params: idParams } }, async (req, reply) => {
+  app.delete('/:id', { ...deleteRegistry, schema: { params: idParams } }, async (req, reply) => {
     await run(req, (ctx) => deleteGroup(ctx, req.params.id));
     return reply.code(204).send();
   });

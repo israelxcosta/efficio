@@ -58,6 +58,8 @@ const OPEN_MODULES = new Set([
   'tasks',
   // Phase 3: each route checks its own permission key (registry, office, clientCredentials…).
   'unions',
+  // Groups of companies (0045): every member reads; `registry` writes.
+  'client-groups',
   'deadlines',
   'office',
   'profile',

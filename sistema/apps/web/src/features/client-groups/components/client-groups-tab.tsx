@@ -20,11 +20,13 @@ import { ClientGroupSheet } from './client-group-sheet';
 interface ListProps {
   groups: ClientGroup[];
   canManage: boolean;
+  /** `deleteRegistry` (as unions and the other registries). */
+  canDelete?: boolean;
   onOpen: (g: ClientGroup) => void;
   onDelete: (g: ClientGroup) => void;
 }
 
-export function ClientGroupsList({ groups, canManage, onOpen, onDelete }: ListProps) {
+export function ClientGroupsList({ groups, canManage, canDelete = false, onOpen, onDelete }: ListProps) {
   return (
     <Card className="@container p-1">
       <ul className="divide-y divide-border">
@@ -54,9 +56,11 @@ export function ClientGroupsList({ groups, canManage, onOpen, onDelete }: ListPr
                   <DropdownMenuItem icon={<Pencil />} onSelect={() => onOpen(g)}>
                     Editar
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon={<Trash2 />} tone="danger" onSelect={() => onDelete(g)}>
-                    Excluir
-                  </DropdownMenuItem>
+                  {canDelete ? (
+                    <DropdownMenuItem icon={<Trash2 />} tone="danger" onSelect={() => onDelete(g)}>
+                      Excluir
+                    </DropdownMenuItem>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
@@ -87,7 +91,8 @@ export function useClientGroupsHeader(enabled: boolean, onNew: () => void): { de
 export function ClientGroupsTab({ sheet, setSheet }: { sheet: SheetState; setSheet: (s: SheetState) => void }) {
   const groups = useClientGroups();
   const options = useTaskOptions();
-  const { canManage } = usePermissions();
+  const { canManage, can } = usePermissions();
+  const canDelete = canManage && can('deleteRegistry');
   const remove = useDeleteClientGroup();
   const [deleting, setDeleting] = useState<ClientGroup | null>(null);
 
@@ -108,7 +113,7 @@ export function ClientGroupsTab({ sheet, setSheet }: { sheet: SheetState; setShe
         }
       />
     );
-  else body = <ClientGroupsList groups={groups.data.data} canManage={canManage} onOpen={(g) => setSheet({ open: true, group: g })} onDelete={setDeleting} />;
+  else body = <ClientGroupsList groups={groups.data.data} canManage={canManage} canDelete={canDelete} onOpen={(g) => setSheet({ open: true, group: g })} onDelete={setDeleting} />;
 
   return (
     <>

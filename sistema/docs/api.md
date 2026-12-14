@@ -2102,7 +2102,7 @@ grupo), com RLS (ENABLE + FORCE) e gatilhos de versão da geração (entrar no g
 | GET | `/api/client-groups` | — | `ClientGroupListResponse` (nome, `clientIds`, `clientCount`, `recurringCount`) | todos |
 | POST | `/api/client-groups` | `clientGroupInputSchema` (`name` 1–100, `clientIds` até 5000) | `201 ClientGroup` | `registry` |
 | PUT | `/api/client-groups/:id` | `clientGroupInputSchema` (troca nome e empresas) | `ClientGroup` | `registry` |
-| DELETE | `/api/client-groups/:id` | — | `204` | `registry` |
+| DELETE | `/api/client-groups/:id` | — | `204` | `deleteRegistry` |
 
 - A recorrente ganha `groupIds`: vale para os clientes ativos dos regimes **+ dos grupos + escolhidos −
   exceções** (a exceção vence o grupo; um cliente em dois grupos gera uma ocorrência só). A regra do

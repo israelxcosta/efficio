@@ -82,6 +82,17 @@ describe('cadastro de grupos', () => {
     expect((await carla.del(`/client-groups/${g.body.id}`)).status).toBe(403);
   });
 
+  it('excluir exige deleteRegistry (como sindicatos): com registry e sem deleteRegistry → 403', async () => {
+    const { ana } = await office();
+    const bruno = await member(app, ana, 'editor', 'Bruno Editor');
+    expect((await ana.put(`/workspaces/current/members/${bruno.userId}/permissions`, { overrides: { deleteRegistry: false } })).status).toBe(200);
+    const g = await bruno.post('/client-groups', { name: 'Folha' });
+    expect(g.status).toBe(201);
+    expect((await bruno.put(`/client-groups/${g.body.id}`, { name: 'Folha 2' })).status).toBe(200);
+    expect((await bruno.del(`/client-groups/${g.body.id}`)).status).toBe(403);
+    expect((await ana.del(`/client-groups/${g.body.id}`)).status).toBe(204);
+  });
+
   it('cliente de outro escritório em clientIds → 404 e nada gravado', async () => {
     const { ana } = await office();
     const eve = await registerUser(app, 'Eve Outra');
