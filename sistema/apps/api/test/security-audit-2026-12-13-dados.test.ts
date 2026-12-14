@@ -62,7 +62,7 @@ describe('D1 catálogo: RLS, políticas e privilégios (banco migrado)', () => {
     const ws = await rows<{ t: string }>(sql`select table_name as t from information_schema.columns where table_schema='public' and column_name='workspace_id'`);
     const withWs = new Set(ws.map((r) => r.t));
     for (const t of all.filter((r) => r.rls)) expect(withWs.has(t.t), t.t).toBe(true);
-    expect(all.length).toBe(67); // + 3 de grupos de empresas (0045)
+    expect(all.length).toBe(71); // + 3 de grupos de empresas (0045), + 4 de boletos (0046)
   });
 
   it('OK: cada tabela de escritório tem a política de isolamento (USING = WITH CHECK, sem valor = nenhuma linha) e nenhuma política extra além das 2 de link público (só SELECT, só effinance_app)', async () => {

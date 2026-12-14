@@ -37,6 +37,7 @@ const FINANCE_MODULES = new Set([
   'reports',
   'imports',
   'open-finance',
+  'boletos',
   // Suppliers (fornecedores) are financial: the web shows them behind `FinanceGate` and the search
   // never returns them to a member without `finance`; the API agrees (security review, BOPLA/BFLA).
   'contacts',
@@ -221,7 +222,8 @@ describe('finance restricted to administrators', () => {
     }
 
     // Administrators keep everything (non-existent ids/empty bodies: 404/400/422, never 403).
-    for (const { method, path } of financial) {
+    // Exception: saving the boleto settings also needs `office` (owner's key), which an editor lacks by default.
+    for (const { method, path } of financial.filter((r) => !(r.method === 'PUT' && r.path === '/api/boletos/settings'))) {
       const res = await call(editor, method, concrete(path));
       expect(res.status, `${method} ${path}`).not.toBe(403);
     }

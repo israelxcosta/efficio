@@ -96,6 +96,11 @@ export const TENANT_TABLES = [
   'client_groups',
   'client_group_members',
   'recurring_task_groups',
+  // Boletos Bradesco em lote (migration 0046).
+  'billing_settings',
+  'boletos',
+  'boleto_items',
+  'boleto_files',
   'certificate_renewals',
   'task_delivery_events',
   // The office's Google Drive (migration 0035).

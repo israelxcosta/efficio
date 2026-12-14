@@ -19,6 +19,7 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import type {
+  BoletoStatus,
   EmailKind,
   EmailStatus,
   AccountType,
@@ -2368,6 +2369,148 @@ export const recurringTaskGroups = pgTable(
       columns: [t.workspaceId, t.groupId],
       foreignColumns: [clientGroups.workspaceId, clientGroups.id],
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Boletos Bradesco em lote (migration 0046, CNAB 400). `billing_settings`: the office's collection
+ * agreement, one row per workspace (`next_*` counters advance with each remessa).
+ */
+export const billingSettings = pgTable(
+  'billing_settings',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    agency: text().notNull(),
+    agencyDv: text(),
+    account: text().notNull(),
+    accountDv: text().notNull(),
+    carteira: text().notNull().default('09'),
+    companyCode: text().notNull(),
+    issuer: text().$type<'company' | 'bank'>().notNull().default('company'),
+    accountId: uuid().notNull(),
+    nextNossoNumero: bigint({ mode: 'number' }).notNull().default(1),
+    nextRemessaSeq: integer().notNull().default(1),
+    fineBps: integer().notNull().default(200),
+    interestMonthlyBps: integer().notNull().default(100),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    tenantUnique('billing_settings', t),
+    unique('billing_settings_workspace_uq').on(t.workspaceId),
+    foreignKey({
+      name: 'billing_settings_account_fk',
+      columns: [t.workspaceId, t.accountId],
+      foreignColumns: [accounts.workspaceId, accounts.id],
+    }).onDelete('restrict'),
+    check('billing_settings_agency_chk', sql`${t.agency} ~ '^[0-9]{4}$'`),
+    check('billing_settings_agency_dv_chk', sql`${t.agencyDv} is null or ${t.agencyDv} ~ '^[0-9X]$'`),
+    check('billing_settings_account_chk', sql`${t.account} ~ '^[0-9]{1,7}$'`),
+    check('billing_settings_account_dv_chk', sql`${t.accountDv} ~ '^[0-9P]$'`),
+    check('billing_settings_carteira_chk', sql`${t.carteira} ~ '^[0-9]{2}$'`),
+    check('billing_settings_company_code_chk', sql`${t.companyCode} ~ '^[0-9]{20}$'`),
+    check('billing_settings_issuer_chk', sql`${t.issuer} in ('company', 'bank')`),
+    check('billing_settings_nosso_numero_chk', sql`${t.nextNossoNumero} between 1 and 99999999999`),
+    check('billing_settings_remessa_seq_chk', sql`${t.nextRemessaSeq} >= 1`),
+    check('billing_settings_fine_chk', sql`${t.fineBps} between 0 and 2000`),
+    check('billing_settings_interest_chk', sql`${t.interestMonthlyBps} between 0 and 1000`),
+  ],
+);
+
+/** Remessa and retorno files of the collection (the CNAB text itself lives in `content`). */
+export const boletoFiles = pgTable(
+  'boleto_files',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    kind: text().$type<'remessa' | 'retorno'>().notNull(),
+    name: text().notNull(),
+    sequence: integer(),
+    content: text().notNull(),
+    sha256: text().notNull(),
+    summary: jsonb().$type<Record<string, unknown>>(),
+    createdByName: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    tenantUnique('boleto_files', t),
+    unique('boleto_files_sha256_uq').on(t.workspaceId, t.kind, t.sha256),
+    check('boleto_files_kind_chk', sql`${t.kind} in ('remessa', 'retorno')`),
+  ],
+);
+
+export const boletos = pgTable(
+  'boletos',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    clientId: uuid().notNull(),
+    clientKind: text()
+      .$type<'client'>()
+      .generatedAlwaysAs(sql`'client'`),
+    nossoNumero: bigint({ mode: 'number' }).notNull(),
+    dueDate: calendarDate().notNull(),
+    amount: money().notNull(),
+    discount: money().notNull().default(0),
+    status: text().$type<BoletoStatus>().notNull(),
+    remessaId: uuid(),
+    reasons: text().array(),
+    paidAt: calendarDate(),
+    paidAmount: money(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    tenantUnique('boletos', t),
+    unique('boletos_nosso_numero_uq').on(t.workspaceId, t.nossoNumero),
+    index('boletos_client_idx').on(t.workspaceId, t.clientId),
+    index('boletos_remessa_idx').on(t.workspaceId, t.remessaId),
+    foreignKey({
+      name: 'boletos_client_fk',
+      columns: [t.workspaceId, t.clientId, t.clientKind],
+      foreignColumns: [contacts.workspaceId, contacts.id, contacts.kind],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'boletos_remessa_fk',
+      columns: [t.workspaceId, t.remessaId],
+      foreignColumns: [boletoFiles.workspaceId, boletoFiles.id],
+    }).onDelete('restrict'),
+    check('boletos_amount_chk', sql`${t.amount} > 0`),
+    check('boletos_discount_chk', sql`${t.discount} >= 0`),
+    check(
+      'boletos_status_chk',
+      sql`${t.status} in ('sent', 'registered', 'rejected', 'paid', 'paid_divergent', 'cancel_requested', 'canceled')`,
+    ),
+  ],
+);
+
+/** The receivables a boleto charges; `active` goes false when the boleto is rejected/canceled (frees them). */
+export const boletoItems = pgTable(
+  'boleto_items',
+  {
+    id: id(),
+    workspaceId: workspaceRef().notNull(),
+    boletoId: uuid().notNull(),
+    transactionId: uuid().notNull(),
+    amount: money().notNull(),
+    description: text().notNull(),
+    active: boolean().notNull().default(true),
+  },
+  (t) => [
+    index('boleto_items_boleto_idx').on(t.workspaceId, t.boletoId),
+    uniqueIndex('boleto_items_active_tx_uq')
+      .on(t.workspaceId, t.transactionId)
+      .where(sql`${t.active}`),
+    foreignKey({
+      name: 'boleto_items_boleto_fk',
+      columns: [t.workspaceId, t.boletoId],
+      foreignColumns: [boletos.workspaceId, boletos.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'boleto_items_transaction_fk',
+      columns: [t.workspaceId, t.transactionId],
+      foreignColumns: [transactions.workspaceId, transactions.id],
+    }).onDelete('restrict'),
+    check('boleto_items_amount_chk', sql`${t.amount} > 0`),
   ],
 );
 

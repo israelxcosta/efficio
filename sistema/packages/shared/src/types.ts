@@ -2893,3 +2893,20 @@ export interface ClientTotalsResponse {
   /** Every due date of the period (whatever `dueDate` asked): how many clients and how much, in order. */
   dueDates: { date: string; clients: number; total: number }[];
 }
+
+/** GET/PUT /boletos/settings. `configured: false` = nothing saved yet (the other fields are the defaults). */
+export interface BillingSettings {
+  configured: boolean;
+  agency: string | null;
+  agencyDv: string | null;
+  account: string | null;
+  accountDv: string | null;
+  carteira: string;
+  companyCode: string | null;
+  issuer: 'company' | 'bank';
+  accountId: string | null;
+  nextNossoNumero: number;
+  nextRemessaSeq: number;
+  fineBps: number;
+  interestMonthlyBps: number;
+}

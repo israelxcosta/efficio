@@ -15,6 +15,10 @@ import {
   goals,
   recurrences,
   recurringTaskClients,
+  billingSettings,
+  boletoFiles,
+  boletoItems,
+  boletos,
   clientGroups,
   clientGroupMembers,
   recurringTaskGroups,
@@ -251,6 +255,25 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
       tx.select().from(clientGroupMembers).orderBy(asc(clientGroupMembers.groupId), asc(clientGroupMembers.clientId)),
       tx.select().from(recurringTaskGroups).orderBy(asc(recurringTaskGroups.recurringTaskId), asc(recurringTaskGroups.groupId)),
     ]);
+    // Boletos (migration 0046): the settings, boletos and their items, and the files without their CNAB `content`.
+    const [billingRows, boletoRows, boletoItemRows, boletoFileRows] = await Promise.all([
+      tx.select().from(billingSettings),
+      tx.select().from(boletos).orderBy(asc(boletos.nossoNumero)),
+      tx.select().from(boletoItems).orderBy(asc(boletoItems.boletoId), asc(boletoItems.id)),
+      tx
+        .select({
+          id: boletoFiles.id,
+          kind: boletoFiles.kind,
+          name: boletoFiles.name,
+          sequence: boletoFiles.sequence,
+          sha256: boletoFiles.sha256,
+          summary: boletoFiles.summary,
+          createdByName: boletoFiles.createdByName,
+          createdAt: boletoFiles.createdAt,
+        })
+        .from(boletoFiles)
+        .orderBy(asc(boletoFiles.createdAt)),
+    ]);
     return {
       categories: cats,
       accounts: accs,
@@ -295,6 +318,10 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
         recurringRows.map(async (r) => ({ ...r, description: await decryptTaskText(cipher, RECURRING_DESCRIPTION, r.description) })),
       ),
       recurringTaskClients: recurringClientRows,
+      billingSettings: billingRows,
+      boletos: boletoRows,
+      boletoItems: boletoItemRows,
+      boletoFiles: boletoFileRows,
       clientGroups: groupRows,
       clientGroupMembers: groupMemberRows,
       recurringTaskGroups: recurringGroupRows,

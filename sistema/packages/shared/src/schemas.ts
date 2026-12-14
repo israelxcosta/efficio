@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   ACCOUNT_TYPES,
   BANK_CODES,
+  BOLETO_ISSUERS,
   CARD_BRANDS,
   CATEGORY_TYPES,
   CLIENT_CREDENTIAL_FIELDS,
@@ -2063,3 +2064,30 @@ export const serviceAdjustmentInputSchema = z.object({
   apply: z.boolean().default(false),
 });
 export type ServiceAdjustmentInput = z.input<typeof serviceAdjustmentInputSchema>;
+
+/**
+ * PUT /boletos/settings — the office's Bradesco collection agreement (CNAB 400). `companyCode` (código da
+ * empresa / convênio) takes 1 to 20 digits and is stored left-padded with zeros to 20; `agencyDv` is optional
+ * (it is not written in the CNAB detail).
+ */
+export const billingSettingsInputSchema = z.object({
+  agency: z.string().regex(/^\d{4}$/, { message: 'Agência: 4 dígitos' }),
+  agencyDv: z
+    .string()
+    .regex(/^[0-9X]$/, { message: 'Dígito da agência inválido' })
+    .nullish()
+    .transform((v) => v ?? null),
+  account: z.string().regex(/^\d{1,7}$/, { message: 'Conta: até 7 dígitos' }),
+  accountDv: z.string().regex(/^[0-9P]$/, { message: 'Dígito da conta inválido' }),
+  carteira: z.string().regex(/^\d{2}$/, { message: 'Carteira: 2 dígitos' }),
+  companyCode: z
+    .string()
+    .regex(/^\d{1,20}$/, { message: 'Código da empresa: até 20 dígitos' })
+    .transform((v) => v.padStart(20, '0')),
+  issuer: z.enum(BOLETO_ISSUERS),
+  accountId: idSchema,
+  nextNossoNumero: z.int({ message: 'Número inválido' }).min(1).max(99_999_999_999),
+  fineBps: z.int({ message: 'Multa inválida' }).min(0).max(2000),
+  interestMonthlyBps: z.int({ message: 'Juros inválidos' }).min(0).max(1000),
+});
+export type BillingSettingsInput = z.input<typeof billingSettingsInputSchema>;

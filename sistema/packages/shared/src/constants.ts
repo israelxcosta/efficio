@@ -1170,3 +1170,20 @@ export const REGISTRY_PENDING_LABELS: Record<RegistryPending, string> = {
   simples_code_missing: 'Sem código do Simples',
   simples_annex_missing: 'Sem anexo do Simples',
 };
+
+// Boletos Bradesco em lote (CNAB 400, migration 0046).
+export const BOLETO_STATUSES = ['sent', 'registered', 'rejected', 'paid', 'paid_divergent', 'cancel_requested', 'canceled'] as const;
+export type BoletoStatus = (typeof BOLETO_STATUSES)[number];
+
+export const BOLETO_STATUS_LABELS: Record<BoletoStatus, string> = {
+  sent: 'Enviado ao banco',
+  registered: 'Registrado',
+  rejected: 'Rejeitado',
+  paid: 'Pago',
+  paid_divergent: 'Pago com diferença',
+  cancel_requested: 'Baixa pedida',
+  canceled: 'Baixado',
+};
+
+export const BOLETO_ISSUERS = ['company', 'bank'] as const;
+export type BoletoIssuer = (typeof BOLETO_ISSUERS)[number];

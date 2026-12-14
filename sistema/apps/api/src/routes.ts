@@ -16,6 +16,7 @@ import { cnaeRoutes } from './modules/cnae/routes';
 import { contactRoutes } from './modules/contacts/routes';
 import { creditCardRoutes } from './modules/credit-cards/routes';
 import { dashboardRoutes } from './modules/dashboard/routes';
+import { boletoRoutes } from './modules/boletos/routes';
 import { feeAdjustmentRoutes } from './modules/fee-adjustments/routes';
 import { feeChargeRoutes } from './modules/fee-charges/routes';
 import { servicePriceRoutes } from './modules/service-billing/routes';
@@ -63,6 +64,8 @@ export const scopedRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] =
   { prefix: '/open-finance', plugin: openFinanceRoutes },
   // Yearly fee adjustment in batch: financial (`finance`), audited after its transaction commits.
   { prefix: '/fee-adjustments', plugin: feeAdjustmentRoutes },
+  // Boletos Bradesco em lote (CNAB 400): `finance` reads, `office` saves the settings.
+  { prefix: '/boletos', plugin: boletoRoutes },
   { prefix: '/cnpj', plugin: cnpjRoutes },
   { prefix: '/cep', plugin: cepRoutes },
   { prefix: '/cnae', plugin: cnaeRoutes },
