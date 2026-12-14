@@ -2910,3 +2910,31 @@ export interface BillingSettings {
   fineBps: number;
   interestMonthlyBps: number;
 }
+
+/** Why a client cannot be billed yet (its groups appear in the preview but stay out of the remessa). */
+export type BoletoProblem = 'no_document' | 'no_zip' | 'no_address';
+
+/** One boleto to be: a client's open receivables of one due date. `key` = `clientId:dueDate`. */
+export interface BoletoPreview {
+  key: string;
+  client: { id: string; name: string };
+  dueDate: ISODate;
+  amount: number;
+  discount: number;
+  lines: { transactionId: string; description: string; amount: number }[];
+  problems: BoletoProblem[];
+}
+
+/** GET /boletos/preview. */
+export interface BoletoPreviewResponse {
+  items: BoletoPreview[];
+  total: number;
+}
+
+/** POST /boletos/remessa (the file itself comes from GET /boletos/files/:id/download). */
+export interface GenerateRemessaResponse {
+  fileId: string;
+  name: string;
+  boletos: number;
+  total: number;
+}

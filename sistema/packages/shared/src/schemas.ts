@@ -2091,3 +2091,34 @@ export const billingSettingsInputSchema = z.object({
   interestMonthlyBps: z.int({ message: 'Juros inválidos' }).min(0).max(1000),
 });
 export type BillingSettingsInput = z.input<typeof billingSettingsInputSchema>;
+
+/** A boleto period reaches at most this many days (due dates, not issue dates). */
+export const MAX_BOLETO_PERIOD_DAYS = 400;
+
+const boletoPeriod = {
+  from: isoDateSchema,
+  to: isoDateSchema,
+  /** Query string: `a,b` or repeated; empty = every client. */
+  clientIds: z
+    .preprocess((v) => (typeof v === 'string' ? v.split(',').filter(Boolean) : v), z.array(idSchema).max(5000, { message: 'Máximo de 5000 clientes' }))
+    .optional()
+    .transform((v) => (v ? [...new Set(v)] : v)),
+};
+
+function checkBoletoPeriod(v: { from: string; to: string }, ctx: z.RefinementCtx): void {
+  if (v.from > v.to) ctx.addIssue({ code: 'custom', message: 'Data inicial maior que a final', path: ['to'] });
+  else if ((Date.parse(v.to) - Date.parse(v.from)) / 86_400_000 > MAX_BOLETO_PERIOD_DAYS) {
+    ctx.addIssue({ code: 'custom', message: `Escolha um período de até ${MAX_BOLETO_PERIOD_DAYS} dias`, path: ['to'] });
+  }
+}
+
+/** GET /boletos/preview: open receivables due in [from, to], grouped by client and due date. */
+export const boletoPreviewQuerySchema = z.object(boletoPeriod).superRefine(checkBoletoPeriod);
+export type BoletoPreviewQuery = z.input<typeof boletoPreviewQuerySchema>;
+
+/** POST /boletos/remessa: the groups (`clientId:dueDate`) picked in the preview, for the same period and clients. */
+export const generateRemessaSchema = z
+  .object({ ...boletoPeriod, keys: z.array(z.string().min(1).max(60)).min(1, { message: 'Selecione ao menos um boleto' }).max(5000) })
+  .superRefine(checkBoletoPeriod)
+  .transform((v) => ({ ...v, keys: [...new Set(v.keys)] }));
+export type GenerateRemessaInput = z.input<typeof generateRemessaSchema>;

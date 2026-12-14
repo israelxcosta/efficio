@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
 import { executeRows } from '../src/lib/sql';
-import { createClient } from './task-helpers';
+import { cnpj, createClient } from './task-helpers';
 import { admin, createAccount, createTestApp, registerUser, resetDb, TEST_PASSWORD, type Client } from './helpers';
 
 let app: App;
@@ -176,5 +176,177 @@ describe('exclusão do escritório (FKs restrict)', () => {
       const left = await executeRows(admin(), sql`select 1 from ${sql.identifier(table)} where workspace_id = ${ws}`);
       expect(left, table).toEqual([]);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Prévia e remessa (hoje fixo: 2026-10-20)
+// ---------------------------------------------------------------------------
+
+let docSeed = 31_000_000;
+async function billedClient(c: Client, over: Record<string, unknown> = {}, fee = { amount: 100000, employeeFee: 5000, discountBps: 500 }) {
+  docSeed += 7;
+  const res = await c.post('/clients', {
+    name: `Empresa ${docSeed} Ltda`,
+    tradeName: `Empresa ${docSeed}`,
+    document: cnpj(docSeed),
+    taxRegime: 'simples_nacional',
+    simplesAnnex: 'III',
+    contractStartDate: '2026-03-01',
+    zipCode: '01311902',
+    street: 'Avenida Paulista',
+    number: '1000',
+    complement: 'Sala 4',
+    district: 'Bela Vista',
+    ...over,
+  });
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  expect((await c.post(`/clients/${res.body.id}/fees`, fee)).status).toBe(201);
+  return { id: res.body.id as string, name: res.body.name as string };
+}
+
+async function seedBilling(c: Client) {
+  const accountId = await createAccount(c);
+  expect((await c.put('/boletos/settings', await settingsBody(c, { accountId }))).status).toBe(200);
+  return accountId;
+}
+
+const PERIOD = { from: '2026-10-01', to: '2026-10-31' };
+const q = (extra = '') => `/boletos/preview?from=${PERIOD.from}&to=${PERIOD.to}${extra}`;
+
+/** Honorário 09/2026 (due 10/10) + 3 empregados + a service entry the same day. */
+async function chargeSeptember(c: Client, accountId: string, client: { id: string; name: string }) {
+  // Generating twice is harmless: what exists is skipped, so the fee is read from the list.
+  expect((await c.post('/fee-charges/generate', { competence: '2026-09' })).status).toBeLessThan(300);
+  const list = (await c.get('/transactions?type=income&pageSize=200')).body.items as any[];
+  const found = list.find((t) => t.contactId === client.id && t.feeKind === 'fee');
+  const fee = { transactionId: found.id as string, dueDate: found.date as string };
+  expect((await c.post(`/fee-charges/${fee.transactionId}/employees`, { employees: 3 })).status).toBe(200);
+  const svc = await c.post('/transactions', {
+    type: 'income',
+    description: `Certificado digital - ${client.name}`,
+    amount: 20000,
+    date: fee.dueDate,
+    accountId,
+    contactId: client.id,
+  });
+  expect(svc.status, JSON.stringify(svc.body)).toBe(201);
+  return { feeId: fee.transactionId as string, dueDate: fee.dueDate as string };
+}
+
+describe('prévia', () => {
+  it('agrupa por cliente e vencimento, descreve as linhas e calcula o desconto', async () => {
+    const c = await registerUser(app, 'Dona Prévia');
+    const accountId = await seedBilling(c);
+    const client = await billedClient(c);
+    const { dueDate } = await chargeSeptember(c, accountId, client);
+    expect((await c.post('/transactions', { type: 'income', description: 'Avulsa', amount: 7000, date: '2026-10-25', accountId, contactId: client.id })).status).toBe(201);
+
+    const res = await c.get(q());
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.items).toHaveLength(2);
+    const group = res.body.items.find((i: any) => i.dueDate === dueDate);
+    expect(group.key).toBe(`${client.id}:${dueDate}`);
+    expect(group.lines.map((l: any) => l.description)).toEqual(['Honorário 09/2026', 'Empregados (3) 09/2026', `Certificado digital - ${client.name}`]);
+    expect(group.amount).toBe(100000 + 15000 + 20000);
+    expect(group.discount).toBe(5000);
+    expect(group.problems).toEqual([]);
+    expect(res.body.total).toBe(142000);
+  });
+
+  it('sem desconto na vigência o desconto é 0; clientIds filtra e ignora cliente de outro escritório', async () => {
+    const c = await registerUser(app, 'Dona Filtro');
+    const accountId = await seedBilling(c);
+    const a = await billedClient(c, {}, { amount: 100000, employeeFee: 5000 } as any);
+    const b = await billedClient(c);
+    await chargeSeptember(c, accountId, a);
+    const other = await registerUser(app, 'Outra Dona');
+    const foreign = await billedClient(other);
+
+    const all = await c.get(q());
+    expect(all.body.items.map((i: any) => i.client.id).sort()).toEqual([a.id, b.id].sort());
+    expect(all.body.items.find((i: any) => i.client.id === a.id).discount).toBe(0);
+    const only = await c.get(q(`&clientIds=${a.id}`));
+    expect(only.body.items.map((i: any) => i.client.id)).toEqual([a.id]);
+    const mixed = await c.get(q(`&clientIds=${a.id},${foreign.id}`));
+    expect(mixed.body.items.map((i: any) => i.client.id)).toEqual([a.id]);
+    const foreignOnly = await c.get(q(`&clientIds=${foreign.id}`));
+    expect(foreignOnly.body.items).toEqual([]);
+  });
+
+  it('período maior que 400 dias dá 400', async () => {
+    const c = await registerUser(app, 'Dona Período');
+    expect((await c.get('/boletos/preview?from=2025-01-01&to=2026-12-31')).status).toBe(400);
+  });
+});
+
+describe('remessa', () => {
+  async function setup(name: string) {
+    const c = await registerUser(app, name);
+    const accountId = await seedBilling(c);
+    return { c, accountId };
+  }
+
+  it('cliente sem CEP fica com problema e fora da remessa', async () => {
+    const { c, accountId } = await setup('Dona CEP');
+    const noZip = await billedClient(c, { zipCode: undefined });
+    await chargeSeptember(c, accountId, noZip);
+    const prev = await c.get(q());
+    expect(prev.body.items[0].problems).toEqual(['no_zip']);
+    const gen = await c.post('/boletos/remessa', { ...PERIOD, keys: [prev.body.items[0].key] });
+    expect(gen.status).toBe(422);
+  });
+
+  it('gera o arquivo, avança o nosso número, baixa e rejeita a repetição; outro escritório leva 404', async () => {
+    const { c, accountId } = await setup('Dona Remessa');
+    const one = await billedClient(c);
+    const two = await billedClient(c);
+    await chargeSeptember(c, accountId, one);
+    await chargeSeptember(c, accountId, two);
+    const prev = await c.get(q());
+    const keys = prev.body.items.map((i: any) => i.key);
+    expect(keys.length).toBeGreaterThanOrEqual(1);
+    const gen = await c.post('/boletos/remessa', { ...PERIOD, keys });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    expect(gen.body.boletos).toBe(keys.length);
+    expect(gen.body.name).toBe('CB201001.REM');
+
+    const file = await c.get(`/boletos/files/${gen.body.fileId}/download`);
+    expect(file.status).toBe(200);
+    expect(file.raw.headers['content-type']).toBe('text/plain; charset=us-ascii');
+    expect(file.raw.headers['content-disposition']).toBe('attachment; filename=CB201001.REM');
+    const lines = file.raw.body.split('\r\n').filter((l) => l !== '' && l !== '\x1A');
+    expect(lines).toHaveLength(1 + keys.length * 2 + 1);
+    expect(lines[0]!.startsWith('01REMESSA')).toBe(true);
+    expect(lines.at(-1)![0]).toBe('9');
+
+    const settings = await c.get('/boletos/settings');
+    expect(settings.body).toMatchObject({ nextNossoNumero: 1 + keys.length, nextRemessaSeq: 2 });
+    const again = await c.post('/boletos/remessa', { ...PERIOD, keys });
+    expect(again.status).toBe(422);
+
+    const other = await registerUser(app, 'Outra Dona Remessa');
+    expect((await other.get(`/boletos/files/${gen.body.fileId}/download`)).status).toBe(404);
+  });
+
+  it('lançamento pago entre a prévia e o gerar não entra', async () => {
+    const { c, accountId } = await setup('Dona Pago');
+    const client = await billedClient(c);
+    const { feeId } = await chargeSeptember(c, accountId, client);
+    const prev = await c.get(q());
+    const group = prev.body.items[0];
+    expect((await c.patch(`/transactions/${feeId}/paid`, { paid: true, paidAt: '2026-10-15' })).status).toBe(200);
+    const gen = await c.post('/boletos/remessa', { ...PERIOD, keys: [group.key] });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    expect(gen.body.total).toBeLessThanOrEqual(group.amount - 100000);
+    const items = await executeRows<{ n: number }>(admin(), sql`select count(*)::int as n from boleto_items where transaction_id = ${feeId}`);
+    expect(items[0]!.n).toBe(0);
+  });
+
+  it('sem configuração dá 422', async () => {
+    const c = await registerUser(app, 'Dona Sem Config');
+    const res = await c.post('/boletos/remessa', { ...PERIOD, keys: ['x:2026-10-10'] });
+    expect(res.status).toBe(422);
+    expect(res.body.message).toBe('Configure a cobrança em Configurações › Cobrança');
   });
 });

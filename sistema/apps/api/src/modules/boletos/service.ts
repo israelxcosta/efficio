@@ -1,0 +1,337 @@
+// Boletos Bradesco em lote: the preview (open receivables by client and due date) and the remessa file.
+// No Node-only imports: the browser demo runs this module.
+
+import { and, asc, between, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
+import {
+  boletoPreviewQuerySchema,
+  generateRemessaSchema,
+  type BoletoPreview,
+  type BoletoPreviewResponse,
+  type BoletoProblem,
+  type GenerateRemessaResponse,
+} from '@effinance/shared';
+import type { z } from 'zod';
+import { boletoFiles, boletoItems, boletos, billingSettings, contacts, offices, transactions } from '../../db/schema';
+import { groupBy } from '../../lib/collections';
+import { sha256Hex } from '../../lib/crypto/encoding';
+import { ValidationError, NotFoundError } from '../../lib/errors';
+import type { ScopedContext } from '../../lib/scoped-context';
+import { executeRows, inChunks } from '../../lib/sql';
+import { boletoMessages, buildRemessa, remessaFileName, type RemessaBoleto } from './cnab400-bradesco';
+
+export type BoletoCtx = Pick<ScopedContext, 'db' | 'workspaceId' | 'cipher' | 'today' | 'userName'> & { workspaceName: string };
+
+type PreviewQuery = z.output<typeof boletoPreviewQuerySchema>;
+type RemessaInput = z.output<typeof generateRemessaSchema>;
+
+const PAYER_FIELDS = ['document', 'zipCode', 'street', 'number', 'complement', 'district'] as const;
+const NOT_CONFIGURED = 'Configure a cobrança em Configurações › Cobrança';
+const NOTHING_TO_SEND = 'Nenhum boleto novo para gerar: confira a seleção e os pendentes de cada cliente';
+const MAX_NOSSO_NUMERO = 99_999_999_999;
+
+type Payer = { name: string; document: string; zipCode: string; address: string };
+
+const monthLabel = (competence: string | null) => (competence ? `${competence.slice(5, 7)}/${competence.slice(0, 4)}` : '');
+const digits = (value: string | null | undefined) => (value ?? '').replace(/\D/g, '');
+
+function addressOf(c: { street: string | null; number: string | null; complement: string | null; district: string | null }): string {
+  const street = (c.street ?? '').trim();
+  if (!street) return '';
+  const number = (c.number ?? '').trim();
+  const complement = (c.complement ?? '').trim();
+  const district = (c.district ?? '').trim();
+  let out = street;
+  if (number) out += `, ${number}`;
+  if (complement) out += ` ${complement}`;
+  if (district) out += ` - ${district}`;
+  return out.slice(0, 40);
+}
+
+function problemsOf(payer: Payer): BoletoProblem[] {
+  const out: BoletoProblem[] = [];
+  const doc = digits(payer.document).length;
+  if (doc !== 11 && doc !== 14) out.push('no_document');
+  if (digits(payer.zipCode).length !== 8) out.push('no_zip');
+  if (!payer.address) out.push('no_address');
+  return out;
+}
+
+/** The payers (clients of this office only) with their contact data decrypted like clients/service › toClient. */
+async function loadPayers(ctx: BoletoCtx, clientIds: string[]): Promise<Map<string, Payer>> {
+  const out = new Map<string, Payer>();
+  for (const chunk of inChunks(clientIds)) {
+    const rows = await ctx.db
+      .select({
+        id: contacts.id,
+        name: contacts.name,
+        document: contacts.document,
+        zipCode: contacts.zipCode,
+        street: contacts.street,
+        number: contacts.number,
+        complement: contacts.complement,
+        district: contacts.district,
+      })
+      .from(contacts)
+      .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.kind, 'client'), inArray(contacts.id, chunk)));
+    for (const row of rows) {
+      const plain = await ctx.cipher.decryptFields('contacts', row, PAYER_FIELDS);
+      out.set(row.id, {
+        name: plain.name,
+        document: digits(plain.document),
+        zipCode: digits(plain.zipCode),
+        address: addressOf(plain),
+      });
+    }
+  }
+  return out;
+}
+
+/** What a boleto is made of, plus the competence that goes in the first message. */
+type Group = BoletoPreview & { reference: string };
+
+async function buildPreview(ctx: BoletoCtx, query: PreviewQuery): Promise<Group[]> {
+  const where = [
+    eq(transactions.workspaceId, ctx.workspaceId),
+    eq(transactions.type, 'income'),
+    eq(transactions.paid, false),
+    isNull(transactions.lateFeeOf),
+    isNull(transactions.creditCardId),
+    between(transactions.date, query.from, query.to),
+    // A receivable already in an active boleto never enters again.
+    notExists(
+      ctx.db
+        .select({ one: sql`1` })
+        .from(boletoItems)
+        .where(
+          and(
+            eq(boletoItems.workspaceId, transactions.workspaceId),
+            eq(boletoItems.transactionId, transactions.id),
+            eq(boletoItems.active, true),
+          ),
+        ),
+    ),
+  ];
+  const clientIds = query.clientIds;
+  if (clientIds && clientIds.length === 0) return [];
+  if (clientIds) where.push(inArray(transactions.contactId, clientIds));
+  const rows = await ctx.db
+    .select({
+      id: transactions.id,
+      contactId: transactions.contactId,
+      date: transactions.date,
+      amount: transactions.amount,
+      description: transactions.description,
+      feeKind: transactions.feeKind,
+      feeCompetence: transactions.feeCompetence,
+      employees: transactions.employees,
+      feeDiscountBps: transactions.feeDiscountBps,
+    })
+    .from(transactions)
+    .innerJoin(
+      contacts,
+      and(eq(contacts.workspaceId, transactions.workspaceId), eq(contacts.id, transactions.contactId), eq(contacts.kind, 'client')),
+    )
+    .where(and(...where))
+    .orderBy(asc(transactions.date), asc(transactions.description), asc(transactions.id));
+  const payers = await loadPayers(ctx, [...new Set(rows.map((r) => r.contactId!))]);
+
+  const rank = (kind: string | null) => (kind === 'fee' ? 0 : kind === 'employees' ? 1 : 2);
+  const groups: Group[] = [];
+  for (const list of groupBy(rows, (r) => `${r.contactId}:${r.date}`).values()) {
+    const first = list[0]!;
+    const payer = payers.get(first.contactId!);
+    if (!payer) continue;
+    const sorted = [...list].sort((a, b) => rank(a.feeKind) - rank(b.feeKind));
+    const lines = sorted.map((r) => ({
+      transactionId: r.id,
+      amount: r.amount,
+      description:
+        r.feeKind === 'fee'
+          ? `Honorário ${monthLabel(r.feeCompetence)}`
+          : r.feeKind === 'employees'
+            ? `Empregados (${r.employees ?? 0}) ${monthLabel(r.feeCompetence)}`
+            : r.description,
+    }));
+    const fee = sorted.find((r) => r.feeKind === 'fee');
+    const discount = sorted.reduce(
+      (sum, r) => sum + (r.feeKind === 'fee' && r.feeDiscountBps ? Math.round((r.amount * r.feeDiscountBps) / 10000) : 0),
+      0,
+    );
+    groups.push({
+      key: `${first.contactId}:${first.date}`,
+      client: { id: first.contactId!, name: payer.name },
+      dueDate: first.date,
+      amount: lines.reduce((sum, l) => sum + l.amount, 0),
+      discount,
+      lines,
+      problems: problemsOf(payer),
+      reference: fee ? `REF ${monthLabel(fee.feeCompetence)}` : '',
+    });
+  }
+  return groups.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.client.name.localeCompare(b.client.name, 'pt-BR') || a.key.localeCompare(b.key));
+}
+
+export async function previewBoletos(ctx: BoletoCtx, query: PreviewQuery): Promise<BoletoPreviewResponse> {
+  const items = (await buildPreview(ctx, query)).map(({ reference: _reference, ...item }) => item);
+  return { items, total: items.reduce((sum, i) => sum + i.amount, 0) };
+}
+
+/** Boletos whose baixa was requested and that no remessa carries yet (the file summary lists what it carried). */
+async function pendingCancellations(ctx: BoletoCtx) {
+  return executeRows<{ id: string; client_id: string; nosso_numero: string; due_date: string; amount: string }>(
+    ctx.db,
+    sql`select b.id, b.client_id, b.nosso_numero, b.due_date::text as due_date, b.amount
+        from boletos b
+        where b.workspace_id = ${ctx.workspaceId} and b.status = 'cancel_requested'
+          and not exists (
+            select 1 from boleto_files f
+            where f.workspace_id = b.workspace_id and f.kind = 'remessa'
+              and f.summary->'cancelIds' @> to_jsonb(b.id::text)
+          )
+        order by b.nosso_numero`,
+  );
+}
+
+async function officeCompanyName(ctx: BoletoCtx): Promise<string> {
+  const [row] = await ctx.db.select({ legalName: offices.legalName }).from(offices).where(eq(offices.workspaceId, ctx.workspaceId));
+  return row?.legalName?.trim() || ctx.workspaceName;
+}
+
+export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Promise<GenerateRemessaResponse> {
+  // The settings row is locked until COMMIT: two generations never reuse a nosso número or a sequence.
+  const [settings] = await ctx.db
+    .select()
+    .from(billingSettings)
+    .where(eq(billingSettings.workspaceId, ctx.workspaceId))
+    .limit(1)
+    .for('update');
+  if (!settings) throw new ValidationError(NOT_CONFIGURED);
+
+  // What changed since the preview counts: the groups are read again under the lock.
+  const wanted = new Set(input.keys);
+  const groups = (await buildPreview(ctx, input)).filter((g) => wanted.has(g.key) && g.problems.length === 0);
+  const cancellations = await pendingCancellations(ctx);
+  if (groups.length === 0 && cancellations.length === 0) throw new ValidationError(NOTHING_TO_SEND);
+
+  if (settings.nextNossoNumero + groups.length - 1 > MAX_NOSSO_NUMERO) {
+    throw new ValidationError('Os nosso números do convênio acabaram: ajuste o próximo número em Configurações › Cobrança');
+  }
+  const [{ done = 0 } = {}] = await executeRows<{ done: number }>(
+    ctx.db,
+    sql`select count(*)::int as done from boleto_files
+        where workspace_id = ${ctx.workspaceId} and kind = 'remessa' and summary->>'date' = ${ctx.today}`,
+  );
+  if (done + 1 >= 100) throw new ValidationError('Limite de 99 arquivos de remessa por dia atingido: tente amanhã');
+  const name = remessaFileName(ctx.today, done + 1);
+
+  const firstNosso = settings.nextNossoNumero;
+  const payers = await loadPayers(ctx, [...new Set([...groups.map((g) => g.client.id), ...cancellations.map((c) => c.client_id)])]);
+  const toPayer = (clientId: string) => {
+    const p = payers.get(clientId);
+    return { document: p?.document ?? '', name: p?.name ?? '', address: p?.address ?? '', zipCode: p?.zipCode ?? '' };
+  };
+
+  const boletosOut: RemessaBoleto[] = groups.map((g, i) => {
+    const nossoNumero = Number(firstNosso) + i;
+    const msg = boletoMessages(g.lines.map((l) => ({ description: l.description, amount: l.amount })));
+    return {
+      occurrence: '01',
+      nossoNumero,
+      documentNumber: String(nossoNumero).slice(-10),
+      dueDate: g.dueDate,
+      issueDate: ctx.today,
+      amount: g.amount,
+      discount: g.discount,
+      payer: toPayer(g.client.id),
+      firstMessage: g.reference,
+      summary: msg.summary,
+      messages: msg.lines,
+    };
+  });
+  for (const c of cancellations) {
+    boletosOut.push({
+      occurrence: '02',
+      nossoNumero: Number(c.nosso_numero),
+      documentNumber: String(c.nosso_numero).slice(-10),
+      dueDate: c.due_date,
+      issueDate: ctx.today,
+      amount: Number(c.amount),
+      discount: 0,
+      payer: toPayer(c.client_id),
+      firstMessage: '',
+      summary: '',
+      messages: ['', '', '', ''],
+    });
+  }
+
+  const content = buildRemessa({
+    company: { code: settings.companyCode, name: await officeCompanyName(ctx) },
+    account: { agency: settings.agency, account: settings.account, accountDv: settings.accountDv, carteira: settings.carteira },
+    issuer: settings.issuer,
+    sequence: settings.nextRemessaSeq,
+    date: ctx.today,
+    fineBps: settings.fineBps,
+    interestMonthlyBps: settings.interestMonthlyBps,
+    boletos: boletosOut,
+  });
+  const total = groups.reduce((sum, g) => sum + g.amount, 0);
+
+  await ctx.db
+    .update(billingSettings)
+    .set({
+      nextNossoNumero: Number(firstNosso) + groups.length,
+      nextRemessaSeq: settings.nextRemessaSeq + 1,
+      updatedAt: new Date(),
+    })
+    .where(eq(billingSettings.workspaceId, ctx.workspaceId));
+
+  const [file] = await ctx.db
+    .insert(boletoFiles)
+    .values({
+      workspaceId: ctx.workspaceId,
+      kind: 'remessa',
+      name,
+      sequence: settings.nextRemessaSeq,
+      content,
+      sha256: await sha256Hex(content),
+      summary: { date: ctx.today, boletos: groups.length, total, cancelIds: cancellations.map((c) => c.id), from: input.from, to: input.to },
+      createdByName: ctx.userName,
+    })
+    .returning({ id: boletoFiles.id });
+
+  for (const [i, g] of groups.entries()) {
+    const [boleto] = await ctx.db
+      .insert(boletos)
+      .values({
+        workspaceId: ctx.workspaceId,
+        clientId: g.client.id,
+        nossoNumero: Number(firstNosso) + i,
+        dueDate: g.dueDate,
+        amount: g.amount,
+        discount: g.discount,
+        status: 'sent',
+        remessaId: file!.id,
+      })
+      .returning({ id: boletos.id });
+    await ctx.db.insert(boletoItems).values(
+      g.lines.map((l) => ({
+        workspaceId: ctx.workspaceId,
+        boletoId: boleto!.id,
+        transactionId: l.transactionId,
+        amount: l.amount,
+        description: l.description,
+        active: true,
+      })),
+    );
+  }
+  return { fileId: file!.id, name, boletos: groups.length, total };
+}
+
+export async function getBoletoFile(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, id: string): Promise<{ name: string; content: string }> {
+  const [row] = await ctx.db
+    .select({ name: boletoFiles.name, content: boletoFiles.content })
+    .from(boletoFiles)
+    .where(and(eq(boletoFiles.workspaceId, ctx.workspaceId), eq(boletoFiles.id, id)));
+  if (!row) throw new NotFoundError('Arquivo não encontrado');
+  return row;
+}

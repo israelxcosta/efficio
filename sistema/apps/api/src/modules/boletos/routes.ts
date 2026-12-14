@@ -2,12 +2,15 @@
 // settings also needs `office`. Mounted outside lib/tenant-routes (lib/tenant-scope.ts); shared with the demo.
 
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { billingSettingsInputSchema } from '@effinance/shared';
+import { billingSettingsInputSchema, boletoPreviewQuerySchema, generateRemessaSchema } from '@effinance/shared';
 import { audit } from '../../lib/audit';
 import { financeOnly } from '../../lib/finance-access';
 import { requirePermission } from '../../lib/permissions';
 import { requestContext } from '../../lib/request-context';
+import { runScoped, type ScopedContext } from '../../lib/scoped-context';
 import { inTenant, tenantGuards } from '../../lib/tenant-scope';
+import { idParams } from '../common/params';
+import { generateRemessa, getBoletoFile, previewBoletos, type BoletoCtx } from './service';
 import { changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
 
 export const BILLING_SETTINGS_AUDIT_ACTION = 'billing_settings.updated';
@@ -34,5 +37,32 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
       metadata: { fields: changedSettingsFields(before, after) },
     });
     return after;
+  });
+
+  const run = <T>(req: Parameters<typeof runScoped>[1], fn: (ctx: BoletoCtx) => Promise<T>) =>
+    runScoped(app.db, req, (ctx: ScopedContext) => fn({ ...ctx, workspaceName: req.access.workspaceName }));
+
+  app.get('/preview', { schema: { querystring: boletoPreviewQuerySchema } }, async (req) => run(req, (ctx) => previewBoletos(ctx, req.query)));
+
+  app.post('/remessa', { schema: { body: generateRemessaSchema } }, async (req, reply) => {
+    const result = await run(req, (ctx) => generateRemessa(ctx, req.body));
+    await audit(app.db, {
+      ...requestContext(req),
+      action: 'boletos.remessa_generated',
+      workspaceId: req.workspaceId,
+      userId: req.userId,
+      entity: 'boleto_file',
+      entityId: result.fileId,
+      metadata: { boletos: result.boletos, total: result.total },
+    });
+    return reply.code(201).send(result);
+  });
+
+  app.get('/files/:id/download', { schema: { params: idParams } }, async (req, reply) => {
+    const file = await run(req, (ctx) => getBoletoFile(ctx, req.params.id));
+    return reply
+      .header('Content-Type', 'text/plain; charset=us-ascii')
+      .header('Content-Disposition', `attachment; filename=${file.name}`)
+      .send(file.content);
   });
 };
