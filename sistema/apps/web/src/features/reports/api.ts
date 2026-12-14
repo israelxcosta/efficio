@@ -7,6 +7,8 @@ import type {
   ComparisonReportQuery,
   ComparisonReportResponse,
   ContactReportQuery,
+  ClientTotalsQuery,
+  ClientTotalsResponse,
   ClientReworkResponse,
   ContactReportResponse,
   DelinquencyReportResponse,
@@ -38,6 +40,8 @@ export const useReceiptsReport = (p: ReceiptsReportQuery) => useReport<ReceiptsR
 export const useOverviewReport = (p: OverviewReportQuery) => useReport<OverviewReportResponse>('overview', p);
 export const useCategoryReport = (p: CategoryReportQuery, enabled = true) => useReport<CategoryReportResponse>('categories', p, enabled);
 export const useContactReport = (p: ContactReportQuery, enabled = true) => useReport<ContactReportResponse>('contacts', p, enabled);
+/** Conferência por cliente (14/12/2026). */
+export const useClientTotalsReport = (p: ClientTotalsQuery) => useReport<ClientTotalsResponse>('client-totals', p);
 export const useComparisonReport = (p: ComparisonReportQuery) => useReport<ComparisonReportResponse>('comparison', p);
 export const useCashflowReport = (p: CashflowReportQuery, enabled = true) =>
   useReport<CashflowReportResponse>('cashflow', p, enabled);

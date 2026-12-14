@@ -84,9 +84,15 @@ function rowContactName(tx: Transaction): string | null {
   return displayCompanyName(tx.contact.name);
 }
 
-export function FeeBadges({ tx }: { tx: Transaction }) {
+export function FeeBadges({ tx, employees }: { tx: Transaction; employees?: { count: number | null; amount: number } }) {
   return (
     <>
+      {employees ? (
+        <Badge tone="brand" className="shrink-0" title={`Inclui a cobrança de empregados: ${formatBRL(employees.amount)}`}>
+          <UsersRound aria-hidden />
+          {employees.count != null ? `Folha ${plural(employees.count, 'empregado', 'empregados')}` : 'Folha'}
+        </Badge>
+      ) : null}
       {tx.feeKind === 'fee' && isMonthKey(tx.feeCompetence) && !REF_IN_TEXT.test(tx.description) ? (
         // The description already says "ref. MM/AAAA": narrow rows keep the room for it.
         <Badge tone="neutral" title={`Honorário da competência ${competenceLabel(tx.feeCompetence)}`} className="hidden shrink-0 @md:inline-flex">
@@ -252,6 +258,8 @@ interface TransactionRowProps {
    * "+R$"). Green/red is kept for mixed lists (statement, top expenses), where it tells in from out.
    */
   neutralAmount?: boolean;
+  /** Contas a receber: the employee charge folded into this fee's line (14/12/2026). */
+  employees?: { count: number | null; amount: number };
 }
 
 /** Ink for transfers (no direction) and single-type lists; otherwise Money paints by sign. */
@@ -312,7 +320,7 @@ function TransactionLine({ tx, amount, muted, neutralAmount }: TransactionRowPro
   );
 }
 
-function TransactionFullRow({ tx, amount, trailing, showDue = true, muted, density = 'default', neutralAmount }: TransactionRowProps) {
+function TransactionFullRow({ tx, amount, trailing, showDue = true, muted, density = 'default', neutralAmount, employees: folded }: TransactionRowProps) {
   const compact = density === 'compact';
   const detail = [tx.category ? `${tx.category.name}${tx.subcategory ? ` · ${tx.subcategory.name}` : ''}` : null, rowContactName(tx)]
     .filter(Boolean)
@@ -372,7 +380,7 @@ function TransactionFullRow({ tx, amount, trailing, showDue = true, muted, densi
               <SeriesBadge tx={tx} />
               {tx.splitGroupId ? <Badge tone="neutral" title="Valor dividido entre categorias">Dividido</Badge> : null}
               {tx.type === 'transfer' && tx.transferKind ? <Badge tone="brand">{TRANSFER_KIND_LABELS[tx.transferKind]}</Badge> : null}
-              <FeeBadges tx={tx} />
+              <FeeBadges tx={tx} employees={folded} />
             </span>
             <LateFeesBadge tx={tx} />
             <DiscountBadge tx={tx} />
@@ -388,7 +396,7 @@ function TransactionFullRow({ tx, amount, trailing, showDue = true, muted, densi
           ) : null}
         </span>
       </Main>
-      {isFee ? (
+      {isFee && !folded ? (
         // Right after the flexible column, so the fixed columns (account, due date, amount) stay aligned.
         // Shown on hover/focus of the row (the action also lives in the "⋯" menu); always on touch screens.
         <div className="hidden shrink-0 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100 @xl:block [@media(hover:none)]:opacity-100">

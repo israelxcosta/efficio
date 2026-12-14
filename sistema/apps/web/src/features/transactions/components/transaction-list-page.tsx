@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Plus, Receipt, Search, HandCoins, SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { mergeEmployeeCharges, type MergedRow } from '../merge-employees';
 import { formatBRL, todayISO, TRANSACTION_ORIGIN_LABELS, TRANSACTION_ORIGINS, type Transaction, type TransactionListResponse, type TransactionStatus } from '@effinance/shared';
 import { api, saveBlob } from '@/lib/api';
 import { toastError } from '@/lib/notify';
@@ -423,8 +424,9 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
             />
           ) : (
             <div data-density={density} className={list.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
-              {list.data.items.map((tx) =>
-                selecting ? (
+              {(type === 'income' ? mergeEmployeeCharges(list.data.items) : list.data.items.map((tx) => ({ tx }) as MergedRow)).map(({ tx, employees }) => {
+                const shown = employees ? tx.amount + employees.amount : undefined;
+                return selecting ? (
                   <div key={tx.id} className="flex items-center gap-1 pl-2">
                     <Checkbox
                       aria-label={`Selecionar ${tx.description}`}
@@ -433,13 +435,13 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
                       onCheckedChange={(on) => toggleRow(tx.id, on)}
                     />
                     <div className="min-w-0 flex-1">
-                      <TransactionRow tx={tx} neutralAmount />
+                      <TransactionRow tx={tx} amount={shown} employees={employees} neutralAmount />
                     </div>
                   </div>
                 ) : (
-                  <TransactionRow key={tx.id} tx={tx} neutralAmount />
-                ),
-              )}
+                  <TransactionRow key={tx.id} tx={tx} amount={shown} employees={employees} neutralAmount />
+                );
+              })}
             </div>
           )}
         </div>

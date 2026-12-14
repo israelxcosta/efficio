@@ -575,6 +575,14 @@ export async function setPaid(
     } else if (row.paid) {
       await syncDiscount(tx, workspaceId, { ...row, ...patch });
     }
+    // A generated fee and its employee charge ("+ Empregados") are one charge to the client: paid and
+    // reopened together (owner, 14/12/2026: the list shows them as one line, "Folha N empregados").
+    if (row.feeKind === 'fee') {
+      await tx
+        .update(transactions)
+        .set({ paid: patch.paid, paidAt: patch.paidAt, ...(patch.accountId ? { accountId: patch.accountId } : {}), ...(patch.paymentMethod ? { paymentMethod: patch.paymentMethod } : {}) })
+        .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.feeOf, row.id), eq(transactions.paid, !input.paid)));
+    }
   });
   return getTransaction(db, workspaceId, id);
 }

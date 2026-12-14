@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { AlarmClock, GitCompareArrows, HandCoins, LayoutDashboard, Tags, TrendingUp, Users, Waves } from 'lucide-react';
+import { AlarmClock, GitCompareArrows, HandCoins, LayoutDashboard, ListChecks, Tags, TrendingUp, Users, Waves } from 'lucide-react';
 import { PageHeader } from '@/components/ui/misc';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { CashflowTab } from '../components/cashflow-tab';
 import { CategoriesTab } from '../components/categories-tab';
 import { ComparisonTab } from '../components/comparison-tab';
+import { ClientTotalsTab } from '../components/client-totals-tab';
 import { ContactsTab } from '../components/contacts-tab';
 import { DelinquencyTab } from '../components/delinquency-tab';
 import { ReportMonthsControl } from '../components/report-months';
@@ -15,7 +16,7 @@ import { ReceiptsTab } from '../receipts/receipts-tab';
 import { useActiveMonth } from '@/lib/active-month';
 import { PeriodFilter, presetRange, type ReportPeriod } from '../components/period-filter';
 
-type Tab = 'overview' | 'evolucao' | 'categories' | 'contacts' | 'comparison' | 'cashflow' | 'recebimentos' | 'inadimplencia';
+type Tab = 'overview' | 'evolucao' | 'categories' | 'contacts' | 'conferencia' | 'comparison' | 'cashflow' | 'recebimentos' | 'inadimplencia';
 
 /**
  * Each report keeps its own period while the app is open. "Mês" follows the active month and
@@ -35,6 +36,7 @@ const DESCRIPTIONS: Record<Tab, string> = {
   evolucao: 'Clientes, honorário mensal e faturamento mês a mês, comparados ao mês anterior.',
   categories: 'Despesas e receitas por categoria, mês a mês, pelo regime de competência.',
   contacts: 'Movimentação por cliente e fornecedor, pelo regime de competência.',
+  conferencia: 'Total lançado a receber de cada cliente no período, pelo vencimento: honorários, empregados e demais lançamentos.',
   comparison: 'Dois períodos lado a lado, pelo regime de competência.',
   cashflow: 'Dinheiro que entrou e saiu das contas (regime de caixa), com o previsto adiante.',
   recebimentos: 'Dinheiro que entrou, pela data do recebimento, por forma de recebimento, conta e dia: para conferir com o extrato bancário.',
@@ -89,6 +91,7 @@ export default function ReportsPage() {
             { value: 'evolucao', label: 'Evolução', icon: <TrendingUp /> },
             { value: 'categories', label: 'Categorias', icon: <Tags /> },
             { value: 'contacts', label: 'Contatos', icon: <Users /> },
+            { value: 'conferencia', label: 'Conferência', icon: <ListChecks /> },
             { value: 'comparison', label: 'Comparação', icon: <GitCompareArrows /> },
             { value: 'cashflow', label: 'Fluxo de caixa', icon: <Waves /> },
             { value: 'recebimentos', label: 'Recebimentos', icon: <HandCoins /> },
@@ -101,6 +104,7 @@ export default function ReportsPage() {
       {tab === 'evolucao' ? <EvolutionTab /> : null}
       {tab === 'categories' ? <CategoriesTab from={range.from} to={range.to} /> : null}
       {tab === 'contacts' ? <ContactsTab from={range.from} to={range.to} /> : null}
+      {tab === 'conferencia' ? <ClientTotalsTab from={range.from} to={range.to} /> : null}
       {tab === 'comparison' ? <ComparisonTab /> : null}
       {tab === 'cashflow' ? <CashflowTab from={range.from} to={range.to} /> : null}
       {tab === 'recebimentos' ? <ReceiptsTab from={range.from} to={range.to} /> : null}

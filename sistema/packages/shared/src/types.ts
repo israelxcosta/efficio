@@ -2852,3 +2852,23 @@ export interface ClientImportResult {
   /** Lines that failed while saving (rules that depend on what is stored). */
   failed: { line: number; cnpj: string; error: string }[];
 }
+
+/** GET /reports/client-totals: receivables of each client in the period (conferência), by due date. */
+export interface ClientTotalsResponse {
+  items: {
+    client: { id: string; name: string };
+    /** Generated fees (honorários). */
+    fees: number;
+    /** Employee charges ("+ Empregados"). */
+    employees: number;
+    /** Headcount of the employee charge (the largest in the period). */
+    employeeCount: number;
+    /** Every other receivable (services, certificates, manual entries). */
+    others: number;
+    total: number;
+    received: number;
+    open: number;
+    entries: number;
+  }[];
+  total: { fees: number; employees: number; others: number; total: number; received: number; open: number };
+}

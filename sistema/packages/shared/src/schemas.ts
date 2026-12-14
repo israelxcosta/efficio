@@ -1052,6 +1052,10 @@ export const categoryReportQuerySchema = z.object({
 });
 export type CategoryReportQuery = z.input<typeof categoryReportQuerySchema>;
 
+/** GET /reports/client-totals (14/12/2026): what was billed to each client in the period, by due date. */
+export const clientTotalsQuerySchema = z.object({ ...reportRange });
+export type ClientTotalsQuery = z.input<typeof clientTotalsQuerySchema>;
+
 export const contactReportQuerySchema = z.object({
   ...reportRange,
   granularity: z.enum(GRANULARITIES).default('month'),

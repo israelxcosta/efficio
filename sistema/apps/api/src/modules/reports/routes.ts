@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
   cashflowReportQuerySchema,
+  clientTotalsQuerySchema,
   categoryReportQuerySchema,
   comparisonReportQuerySchema,
   contactReportQuerySchema,
@@ -12,6 +13,7 @@ import {
 import { financeOnly } from '../../lib/finance-access';
 import { idParams } from '../common/params';
 import { cashflowReport, categoryReport, comparisonReport, contactReport, overviewReport } from './service';
+import { clientTotalsReport } from './client-totals';
 import { delinquencyReport } from './delinquency';
 import { evolutionReport } from './evolution';
 import { receiptsReport } from './receipts';
@@ -29,6 +31,9 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
   );
   app.get('/categories', { schema: { querystring: categoryReportQuerySchema } }, async (req) =>
     categoryReport(req.db, req.workspaceId, req.query),
+  );
+  app.get('/client-totals', { schema: { querystring: clientTotalsQuerySchema } }, async (req) =>
+    clientTotalsReport(req.db, req.workspaceId, req.query),
   );
   app.get('/contacts', { schema: { querystring: contactReportQuerySchema } }, async (req) =>
     contactReport(req.db, req.workspaceId, req.query),
