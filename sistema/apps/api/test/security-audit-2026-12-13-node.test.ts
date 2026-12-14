@@ -352,7 +352,8 @@ describe('criptografia', () => {
     await expect(a.decrypt('users', 'email', c1)).rejects.toThrow();
     await expect(b.decrypt('contacts', 'email', c1)).rejects.toThrow();
     // Texto cifrado adulterado (1 bit) não decifra.
-    const tampered = c1.slice(0, -2) + (c1.endsWith('A') ? 'B' : 'A') + c1.slice(-1);
+    // Troca o penúltimo caractere por outro (sempre diferente do original).
+    const tampered = c1.slice(0, -2) + (c1.at(-2) === 'A' ? 'B' : 'A') + c1.slice(-1);
     await expect(a.decrypt('contacts', 'email', tampered)).rejects.toThrow();
   });
 
