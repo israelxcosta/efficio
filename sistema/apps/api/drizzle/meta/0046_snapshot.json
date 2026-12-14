@@ -1,5 +1,5 @@
 {
-  "id": "f4902a59-3fa7-4e94-aeaa-80a97e2433b4",
+  "id": "68dc79f7-12b7-4a48-8f10-9fd25abbf72d",
   "prevId": "5fcb9f87-ece4-413b-bd76-3d5f8c3a2ae2",
   "version": "7",
   "dialect": "postgresql",
@@ -1184,6 +1184,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by_name": {
           "name": "created_by_name",
           "type": "text",
@@ -1198,7 +1204,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "boleto_files_created_by_idx": {
+          "name": "boleto_files_created_by_idx",
+          "columns": [
+            {
+              "expression": "created_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"boleto_files\".\"created_by\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "boleto_files_workspace_id_workspaces_id_fk": {
           "name": "boleto_files_workspace_id_workspaces_id_fk",
@@ -1211,6 +1234,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "boleto_files_created_by_users_id_fk": {
+          "name": "boleto_files_created_by_users_id_fk",
+          "tableFrom": "boleto_files",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

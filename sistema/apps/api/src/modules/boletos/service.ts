@@ -23,7 +23,7 @@ import type { ScopedContext } from '../../lib/scoped-context';
 import { executeRows, inChunks } from '../../lib/sql';
 import { boletoMessages, bradescoNossoNumeroDv, buildRemessa, remessaFileName, type RemessaBoleto } from './cnab400-bradesco';
 
-export type BoletoCtx = Pick<ScopedContext, 'db' | 'workspaceId' | 'cipher' | 'today' | 'userName'> & { workspaceName: string };
+export type BoletoCtx = Pick<ScopedContext, 'db' | 'workspaceId' | 'cipher' | 'today' | 'userId' | 'userName'> & { workspaceName: string };
 
 type PreviewQuery = z.output<typeof boletoPreviewQuerySchema>;
 type ListQuery = z.output<typeof boletoListQuerySchema>;
@@ -296,6 +296,7 @@ export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Prom
       content,
       sha256: await sha256Hex(content),
       summary: { date: ctx.today, boletos: groups.length, total, cancelled: cancellations.length, from: input.from, to: input.to },
+      createdBy: ctx.userId,
       createdByName: ctx.userName,
     })
     .returning({ id: boletoFiles.id });

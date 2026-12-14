@@ -2429,12 +2429,14 @@ export const boletoFiles = pgTable(
     content: text().notNull(),
     sha256: text().notNull(),
     summary: jsonb().$type<Record<string, unknown>>(),
+    createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     createdByName: text(),
     createdAt: createdAt(),
   },
   (t) => [
     tenantUnique('boleto_files', t),
     unique('boleto_files_sha256_uq').on(t.workspaceId, t.kind, t.sha256),
+    index('boleto_files_created_by_idx').on(t.createdBy).where(sql`${t.createdBy} is not null`),
     check('boleto_files_kind_chk', sql`${t.kind} in ('remessa', 'retorno')`),
   ],
 );

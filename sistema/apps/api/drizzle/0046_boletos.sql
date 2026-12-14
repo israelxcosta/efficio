@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS "boleto_files" (
 	"content" text NOT NULL,
 	"sha256" text NOT NULL,
 	"summary" jsonb,
+	"created_by" uuid,
 	"created_by_name" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "boleto_files_workspace_id_id_uq" UNIQUE("workspace_id","id"),
@@ -88,6 +89,8 @@ ALTER TABLE "billing_settings" DROP CONSTRAINT IF EXISTS "billing_settings_accou
 ALTER TABLE "billing_settings" ADD CONSTRAINT "billing_settings_account_fk" FOREIGN KEY ("workspace_id","account_id") REFERENCES "public"."accounts"("workspace_id","id") ON DELETE restrict;--> statement-breakpoint
 ALTER TABLE "boleto_files" DROP CONSTRAINT IF EXISTS "boleto_files_workspace_id_workspaces_id_fk";--> statement-breakpoint
 ALTER TABLE "boleto_files" ADD CONSTRAINT "boleto_files_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade;--> statement-breakpoint
+ALTER TABLE "boleto_files" DROP CONSTRAINT IF EXISTS "boleto_files_created_by_users_id_fk";--> statement-breakpoint
+ALTER TABLE "boleto_files" ADD CONSTRAINT "boleto_files_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "boleto_items" DROP CONSTRAINT IF EXISTS "boleto_items_workspace_id_workspaces_id_fk";--> statement-breakpoint
 ALTER TABLE "boleto_items" ADD CONSTRAINT "boleto_items_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade;--> statement-breakpoint
 ALTER TABLE "boleto_items" DROP CONSTRAINT IF EXISTS "boleto_items_boleto_fk";--> statement-breakpoint
@@ -102,6 +105,7 @@ ALTER TABLE "boletos" DROP CONSTRAINT IF EXISTS "boletos_remessa_fk";--> stateme
 ALTER TABLE "boletos" ADD CONSTRAINT "boletos_remessa_fk" FOREIGN KEY ("workspace_id","remessa_id") REFERENCES "public"."boleto_files"("workspace_id","id") ON DELETE restrict;--> statement-breakpoint
 ALTER TABLE "boletos" DROP CONSTRAINT IF EXISTS "boletos_cancel_file_fk";--> statement-breakpoint
 ALTER TABLE "boletos" ADD CONSTRAINT "boletos_cancel_file_fk" FOREIGN KEY ("workspace_id","cancel_sent_file_id") REFERENCES "public"."boleto_files"("workspace_id","id") ON DELETE restrict;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "boleto_files_created_by_idx" ON "boleto_files" USING btree ("created_by") WHERE "boleto_files"."created_by" is not null;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "boleto_items_boleto_idx" ON "boleto_items" USING btree ("workspace_id","boleto_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "boleto_items_active_tx_uq" ON "boleto_items" USING btree ("workspace_id","transaction_id") WHERE "boleto_items"."active";--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "boletos_client_idx" ON "boletos" USING btree ("workspace_id","client_id");--> statement-breakpoint
@@ -126,3 +130,21 @@ ALTER TABLE "boleto_files" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 DROP POLICY IF EXISTS "boleto_files_tenant_isolation" ON "boleto_files";--> statement-breakpoint
 CREATE POLICY "boleto_files_tenant_isolation" ON "boleto_files" USING ("workspace_id" = nullif(current_setting('app.workspace_id', true), '')::uuid) WITH CHECK ("workspace_id" = nullif(current_setting('app.workspace_id', true), '')::uuid);--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON "boleto_files" TO effinance_app;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION "public"."boleto_files_forget_creator"() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  NEW."created_by_name" := CASE WHEN NEW."created_by_name" IS NULL THEN NULL ELSE 'Usuário excluído' END;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION "public"."boleto_files_forget_creator"() FROM PUBLIC;
+--> statement-breakpoint
+DROP TRIGGER IF EXISTS "boleto_files_forget_creator" ON "boleto_files";
+--> statement-breakpoint
+CREATE TRIGGER "boleto_files_forget_creator" BEFORE UPDATE OF "created_by" ON "boleto_files" FOR EACH ROW
+  WHEN (OLD."created_by" IS NOT NULL AND NEW."created_by" IS NULL)
+  EXECUTE FUNCTION "public"."boleto_files_forget_creator"();
