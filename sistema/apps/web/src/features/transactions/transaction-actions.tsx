@@ -27,7 +27,7 @@ import { Select } from '@/components/ui/select';
 import { useAccounts } from '@/features/accounts/api';
 import { useDeleteTransfer } from '@/features/transfers/api';
 import type { TransferMode, TransferSheetState } from '@/features/transfers/transfer-sheet';
-import { useAnticipateInstallments, useDeleteTransaction, useSetPaid } from './api';
+import { useAnticipateInstallments, useDeleteTransaction, usePartialPayment, useSetPaid } from './api';
 import { ScopeDialog } from './scope-dialog';
 import type { TransactionSheetState, TxKind } from './transaction-sheet';
 import { toastError } from '@/lib/notify';
@@ -77,6 +77,8 @@ interface TransactionActions {
   togglePaid: (tx: Transaction, paid: boolean) => void;
   /** Moves future installments of an installment purchase to today / the current invoice. */
   anticipate: (tx: Transaction) => void;
+  /** "Antecipar pagamento": settle part of a pending entry now (14/12/2026). */
+  partialPay: (tx: Transaction) => void;
   /** Id of the transaction whose paid status is being saved. */
   savingPaidId: string | null;
   /** Why the workspace is read-only (viewer role or inactive subscription); null when writable. */
@@ -99,6 +101,7 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
   const [payTarget, setPayTarget] = useState<Transaction | null>(null);
   const [toUnpay, setToUnpay] = useState<Transaction | null>(null);
   const [anticipateTarget, setAnticipateTarget] = useState<Transaction | null>(null);
+  const [partialTarget, setPartialTarget] = useState<Transaction | null>(null);
   const [savingPaidId, setSavingPaidId] = useState<string | null>(null);
   const txSheetUsed = useStickyTrue(txSheet.open);
   const transferSheetUsed = useStickyTrue(transferSheet.open);
@@ -248,9 +251,16 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
     [blocked],
   );
 
+  const partialPay = useCallback(
+    (tx: Transaction) => {
+      if (!blocked()) setPartialTarget(tx);
+    },
+    [blocked],
+  );
+
   const value = useMemo<TransactionActions>(
-    () => ({ openTransaction, openTransfer, edit, duplicate, remove, togglePaid, anticipate, savingPaidId, readOnlyReason }),
-    [openTransaction, openTransfer, edit, duplicate, remove, togglePaid, anticipate, savingPaidId, readOnlyReason],
+    () => ({ openTransaction, openTransfer, edit, duplicate, remove, togglePaid, anticipate, partialPay, savingPaidId, readOnlyReason }),
+    [openTransaction, openTransfer, edit, duplicate, remove, togglePaid, anticipate, partialPay, savingPaidId, readOnlyReason],
   );
 
   const isSeries = Boolean(toDelete?.recurrenceId) && toDelete?.type !== 'transfer';
@@ -315,6 +325,7 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
             }}
           />
           <AnticipateDialog tx={anticipateTarget} onClose={() => setAnticipateTarget(null)} />
+          <PartialPaymentDialog tx={partialTarget} onClose={() => setPartialTarget(null)} />
         </>
       ) : null}
     </Ctx.Provider>
@@ -572,6 +583,88 @@ function AnticipateDialog({ tx, onClose }: { tx: Transaction | null; onClose: ()
         {tx && n > 0 ? (
           <p className="rounded-md bg-primary-soft px-3 py-2 text-caption font-semibold text-primary-soft-fg">
             {n}x de {formatBRL(tx.amount)} · total {formatBRL(tx.amount * n)}
+          </p>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+/** Whether a row offers "Antecipar pagamento": a pending, simple receivable/payable (not a card purchase). */
+export function canPartialPay(tx: Pick<Transaction, 'paid' | 'type' | 'creditCardId' | 'amount'>): boolean {
+  return !tx.paid && tx.type !== 'transfer' && !tx.creditCardId && tx.amount > 1;
+}
+
+/** "Antecipar pagamento": how much is paid now, when and into which account; the rest stays open. */
+function PartialPaymentDialog({ tx, onClose }: { tx: Transaction | null; onClose: () => void }) {
+  const save = usePartialPayment();
+  const accounts = useAccounts();
+  const [amount, setAmount] = useState(0);
+  const [paidAt, setPaidAt] = useState(todayISO());
+  const [accountId, setAccountId] = useState('');
+  const income = tx?.type === 'income';
+
+  useEffect(() => {
+    if (!tx) return;
+    setAmount(Math.floor(tx.amount / 2));
+    setPaidAt(todayISO());
+    setAccountId(tx.accountId ?? accounts.data?.find((a) => a.isDefault && !a.archived)?.id ?? '');
+  }, [tx, accounts.data]);
+
+  const invalid = !tx || amount <= 0 || amount >= tx.amount || !paidAt;
+
+  async function confirm() {
+    if (!tx || invalid) return;
+    try {
+      await save.mutateAsync({ id: tx.id, input: { amount, paidAt, accountId: accountId || null } });
+      toast.success(`${formatBRL(amount)} ${income ? 'recebido' : 'pago'} · restam ${formatBRL(tx.amount - amount)}`);
+      onClose();
+    } catch (error) {
+      toastError(error);
+    }
+  }
+
+  return (
+    <Modal
+      open={Boolean(tx)}
+      onOpenChange={(o) => !o && onClose()}
+      title="Antecipar pagamento"
+      description={tx ? `${tx.description} · ${formatBRL(tx.amount)}` : undefined}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={() => void confirm()} loading={save.isPending} disabled={invalid}>
+            Antecipar
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={income ? 'Valor recebido' : 'Valor pago'} error={tx && amount >= tx.amount ? 'Menor que o total' : undefined}>
+            <MoneyInput value={amount} onChange={setAmount} autoFocus />
+          </Field>
+          <Field label={income ? 'Recebido em' : 'Pago em'}>
+            <Input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Conta">
+          <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+            <option value="">Sem conta vinculada</option>
+            {(accounts.data ?? [])
+              .filter((a) => !a.archived)
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+          </Select>
+        </Field>
+        {tx && amount > 0 && amount < tx.amount ? (
+          <p className="rounded-md bg-primary-soft px-3 py-2 text-caption font-semibold text-primary-soft-fg">
+            Restante em aberto: {formatBRL(tx.amount - amount)}
           </p>
         ) : null}
       </div>

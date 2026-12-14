@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type {
   ReconcileInput,
   AnticipateInstallmentsInput,
+  PartialPaymentInput,
   SeriesScope,
   SetPaidInput,
   Transaction,
@@ -71,6 +72,16 @@ export function useSetPaid() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: SetPaidInput }) =>
       api<Transaction>(`/transactions/${id}/paid`, { method: 'PATCH', body: input }),
+    onSuccess: () => invalidateFinancialData(qc),
+  });
+}
+
+/** "Antecipar pagamento" (14/12/2026): part of a pending entry is settled now; the rest stays open. */
+export function usePartialPayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: PartialPaymentInput }) =>
+      api<{ paid: Transaction; remaining: Transaction }>(`/transactions/${id}/partial-payment`, { method: 'POST', body: input }),
     onSuccess: () => invalidateFinancialData(qc),
   });
 }

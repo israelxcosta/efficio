@@ -77,6 +77,13 @@ describe('leitura da planilha', () => {
     expect(r.rows[1]!.errors).toEqual(['CNPJ: informe o CNPJ']);
   });
 
+  it('arquivo com colunas demais é recusado logo, sem custo por linha (auditoria 13/12/2026)', () => {
+    const hostile = 'CNPJ' + ';'.repeat(150_000) + '\r\n' + '1;\r\n'.repeat(2000);
+    const started = Date.now();
+    expect(() => parseClientImport(hostile)).toThrow('A planilha tem colunas demais (máximo de 200)');
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
   it('linhas totalmente vazias são ignoradas; cabeçalho sem a coluna CNPJ é recusado', () => {
     expect(parseClientImport(csv([header, row({}), row({ CNPJ: '60020568000104' })])).rows).toHaveLength(1);
     expect(() => parseClientImport('Nome;E-mail\r\nA;a@x.com')).toThrow('A planilha precisa da coluna CNPJ');

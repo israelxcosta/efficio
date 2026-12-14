@@ -1,4 +1,5 @@
-import { Copy, CreditCard, Ellipsis, FastForward, FileDown, Landmark, Pencil, Plus, ThumbsDown, ThumbsUp, Trash2, UsersRound } from 'lucide-react';
+import { Copy, CreditCard, Ellipsis, FastForward, FileDown, HandCoins, Landmark, Pencil, Plus, ThumbsDown, ThumbsUp, Trash2, UsersRound } from 'lucide-react';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import {
   FREQUENCY_LABELS,
   displayCompanyName,
@@ -32,7 +33,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { listDate } from '@/lib/list-date';
-import { useTransactionActions } from '../transaction-actions';
+import { canPartialPay, useTransactionActions } from '../transaction-actions';
 import { transactionOrigin } from '../origin';
 
 export function SeriesBadge({ tx }: { tx: Transaction }) {
@@ -279,16 +280,18 @@ function TransactionLine({ tx, amount, muted, neutralAmount }: TransactionRowPro
             <CreditCard className="size-3.5" />
           </span>
         ) : (
-          <PaidToggle
-            size="sm"
-            paid={tx.paid}
-            kind={tx.type}
-            overdue={isLate(tx)}
-            loading={actions.savingPaidId === tx.id}
-            disabled={readOnly || tx.type === 'transfer'}
-            disabledReason={actions.readOnlyReason ?? (tx.type === 'transfer' ? (tx.paid ? 'Efetivada' : 'Agendada') : undefined)}
-            onToggle={(paid) => actions.togglePaid(tx, paid)}
-          />
+          <PartialPayMenu tx={tx} disabled={readOnly}>
+            <PaidToggle
+              size="sm"
+              paid={tx.paid}
+              kind={tx.type}
+              overdue={isLate(tx)}
+              loading={actions.savingPaidId === tx.id}
+              disabled={readOnly || tx.type === 'transfer'}
+              disabledReason={actions.readOnlyReason ?? (tx.type === 'transfer' ? (tx.paid ? 'Efetivada' : 'Agendada') : undefined)}
+              onToggle={(paid) => actions.togglePaid(tx, paid)}
+            />
+          </PartialPayMenu>
         )}
         <Main
           {...(readOnly ? {} : { type: 'button' as const, onClick: () => actions.edit(tx) })}
@@ -480,6 +483,11 @@ export function RowMenu({ tx, onAddEmployees }: RowMenuProps) {
                   : 'Marcar como pago'}
             </DropdownMenuItem>
           ) : null}
+          {canPartialPay(tx) ? (
+            <DropdownMenuItem icon={<HandCoins />} onSelect={() => actions.partialPay(tx)}>
+              Antecipar pagamento
+            </DropdownMenuItem>
+          ) : null}
           {tx.recurrenceKind === 'installment' && (tx.installmentNumber ?? 0) < (tx.installmentTotal ?? 0) ? (
             <DropdownMenuItem icon={<FastForward />} onSelect={() => actions.anticipate(tx)}>
               Antecipar parcelas
@@ -497,5 +505,23 @@ export function RowMenu({ tx, onAddEmployees }: RowMenuProps) {
       </DropdownMenu>
       {onAddEmployees ? null : ownEmployees.element}
     </>
+  );
+}
+
+/** Right-click on the 👎 of a pending entry: "Antecipar pagamento" (14/12/2026). Anything else: the plain toggle. */
+function PartialPayMenu({ tx, disabled, children }: { tx: Transaction; disabled: boolean; children: React.ReactNode }) {
+  const actions = useTransactionActions();
+  if (disabled || !canPartialPay(tx)) return <>{children}</>;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <span className="inline-flex">{children}</span>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuItem icon={<HandCoins />} onSelect={() => actions.partialPay(tx)}>
+          Antecipar pagamento
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }

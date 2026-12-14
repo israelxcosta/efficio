@@ -54,6 +54,7 @@ import {
 import type { FieldCipher } from '../../lib/crypto/field-cipher';
 import { groupBy } from '../../lib/collections';
 import { NotFoundError, ValidationError } from '../../lib/errors';
+import { defaultAccountId } from '../accounts/service';
 import { ensureCategoryPath } from '../categories/service';
 import { encryptNotes } from '../transactions/notes';
 import { encryptTaskText, TASK_DESCRIPTION } from '../tasks/encrypted-text';
@@ -319,7 +320,7 @@ export async function chargeOnCompletion(
       date: dueDate,
       paid: false,
       paidAt: null,
-      accountId: null,
+      accountId: await defaultAccountId(db, workspaceId),
       contactId: task.clientId,
       categoryId: cats.categoryId,
       subcategoryId: cats.subcategories[price.categoryName],

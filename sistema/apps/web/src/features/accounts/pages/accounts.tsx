@@ -53,7 +53,7 @@ export default function AccountsPage() {
     try {
       await save.mutateAsync({
         id: a.id,
-        input: { name: a.name, type: a.type, bank: a.bank, color: a.color, icon: a.icon, initialBalance: a.initialBalance, includeInTotal: a.includeInTotal, archived: !a.archived },
+        input: { name: a.name, type: a.type, bank: a.bank, color: a.color, icon: a.icon, initialBalance: a.initialBalance, includeInTotal: a.includeInTotal, archived: !a.archived, isDefault: a.archived ? false : a.isDefault },
       });
       toast.success(a.archived ? 'Conta reativada' : 'Conta arquivada');
     } catch (error) {
@@ -125,6 +125,7 @@ export default function AccountsPage() {
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     <Badge tone={a.type === 'investment' ? 'brand' : 'neutral'}>{ACCOUNT_TYPE_LABELS[a.type]}</Badge>
                     {!a.includeInTotal && a.type !== 'investment' ? <Badge tone="warning">Fora do total</Badge> : null}
+                    {a.isDefault ? <Badge tone="brand">Padrão</Badge> : null}
                     {a.archived ? <Badge>Arquivada</Badge> : null}
                   </div>
                 </div>

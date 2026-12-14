@@ -138,6 +138,8 @@ export interface Account {
   initialBalance: number;
   includeInTotal: boolean;
   archived: boolean;
+  /** "Conta padrão": the generated fees and service charges land on it. */
+  isDefault: boolean;
   createdAt: string;
   /** initialBalance + paid movements up to today. */
   balance: number;

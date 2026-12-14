@@ -309,6 +309,13 @@
       "when": 1797014703840,
       "tag": "0043_service_price_periods",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797214996983,
+      "tag": "0044_default_account",
+      "breakpoints": true
     }
   ]
 }

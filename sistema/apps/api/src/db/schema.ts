@@ -435,11 +435,14 @@ export const accounts = pgTable(
     initialBalance: money().notNull().default(0),
     includeInTotal: boolean().notNull().default(true),
     archived: boolean().notNull().default(false),
+    /** Migration 0044 (owner, 14/12/2026): the generated fees and service charges land on this account. */
+    isDefault: boolean().notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
     index('accounts_workspace_idx').on(t.workspaceId),
     tenantUnique('accounts', t),
+    uniqueIndex('accounts_default_uq').on(t.workspaceId).where(sql`${t.isDefault}`),
     check(
       'accounts_type_chk',
       sql`${t.type} in ('checking', 'savings', 'wallet', 'benefit', 'investment', 'other')`,

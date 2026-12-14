@@ -217,6 +217,8 @@ export const accountInputSchema = z.object({
   /** Whether the account counts toward the "saldo em contas" total. */
   includeInTotal: z.boolean().default(true),
   archived: z.boolean().default(false),
+  /** "Conta padrão" (14/12/2026): one per office; the generated fees land on it. An archived account never is. */
+  isDefault: z.boolean().default(false),
 });
 export type AccountInput = z.input<typeof accountInputSchema>;
 
@@ -800,6 +802,18 @@ export const anticipateInstallmentsSchema = z.object({
   date: isoDateSchema.optional(),
 });
 export type AnticipateInstallmentsInput = z.input<typeof anticipateInstallmentsSchema>;
+
+/**
+ * POST /transactions/:id/partial-payment (owner, 14/12/2026: "antecipar pagamento"): part of a pending
+ * receivable/payable is settled now; the rest stays open on the same due date.
+ */
+export const partialPaymentSchema = z.object({
+  amount: z.int({ message: 'Valor inválido' }).min(1, { message: 'Informe o valor antecipado' }).max(100_000_000_000, { message: 'Valor muito alto' }),
+  paidAt: isoDateSchema,
+  accountId: idSchema.nullish(),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+});
+export type PartialPaymentInput = z.infer<typeof partialPaymentSchema>;
 
 export const seriesScopeQuerySchema = z.object({
   scope: z.enum(SERIES_SCOPES).default('one'),

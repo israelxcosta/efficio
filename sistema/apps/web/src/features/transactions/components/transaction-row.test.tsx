@@ -19,7 +19,7 @@ const actions = {
   duplicate: noop,
   remove: noop,
   togglePaid: noop,
-  anticipate: noop,
+  anticipate: noop, partialPay: noop,
   savingPaidId: null,
   readOnlyReason: null,
 };

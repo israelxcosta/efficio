@@ -9,7 +9,7 @@ import { getAccountOrThrow } from '../common/ownership';
 import { ensureMaterialized } from '../transactions/series';
 import { accountMovements, type AccountMovementSums } from './balances';
 
-type AccountInput = z.output<typeof accountInputSchema>;
+type AccountInput = Omit<z.output<typeof accountInputSchema>, 'isDefault'> & { isDefault?: boolean };
 
 export function toAccount(row: AccountRow, sums?: AccountMovementSums): Account {
   return {
@@ -22,6 +22,7 @@ export function toAccount(row: AccountRow, sums?: AccountMovementSums): Account 
     initialBalance: row.initialBalance,
     includeInTotal: row.includeInTotal,
     archived: row.archived,
+    isDefault: row.isDefault,
     createdAt: row.createdAt.toISOString(),
     balance: row.initialBalance + (sums?.realized ?? 0),
     projectedBalance: row.initialBalance + (sums?.projected ?? 0),
@@ -56,8 +57,24 @@ export async function getAccountWithBalance(db: DbExecutor, workspaceId: string,
   return toAccount(row, sums.get(row.id));
 }
 
+/** The office's default account (not archived), or null. */
+export async function defaultAccountId(db: DbExecutor, workspaceId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.isDefault, true), eq(accounts.archived, false)));
+  return row?.id ?? null;
+}
+
+/** One default per office: marking an account unmarks the others; an archived account is never the default. */
+async function withDefault(db: DbExecutor, workspaceId: string, input: AccountInput): Promise<AccountInput & { isDefault: boolean }> {
+  const isDefault = Boolean(input.isDefault) && !input.archived;
+  if (isDefault) await db.update(accounts).set({ isDefault: false }).where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.isDefault, true)));
+  return { ...input, isDefault };
+}
+
 export async function createAccount(db: DbExecutor, workspaceId: string, input: AccountInput): Promise<Account> {
-  const [row] = await db.insert(accounts).values({ workspaceId, ...input }).returning();
+  const [row] = await db.insert(accounts).values({ workspaceId, ...(await withDefault(db, workspaceId, input)) }).returning();
   return toAccount(row!);
 }
 
@@ -68,7 +85,7 @@ export async function updateAccount(
   input: AccountInput,
 ): Promise<Account> {
   await getAccountOrThrow(db, workspaceId, id);
-  await db.update(accounts).set(input).where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.id, id)));
+  await db.update(accounts).set(await withDefault(db, workspaceId, input)).where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.id, id)));
   return getAccountWithBalance(db, workspaceId, id);
 }
 

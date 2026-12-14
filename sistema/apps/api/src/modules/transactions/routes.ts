@@ -4,6 +4,7 @@ import {
   reconcileSchema,
   seriesScopeQuerySchema,
   setPaidSchema,
+  partialPaymentSchema,
   transactionInputSchema,
   transactionQuerySchema,
   transactionUpdateSchema,
@@ -12,6 +13,7 @@ import { financeOnly } from '../../lib/finance-access';
 import { idParams } from '../common/params';
 import {
   anticipateInstallments,
+  partialPayment,
   createTransaction,
   deleteTransaction,
   getTransaction,
@@ -54,6 +56,10 @@ export const transactionRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post('/:id/anticipate', { schema: { params: idParams, body: anticipateInstallmentsSchema } }, async (req) =>
     anticipateInstallments(req.db, req.workspaceId, req.params.id, req.body),
+  );
+
+  app.post('/:id/partial-payment', { schema: { params: idParams, body: partialPaymentSchema } }, async (req) =>
+    partialPayment(req.db, req.workspaceId, req.params.id, req.body),
   );
 
   app.delete(

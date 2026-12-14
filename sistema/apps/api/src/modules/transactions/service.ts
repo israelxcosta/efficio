@@ -24,6 +24,7 @@ import {
   type transactionQuerySchema,
   type transactionUpdateSchema,
 } from '@effinance/shared';
+import type { PartialPaymentInput } from '@effinance/shared';
 import type { z } from 'zod';
 import type { DbExecutor } from '../../db/client';
 import {
@@ -894,3 +895,49 @@ async function cleanupSeries(db: DbExecutor, workspaceId: string, recurrenceId: 
   if (!left) await db.delete(recurrences).where(ofSeries);
 }
 
+
+/**
+ * "Antecipar pagamento" (owner, 14/12/2026): `input.amount` of a pending receivable/payable is settled on
+ * `input.paidAt`. The part becomes its own paid transaction (same due date, contact, category, account,
+ * "(antecipação)" in the description; never a generated fee) and the original keeps the rest, still open.
+ */
+export async function partialPayment(
+  db: DbExecutor,
+  workspaceId: string,
+  id: string,
+  input: PartialPaymentInput,
+): Promise<{ paid: Transaction; remaining: Transaction }> {
+  const row = await getTransactionOrThrow(db, workspaceId, id);
+  if (row.paid) throw new ValidationError('Este lançamento já foi quitado');
+  if (row.type === 'transfer' || row.creditCardId || row.lateFeeOf || row.discountOf || row.splitGroupId) {
+    throw new ValidationError('A antecipação vale para contas a receber ou a pagar simples');
+  }
+  if (input.amount >= row.amount) {
+    throw new ValidationError(row.type === 'income' ? 'Para receber tudo, use "Marcar como recebido"' : 'Para pagar tudo, use "Marcar como pago"');
+  }
+  const accountId = input.accountId ?? row.accountId;
+  if (accountId) await getAccountOrThrow(db, workspaceId, accountId);
+  await db
+    .update(transactions)
+    .set({ amount: row.amount - input.amount })
+    .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, id)));
+  const [part] = await db
+    .insert(transactions)
+    .values({
+      workspaceId,
+      type: row.type,
+      description: `${row.description} (antecipação)`.slice(0, 200),
+      notes: row.notes,
+      amount: input.amount,
+      date: row.date,
+      paid: true,
+      paidAt: input.paidAt,
+      accountId: accountId ?? null,
+      contactId: row.contactId,
+      categoryId: row.categoryId,
+      subcategoryId: row.subcategoryId,
+      paymentMethod: input.paymentMethod ?? row.paymentMethod,
+    })
+    .returning({ id: transactions.id });
+  return { paid: await getTransaction(db, workspaceId, part!.id), remaining: await getTransaction(db, workspaceId, id) };
+}

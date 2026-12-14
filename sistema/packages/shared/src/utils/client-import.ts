@@ -67,14 +67,19 @@ export const CLIENT_IMPORT_COLUMNS: readonly ClientImportColumn[] = [
 
 /** Most rows read from one file. */
 export const CLIENT_IMPORT_MAX_ROWS = 2000;
+/** Most columns of a line: the template has ~40; a file with thousands would make every line cost (audit 13/12/2026). */
+export const CLIENT_IMPORT_MAX_COLUMNS = 200;
 
 /** The template: the header row only, ";"-separated with a BOM (Excel in Portuguese opens it with accents). */
 export function clientImportTemplateCsv(): string {
   return '﻿' + CLIENT_IMPORT_COLUMNS.map((c) => c.header).join(';') + '\r\n';
 }
 
-/** Reads a CSV (";" or ","; quotes; line breaks inside quotes). The delimiter is the one of the first line. */
-export function parseCsv(text: string): string[][] {
+/**
+ * Reads a CSV (";" or ","; quotes; line breaks inside quotes). The delimiter is the one of the first line.
+ * A line with more than `maxColumns` fields throws (a hostile file cannot make the reader do quadratic work).
+ */
+export function parseCsv(text: string, maxColumns = Number.POSITIVE_INFINITY): string[][] {
   const src = text.replace(/^﻿/, '');
   const firstLine = src.slice(0, src.search(/\r?\n|$/));
   const delimiter = (firstLine.match(/;/g)?.length ?? 0) >= (firstLine.match(/,/g)?.length ?? 0) ? ';' : ',';
@@ -94,6 +99,7 @@ export function parseCsv(text: string): string[][] {
     else if (ch === delimiter) {
       row.push(field);
       field = '';
+      if (row.length >= maxColumns) throw new Error(`A planilha tem colunas demais (máximo de ${maxColumns})`);
     } else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && src[i + 1] === '\n') i++;
       row.push(field);
@@ -159,7 +165,7 @@ export interface ClientImportParse {
 
 /** Reads the filled spreadsheet. Throws when there is no CNPJ column or there are too many rows. */
 export function parseClientImport(text: string): ClientImportParse {
-  const [head = [], ...body] = parseCsv(text);
+  const [head = [], ...body] = parseCsv(text, CLIENT_IMPORT_MAX_COLUMNS);
   const byHeader = new Map(CLIENT_IMPORT_COLUMNS.map((c) => [fold(c.header), c]));
   const columns = head.map((h) => byHeader.get(fold(h)) ?? null);
   if (!columns.some((c) => c?.target === 'cnpj')) throw new Error('A planilha precisa da coluna CNPJ');

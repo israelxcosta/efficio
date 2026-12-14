@@ -29,6 +29,7 @@ function defaults(account?: Account | null): FormIn {
     initialBalance: account?.initialBalance ?? 0,
     includeInTotal: account?.includeInTotal ?? true,
     archived: account?.archived ?? false,
+    isDefault: account?.isDefault ?? false,
   };
 }
 
@@ -123,6 +124,10 @@ export function AccountSheet({ open, onOpenChange, account }: { open: boolean; o
               </span>
             </span>
             <Controller control={control} name="includeInTotal" render={({ field }) => <Switch checked={Boolean(field.value)} onCheckedChange={field.onChange} />} />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-4 border-t border-border pt-3">
+            <span className="block text-body-sm font-semibold">Conta padrão</span>
+            <Controller control={control} name="isDefault" render={({ field }) => <Switch checked={Boolean(field.value)} onCheckedChange={field.onChange} aria-label="Conta padrão" />} />
           </label>
           {account ? (
             <label className="flex cursor-pointer items-center justify-between gap-4 border-t border-border pt-3">

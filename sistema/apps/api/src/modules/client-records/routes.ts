@@ -33,7 +33,7 @@ import {
 import type { FastifyRequest } from 'fastify';
 import { auditLogs, users } from '../../db/schema';
 import { audit } from '../../lib/audit';
-import { NotFoundError, TooManyRequestsError } from '../../lib/errors';
+import { AppError, NotFoundError, TooManyRequestsError } from '../../lib/errors';
 import { requirePermission } from '../../lib/permissions';
 import { rateLimited } from '../../lib/platform';
 import { requestContext } from '../../lib/request-context';
@@ -143,11 +143,13 @@ export const clientRecordRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // Importação do cadastro por CNPJ (dono, 13/12/2026): a prévia não grava nada; a importação aplica só as
   // linhas sem erro, cada empresa num ponto de salvamento próprio (uma que falhe não desfaz as outras).
-  app.post('/import/preview', { ...registry, schema: { body: clientImportInputSchema } }, async (req): Promise<ClientImportPreviewResponse> =>
+  // A file is read and matched in full: these two routes have their own, tighter limit (audit 13/12/2026).
+  const importLimit = rateLimited(app.platform, 10, '1 minute');
+  app.post('/import/preview', { ...registry, config: importLimit, schema: { body: clientImportInputSchema } }, async (req): Promise<ClientImportPreviewResponse> =>
     run(req, async (ctx) => (await analyzeClientImport(ctx.db, ctx.cipher, ctx.workspaceId, req.body.content)).preview),
   );
 
-  app.post('/import', { ...registry, schema: { body: clientImportInputSchema } }, async (req): Promise<ClientImportResult> => {
+  app.post('/import', { ...registry, config: importLimit, schema: { body: clientImportInputSchema } }, async (req): Promise<ClientImportResult> => {
     assertSubscriptionAllowsWrite(req.access);
     const done: { clientId: string; fields: string[]; documents: { kind: string }[] | null }[] = [];
     const result = await run(req, async (ctx) => {
@@ -165,7 +167,9 @@ export const clientRecordRoutes: FastifyPluginAsyncZod = async (app) => {
             done.push({ clientId: plan.clientId, fields, documents: plan.documents });
           });
         } catch (error) {
-          failed.push({ line: plan.line, cnpj: plan.cnpj, error: error instanceof Error ? error.message : 'Não foi possível salvar' });
+          // Only the system's own messages reach the user; a database error stays in the log (audit 13/12/2026).
+          if (!(error instanceof AppError)) req.log.warn({ err: error, line: plan.line }, 'client import: line failed');
+          failed.push({ line: plan.line, cnpj: plan.cnpj, error: error instanceof AppError ? error.message : 'Não foi possível salvar esta empresa' });
         }
       }
       const { summary } = preview;

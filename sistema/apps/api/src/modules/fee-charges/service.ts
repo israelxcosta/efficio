@@ -28,6 +28,7 @@ import { groupBy } from '../../lib/collections';
 import type { DbExecutor } from '../../db/client';
 import { clientFees, contacts, transactions, type NewTransactionRow } from '../../db/schema';
 import { ValidationError } from '../../lib/errors';
+import { defaultAccountId } from '../accounts/service';
 import { ensureCategoryPath } from '../categories/service';
 import { getTransactionOrThrow } from '../common/ownership';
 import { getTransaction } from '../transactions/service';
@@ -159,6 +160,7 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
   let ids = new Map<string, string | null>(due.map((d) => [d.clientId, null]));
   if (!dryRun && due.length) {
     const cats = await feeCategories(db, workspaceId);
+    const accountId = await defaultAccountId(db, workspaceId);
     const label = competenceLabel(competence);
     const rows: NewTransactionRow[] = due.map((d) => ({
       workspaceId,
@@ -168,7 +170,7 @@ export async function generateFees(db: DbExecutor, workspaceId: string, input: G
       date: d.dueDate,
       paid: false,
       paidAt: null,
-      accountId: null,
+      accountId,
       contactId: d.clientId,
       categoryId: cats.categoryId,
       subcategoryId: cats.fee,
