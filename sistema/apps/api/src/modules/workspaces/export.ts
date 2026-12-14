@@ -15,6 +15,9 @@ import {
   goals,
   recurrences,
   recurringTaskClients,
+  clientGroups,
+  clientGroupMembers,
+  recurringTaskGroups,
   recurringTasks,
   taskAttachments,
   taskCategories,
@@ -242,6 +245,12 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
           .where(and(eq(taskNotes.workspaceId, access.workspaceId), eq(taskNotes.userId, access.userId)))
           .orderBy(asc(taskNotes.createdAt)),
       ]);
+    // Groups of companies (migration 0045): the groups, their clients and the recurring tasks that target them.
+    const [groupRows, groupMemberRows, recurringGroupRows] = await Promise.all([
+      tx.select().from(clientGroups).orderBy(asc(clientGroups.name)),
+      tx.select().from(clientGroupMembers).orderBy(asc(clientGroupMembers.groupId), asc(clientGroupMembers.clientId)),
+      tx.select().from(recurringTaskGroups).orderBy(asc(recurringTaskGroups.recurringTaskId), asc(recurringTaskGroups.groupId)),
+    ]);
     return {
       categories: cats,
       accounts: accs,
@@ -286,6 +295,9 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
         recurringRows.map(async (r) => ({ ...r, description: await decryptTaskText(cipher, RECURRING_DESCRIPTION, r.description) })),
       ),
       recurringTaskClients: recurringClientRows,
+      clientGroups: groupRows,
+      clientGroupMembers: groupMemberRows,
+      recurringTaskGroups: recurringGroupRows,
       taskFlowTemplates: await Promise.all(
         templateRows.map(async (r) => ({ ...r, description: await decryptTaskText(cipher, TEMPLATE_DESCRIPTION, r.description) })),
       ),

@@ -213,3 +213,36 @@ describe('recorrentes por grupo', () => {
     expect(one.body).toMatchObject({ groupIds: [g.body.id], groups: [{ id: g.body.id, name: 'Empresas com empregados' }] });
   });
 });
+
+describe('exportação e relatório cadastral', () => {
+  it('exportação LGPD traz os grupos e seus membros', async () => {
+    const { ana, departmentId } = await office();
+    const c1 = await createClient(ana);
+    const g = await ana.post('/client-groups', { name: 'Folha', clientIds: [c1] });
+    const r = await recurring(ana, departmentId, { groupIds: [g.body.id] });
+    const exported = await ana.get('/workspaces/current/export');
+    expect(exported.status).toBe(200);
+    const body = JSON.stringify(exported.body);
+    expect(body).toContain('"clientGroups"');
+    const groups = (exported.body.clientGroups ?? exported.body.tasks?.clientGroups) as { id: string; name: string }[];
+    expect(groups).toEqual([expect.objectContaining({ id: g.body.id, name: 'Folha' })]);
+    const members = (exported.body.clientGroupMembers ?? exported.body.tasks?.clientGroupMembers) as { clientId: string }[];
+    expect(members).toEqual([expect.objectContaining({ groupId: g.body.id, clientId: c1 })]);
+    const links = (exported.body.recurringTaskGroups ?? exported.body.tasks?.recurringTaskGroups) as { recurringTaskId: string }[];
+    expect(links).toEqual([expect.objectContaining({ recurringTaskId: r.id, groupId: g.body.id })]);
+  });
+
+  it('relatório cadastral traz byGroup com a contagem de clientes ativos', async () => {
+    const { ana } = await office();
+    const [c1, c2] = [await createClient(ana), await createClient(ana)];
+    expect((await ana.post(`/clients/${c2}/inactivate`, { date: '2025-06-30', reason: 'contract_end' })).status).toBe(200);
+    const g = await ana.post('/client-groups', { name: 'Folha', clientIds: [c1, c2] });
+    await ana.post('/client-groups', { name: 'Arquivo morto', clientIds: [] });
+    const report = await ana.get('/tasks/registry-report');
+    expect(report.status).toBe(200);
+    expect(report.body.byGroup).toEqual([
+      { id: expect.any(String), name: 'Arquivo morto', count: 0 },
+      { id: g.body.id, name: 'Folha', count: 1 },
+    ]);
+  });
+});

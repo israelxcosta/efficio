@@ -2090,6 +2090,33 @@ valores). Criar, inativar, reativar e excluir cliente, vigências, contrato e ob
   (usuário da linha), quando e `metadata.changes = { chave: { from, to } }` das chaves efetivas que
   mudaram, mais o papel de/para e os ajustes gravados — sem nomes nem e-mails.
 
+## Grupos de empresas (migração 0045)
+
+Pedido do dono (14/12/2026): grupos com nome próprio ("Empresas com empregados", "Clientes do Pedro") usados
+nas **tarefas recorrentes como os regimes**. Tabelas `client_groups` (nome único por escritório, sem
+diferenciar maiúsculas), `client_group_members` (empresas do grupo) e `recurring_task_groups` (recorrente ×
+grupo), com RLS (ENABLE + FORCE) e gatilhos de versão da geração (entrar no grupo gera as ocorrências).
+
+| Método | Rota | Corpo/consulta | Resposta | Quem |
+|---|---|---|---|---|
+| GET | `/api/client-groups` | — | `ClientGroupListResponse` (nome, `clientIds`, `clientCount`, `recurringCount`) | todos |
+| POST | `/api/client-groups` | `clientGroupInputSchema` (`name` 1–100, `clientIds` até 5000) | `201 ClientGroup` | `registry` |
+| PUT | `/api/client-groups/:id` | `clientGroupInputSchema` (troca nome e empresas) | `ClientGroup` | `registry` |
+| DELETE | `/api/client-groups/:id` | — | `204` | `registry` |
+
+- A recorrente ganha `groupIds`: vale para os clientes ativos dos regimes **+ dos grupos + escolhidos −
+  exceções** (a exceção vence o grupo; um cliente em dois grupos gera uma ocorrência só). A regra do
+  cadastro passa a ser "Escolha ao menos um regime, grupo ou cliente". `GET /api/tasks/recurring` aceita
+  `groupId` e devolve `groupIds` e `groups` (`{ id, name }`, por nome).
+- Mudar as empresas do grupo ressincroniza as recorrentes dele (`syncOpenOccurrences`, como a troca de
+  regime): quem entra ganha as "A fazer" da competência atual em diante; quem sai perde as "A fazer"; em
+  andamento e concluídas nunca mudam.
+- Excluir grupo usado por recorrente não encerrada: `409` "Este grupo está em tarefas recorrentes: tire-o
+  delas antes de excluir." (`details.recurringTasks`). Usado só por encerradas: os vínculos saem juntos.
+- Cliente ou grupo de outro escritório: `404`. Nome repetido: `409` "Já existe um grupo com esse nome".
+- Exportação LGPD: `clientGroups`, `clientGroupMembers`, `recurringTaskGroups`. Relatório cadastral:
+  `byGroup` (clientes ativos por grupo).
+
 ## Sindicatos e convenções coletivas
 
 - Cadastro por espaço (`unions`): razão social, CNPJ (único no espaço: 409 "Já existe um sindicato

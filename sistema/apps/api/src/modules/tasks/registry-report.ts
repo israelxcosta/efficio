@@ -4,9 +4,9 @@
 // The state registration does not count for exempt companies; the Simples code for Simples Nacional and
 // MEI, the annex only for Simples Nacional.
 
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { REGISTRY_PENDINGS, TAX_REGIMES, type RegistryPending, type RegistryReportResponse, type TaxRegime } from '@effinance/shared';
-import { contacts } from '../../db/schema';
+import { clientGroupMembers, clientGroups, contacts } from '../../db/schema';
 import type { TaskContext } from './access';
 
 export async function registryReport(ctx: TaskContext): Promise<RegistryReportResponse> {
@@ -49,7 +49,23 @@ export async function registryReport(ctx: TaskContext): Promise<RegistryReportRe
     const document = await ctx.cipher.decrypt('contacts', 'document', r.document).catch(() => null);
     items.push({ client: { id: r.id, name: r.name, document, taxRegime: regime }, missing });
   }
+  // Active clients per group of companies (migration 0045), every group of the office.
+  const groupRows = await ctx.db
+    .select({ id: clientGroups.id, name: clientGroups.name, count: count(contacts.id) })
+    .from(clientGroups)
+    .leftJoin(
+      clientGroupMembers,
+      and(eq(clientGroupMembers.workspaceId, clientGroups.workspaceId), eq(clientGroupMembers.groupId, clientGroups.id)),
+    )
+    .leftJoin(
+      contacts,
+      and(eq(contacts.workspaceId, clientGroupMembers.workspaceId), eq(contacts.id, clientGroupMembers.clientId), eq(contacts.status, 'active')),
+    )
+    .where(eq(clientGroups.workspaceId, ctx.workspaceId))
+    .groupBy(clientGroups.id, clientGroups.name)
+    .orderBy(sql`lower(${clientGroups.name})`, asc(clientGroups.id));
   return {
+    byGroup: groupRows.map((g) => ({ id: g.id, name: g.name, count: Number(g.count) })),
     active: rows.length,
     complete: rows.length - items.length,
     pendings: REGISTRY_PENDINGS.map((key) => ({ key, count: counts.get(key) ?? 0 })),
