@@ -3,7 +3,9 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
-import { admin, createAccount, createTestApp, registerUser, resetDb, type Client } from './helpers';
+import { executeRows } from '../src/lib/sql';
+import { createClient } from './task-helpers';
+import { admin, createAccount, createTestApp, registerUser, resetDb, TEST_PASSWORD, type Client } from './helpers';
 
 let app: App;
 
@@ -106,5 +108,73 @@ describe('configuração de cobrança', () => {
     const foreign = await createAccount(other);
     const res = await owner.put('/boletos/settings', await settingsBody(owner, { accountId: foreign }));
     expect(res.status).toBe(404);
+  });
+});
+
+describe('auditoria e contador', () => {
+  it('grava billing_settings.updated com os nomes dos campos alterados, nunca os valores', async () => {
+    const owner = await registerUser(app, 'Dona Auditoria');
+    const body = await settingsBody(owner);
+    expect((await owner.put('/boletos/settings', body)).status).toBe(200);
+    expect((await owner.put('/boletos/settings', { ...body, fineBps: 150, agency: '4321' })).status).toBe(200);
+    const rows = await executeRows<{ metadata: { fields: string[] } }>(
+      admin(),
+      sql`select metadata from audit_logs where action = 'billing_settings.updated' and user_id = ${owner.userId} order by created_at`,
+    );
+    expect(rows).toHaveLength(2);
+    expect([...rows[1]!.metadata.fields].sort()).toEqual(['agency', 'fineBps']);
+    expect(JSON.stringify(rows)).not.toMatch(/4321|6112620/);
+  });
+
+  it('o próximo nosso número não anda para trás: 422 se <= o maior já emitido', async () => {
+    const owner = await registerUser(app, 'Dona Contador');
+    const body = await settingsBody(owner);
+    expect((await owner.put('/boletos/settings', body)).status).toBe(200);
+    const me = await owner.get('/auth/me');
+    await seedBoletos(owner, me.body.workspace.id);
+    const low = await owner.put('/boletos/settings', { ...body, nextNossoNumero: 7 });
+    expect(low.status).toBe(422);
+    expect(low.body.message).toBe('O próximo nosso número deve ser maior que 7');
+    expect((await owner.put('/boletos/settings', { ...body, nextNossoNumero: 8 })).status).toBe(200);
+  });
+});
+
+/** One boleto (nosso número 7) with its file and item, inserted through the system connection. */
+async function seedBoletos(owner: Client, ws: string) {
+  const clientId = await createClient(owner);
+  const [tx] = await executeRows<{ id: string }>(
+    admin(),
+    sql`insert into transactions (workspace_id, type, description, amount, date) values (${ws}, 'income', 'Honorários', 10000, '2026-12-10') returning id`,
+  );
+  const [file] = await executeRows<{ id: string }>(
+    admin(),
+    sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${ws}, 'remessa', 'CB.REM', 'x', 'abc') returning id`,
+  );
+  const [boleto] = await executeRows<{ id: string }>(
+    admin(),
+    sql`insert into boletos (workspace_id, client_id, nosso_numero, due_date, amount, status, remessa_id)
+        values (${ws}, ${clientId}, 7, '2026-12-20', 10000, 'sent', ${file!.id}) returning id`,
+  );
+  await admin().execute(
+    sql`insert into boleto_items (workspace_id, boleto_id, transaction_id, amount, description)
+        values (${ws}, ${boleto!.id}, ${tx!.id}, 10000, 'Honorários')`,
+  );
+  return { txId: tx!.id };
+}
+
+describe('exclusão do escritório (FKs restrict)', () => {
+  it('apagar a conta leva as quatro tabelas junto; apagar a transação de um item ativo é barrado', async () => {
+    const owner = await registerUser(app, 'Dona Exclusão');
+    const body = await settingsBody(owner);
+    expect((await owner.put('/boletos/settings', body)).status).toBe(200);
+    const ws = (await owner.get('/auth/me')).body.workspace.id as string;
+    const { txId } = await seedBoletos(owner, ws);
+    await expect(admin().execute(sql`delete from transactions where id = ${txId}`)).rejects.toThrow();
+
+    expect((await owner.del('/auth/me', { password: TEST_PASSWORD })).status).toBe(204);
+    for (const table of TABLES) {
+      const left = await executeRows(admin(), sql`select 1 from ${sql.identifier(table)} where workspace_id = ${ws}`);
+      expect(left, table).toEqual([]);
+    }
   });
 });

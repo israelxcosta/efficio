@@ -1,12 +1,12 @@
 // The office's Bradesco collection agreement (billing_settings, one row per workspace). No Node-only imports:
 // the browser demo runs this module.
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, max } from 'drizzle-orm';
 import type { BillingSettings, BillingSettingsInput } from '@effinance/shared';
 import { billingSettingsInputSchema } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
-import { accounts, billingSettings } from '../../db/schema';
-import { NotFoundError } from '../../lib/errors';
+import { accounts, billingSettings, boletos } from '../../db/schema';
+import { NotFoundError, ValidationError } from '../../lib/errors';
 
 type Parsed = ReturnType<typeof billingSettingsInputSchema.parse>;
 
@@ -57,10 +57,22 @@ export async function saveBillingSettings(db: DbExecutor, workspaceId: string, i
     .where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.id, data.accountId)))
     .limit(1);
   if (!account) throw new NotFoundError('Conta não encontrada');
+  // The counter never goes back: a stale form or a race would reissue a nosso número already sent to the bank.
+  const [maxRow] = await db.select({ highest: max(boletos.nossoNumero) }).from(boletos).where(eq(boletos.workspaceId, workspaceId));
+  const highest = maxRow?.highest ?? null;
+  if (highest !== null && data.nextNossoNumero <= Number(highest)) {
+    throw new ValidationError(`O próximo nosso número deve ser maior que ${Number(highest)}`);
+  }
   const values = { ...data };
   await db
     .insert(billingSettings)
     .values({ workspaceId, ...values })
     .onConflictDoUpdate({ target: billingSettings.workspaceId, set: { ...values, updatedAt: new Date() } });
   return getBillingSettings(db, workspaceId);
+}
+
+/** Names (never values) of the fields a save changed: what the audit trail records. */
+export function changedSettingsFields(before: BillingSettings, after: BillingSettings): string[] {
+  const keys = Object.keys(after).filter((k) => k !== 'configured' && k !== 'nextRemessaSeq') as (keyof BillingSettings)[];
+  return keys.filter((k) => before[k] !== after[k]);
 }
