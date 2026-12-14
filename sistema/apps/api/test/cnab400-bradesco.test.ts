@@ -22,7 +22,7 @@ const boleto = (over: Partial<RemessaBoleto> = {}): RemessaBoleto => ({
   payer: { document: '12.345.678/0001-95', name: 'Padaria Pão Dourado Ltda', address: 'Av Paulista 1000', zipCode: '01310-100' },
   firstMessage: 'REF 11/2026',
   summary: 'HONORARIO, EMPREGADOS E 1 SERVICO',
-  messages: ['HONORARIO R$ 1.000,00 · EMPREGADOS R$ 350,00', '', '', ''],
+  messages: ['HONORARIO R$ 1.000,00 / EMPREGADOS R$ 350,00', '', '', ''],
   ...over,
 });
 const sample: RemessaInput = {
@@ -71,6 +71,8 @@ describe('cnab400 bradesco', () => {
     expect(lines[2]![0]).toBe('2');
     expect(lines[2]!.slice(1, 81).trimEnd()).toBe(cnabText(sample.boletos[0]!.messages[0], 80).trimEnd());
     expect(lines[2]!.slice(366, 394)).toBe('009' + '01234' + '0056789' + '0' + d.slice(70, 82));
+    expect(lines[2]!.slice(321, 359)).toBe('0'.repeat(38));
+    expect(lines[2]!.slice(359, 366)).toBe(' '.repeat(7));
     expect(lines[3]![0]).toBe('9');
     expect(lines.map((l) => l.slice(394, 400)).slice(0, 4)).toEqual(['000001', '000002', '000003', '000004']);
   });
@@ -117,6 +119,27 @@ describe('cnab400 bradesco', () => {
     expect(many.summary.length).toBeLessThanOrEqual(60);
   });
 
+  it('mensagens: contagem de itens ocultos, item longo e separador ASCII', () => {
+    const five = boletoMessages(Array.from({ length: 5 }, (_, i) => ({ description: `Servico ${'X'.repeat(50)}${i}`, amount: 123456 })));
+    expect(five.lines[3]).toMatch(/\+2 ITENS\.*$/);
+    expect(five.lines.slice(0, 3).every((l) => l.includes('R$ 1.234,56'))).toBe(true);
+    const long = boletoMessages([
+      { description: 'D'.repeat(100), amount: 123456 },
+      { description: 'Outro', amount: 100 },
+    ]);
+    expect(long.lines[0]).toMatch(/^D+ R\$ 1\.234,56$/);
+    expect(long.lines[0]).toHaveLength(80);
+    expect(long.lines[1]).toBe('OUTRO R$ 1,00'.padEnd(41, '.'));
+    const sep = boletoMessages([{ description: 'A', amount: 100 }, { description: 'B', amount: 200 }]);
+    expect(sep.lines[0]).toBe('A R$ 1,00 / B R$ 2,00'.padEnd(41, '.'));
+  });
+
+  it('retorno: recusa arquivo que não é retorno do Bradesco', () => {
+    expect(() => parseRetorno(buildRemessa(sample))).toThrow(/retorno/);
+    const other = '02RETORNO01COBRANCA'.padEnd(76) + '001BANCO DO BRASIL'.padEnd(324);
+    expect(() => parseRetorno(other)).toThrow(/237/);
+  });
+
   it('arquivo de teste: nome .TST e no máximo 10 boletos (11 → erro)', () => {
     expect(remessaFileName('2026-12-13', 2, true)).toBe('CB131202.TST');
     const ten = Array.from({ length: 10 }, (_, i) => boleto({ nossoNumero: i + 1 }));
@@ -126,7 +149,7 @@ describe('cnab400 bradesco', () => {
   });
 
   it('retorno: lê confirmação 02 com tarifa, rejeição 03 com motivos e liquidação 06 com juros de mora, desconto e data do crédito', () => {
-    const header = ('02RETORNO01COBRANCA'.padEnd(26) + '123456'.padStart(20, '0')).padEnd(94) + '131226';
+    const header = ('02RETORNO01COBRANCA'.padEnd(26) + '123456'.padStart(20, '0')).padEnd(76) + '237BRADESCO'.padEnd(18) + '131226';
     const detail = (nn: string, occ: string, date: string, f: Record<number, string> = {}) => {
       const a = Array.from({ length: 400 }, () => ' ');
       const put = (pos: number, v: string) => [...v].forEach((c, i) => (a[pos - 1 + i] = c));

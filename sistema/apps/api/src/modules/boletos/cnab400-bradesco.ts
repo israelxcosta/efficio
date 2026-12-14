@@ -101,8 +101,12 @@ export function boletoMessages(items: { description: string; amount: number }[])
   lines: [string, string, string, string];
   summary: string;
 } {
-  const SEP = ' · ';
-  const texts = items.map((i) => `${cnabText(i.description, 80).trimEnd()} R$ ${money(i.amount)}`);
+  const SEP = ' / ';
+  // an over-long description is shortened so " R$ <valor>" always fits in 80
+  const texts = items.map((i) => {
+    const price = ` R$ ${money(i.amount)}`;
+    return cnabText(i.description, 80 - price.length).trimEnd() + price;
+  });
   const lines: string[] = ['', '', '', ''];
   const cur = () => lines[line] ?? '';
   let line = 0;
@@ -114,7 +118,7 @@ export function boletoMessages(items: { description: string; amount: number }[])
       used++;
     } else if (cur() !== '' && line < 3) {
       line++;
-      lines[line] = text.slice(0, 80);
+      lines[line] = text;
       used++;
     } else break;
   }
@@ -130,7 +134,8 @@ export function boletoMessages(items: { description: string; amount: number }[])
       }
       const cut = cur().lastIndexOf(SEP);
       if (cut < 0) {
-        lines[line] = tag;
+        used--; // the single item on this line is hidden too
+        lines[line] = `+${texts.length - used} ITENS`;
         break;
       }
       lines[line] = cur().slice(0, cut);
@@ -238,7 +243,8 @@ export function buildRemessa(input: RemessaInput): string {
       push(
         '2' +
           messages.map((m) => m.padEnd(80, ' ')).join('') +
-          '0'.repeat(45) +
+          '0'.repeat(38) +
+          ' '.repeat(7) +
           cnabNumber(carteira, 3) +
           cnabNumber(account.agency, 5) +
           cnabNumber(account.account, 7) +
@@ -257,6 +263,11 @@ export function parseRetorno(text: string): Retorno {
     .replace(/\x1A/g, '')
     .split(/\r?\n/)
     .filter((l) => l.trim() !== '');
+  const first = lines[0] ?? '';
+  if (!first.startsWith('02RETORNO01COBRANCA')) {
+    throw new Error('Arquivo invalido: nao e um retorno de cobranca CNAB 400 (esperado cabecalho 02RETORNO01COBRANCA).');
+  }
+  if (first.slice(76, 79) !== '237') throw new Error('Arquivo invalido: o retorno nao e do Bradesco (banco 237).');
   let companyCode = '';
   let date = '';
   const items: RetornoItem[] = [];
