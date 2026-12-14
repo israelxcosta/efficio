@@ -45,7 +45,7 @@
   - `clientGroupInputSchema = z.object({ name, clientIds: z.array(idSchema).max(5000).default([]) })` (clientIds deduplicated in `.transform`); `type ClientGroupInput = z.input<…>`.
   - `recurringTaskInputSchema` gains `groupIds: z.array(idSchema).max(200).default([])` (deduplicated); refine uses `regimes`, `groupIds`, `clientIds`.
   - `recurringTaskQuerySchema` gains `groupId: idSchema.optional()`.
-  - Types: `interface ClientGroup { id: string; name: string; clientIds: string[]; clientCount: number; recurringCount: number }`, `interface ClientGroupListResponse { data: ClientGroup[] }`; `RecurringTask.groupIds: string[]`; `RegistryReportResponse.byGroup: { id: string; name: string; count: number }[]`.
+  - Types: `interface ClientGroup { id: string; name: string; clientIds: string[]; clientCount: number; recurringCount: number }`, `interface ClientGroupListResponse { data: ClientGroup[] }`; `RecurringTask.groupIds: string[]` and `RecurringTask.groups: { id: string; name: string }[]` (ordered by name); `RegistryReportResponse.byGroup: { id: string; name: string; count: number }[]`.
 
 - [ ] **Step 1: Write the failing test** — `client-groups.test.ts`:
   - `clientGroupInputSchema.parse({ name: '  Folha  ', clientIds: [a, a] })` → `{ name: 'Folha', clientIds: [a] }`.
@@ -111,7 +111,7 @@
 
 **Interfaces:**
 - Consumes: Task 2 tables, Task 3 `resyncGroup`.
-- Produces: `GenDef.groupIds: string[]`, `GenDef.groupMembers: Set<string>`; `appliesTo(def, client)` = `!excluded && (included || groupMembers || regime)`; `RecurringTask.groupIds` filled by `getRecurring`/`listRecurring`; `listRecurring` honours `q.groupId`.
+- Produces: `GenDef.groupIds: string[]`, `GenDef.groupMembers: Set<string>`; `appliesTo(def, client)` = `!excluded && (included || groupMembers || regime)`; `RecurringTask.groupIds` and `RecurringTask.groups` filled by `getRecurring`/`listRecurring`; `listRecurring` honours `q.groupId`.
 
 - [ ] **Step 1: Write the failing tests:**
   - `recorrente só com grupo gera para os clientes ativos do grupo` (2 clients in the group, 1 outside → occurrences for exactly the 2 in the current competence).
@@ -147,12 +147,13 @@
 - Create: `apps/web/src/features/client-groups/api.ts` (`useClientGroups()`, `useSaveClientGroup()`, `useDeleteClientGroup()`; query key `['client-groups']`; invalidate it and `['recurring']` on save/delete)
 - Create: `apps/web/src/features/client-groups/components/client-groups-tab.tsx` (list: name, empresas, recorrentes; "Novo grupo"; row opens the sheet) and `client-group-sheet.tsx` (name + client picker with search and checkboxes, reusing the client multi-select already used in `recurring-sheet.tsx` for "Clientes específicos"; Excluir with the 409 message as toast)
 - Modify: `apps/web/src/features/tasks/pages/registry.tsx` (tab `'grupos'`, label `Grupos de empresas`, icon `Boxes` from lucide-react, after `sindicatos`)
-- Modify: `apps/web/src/features/tasks/components/recurring-sheet.tsx` (`groupIds` in `RecurringForm`, empty default, form ↔ API mapping; "Grupos" checkbox list under Regimes; exception candidates also include group members)
+- Modify: `apps/web/src/features/tasks/components/recurring-sheet.tsx` (`groupIds` in `RecurringForm`, empty default, form ↔ API mapping; the "Regimes" checkbox list becomes "Regimes e grupos": groups first (by name), then the regimes, each as `<name> <Badge tone="neutral">grupo</Badge>` / `<Badge tone="neutral">regime</Badge>` followed by "· N clientes ativos"; exception candidates also include group members)
+- Modify: `apps/web/src/features/tasks/recurring-rules.ts` (`appliesToText` and a new `appliesToItems(r): { label: string; kind: 'grupo' | 'regime' }[]` — groups first, then regimes); in `pages/recurring.tsx` the "aplica-se a" column renders the items as `<name> <Badge>grupo|regime</Badge>` (owner, 14/12/2026: "Empresas com empregados [grupo]", "Simples Nacional [regime]"); the title/tooltip text keeps `appliesToText` with the same `Nome (grupo)` / `Nome (regime)` form
 - Modify: `apps/web/src/features/tasks/pages/recurring.tsx` (filter select "Todos os grupos" next to "Todos os regimes", URL param `grupo`)
 - Modify: registry report page (`features/tasks/pages/registry-report.tsx`): section "Empresas por grupo" (name · count), same style as the by-regime section
 - Test: `apps/web/src/features/client-groups/client-groups-tab.test.tsx`
 
-- [ ] **Step 1: Write the failing test:** renders the tab with a mocked `GET /client-groups` returning one group → shows its name and `3 empresas`; clicking "Novo grupo", typing a name and saving calls `POST` with `{ name, clientIds: [] }`.
+- [ ] **Step 1: Write the failing tests:** `appliesToItems({ groups: [{ name: 'Empresas com empregados' }], regimes: ['simples_nacional'], … })` → `[{ label: 'Empresas com empregados', kind: 'grupo' }, { label: 'Simples Nacional', kind: 'regime' }]` (in `recurring-rules.test.ts`); and the tab test: renders the tab with a mocked `GET /client-groups` returning one group → shows its name and `3 empresas`; clicking "Novo grupo", typing a name and saving calls `POST` with `{ name, clientIds: [] }`.
 - [ ] **Step 2: Run** `cd apps/web && npx vitest run src/features/client-groups` → FAIL.
 - [ ] **Step 3: Implement** the files above.
 - [ ] **Step 4: Run** → PASS; `npx tsc --noEmit -p .` clean; `npx vitest run src/features/tasks` passes.
