@@ -8,6 +8,7 @@ import { deliveryTemplateRoutes, publicDeliveryRoutes, taskDeliveryRoutes } from
 import { driveRoutes, publicDriveRoutes } from './modules/drive/routes';
 import { profileRoutes } from './modules/profile/routes';
 import { unionRoutes } from './modules/unions/routes';
+import { clientGroupRoutes } from './modules/client-groups/routes';
 import { categoryRoutes } from './modules/categories/routes';
 import { clientRoutes, cnpjRoutes } from './modules/clients/routes';
 import { cepRoutes } from './modules/cep/routes';
@@ -67,6 +68,7 @@ export const scopedRoutes: { prefix: string; plugin: FastifyPluginAsyncZod }[] =
   { prefix: '/cnae', plugin: cnaeRoutes },
   { prefix: '/tasks', plugin: taskRoutes },
   { prefix: '/unions', plugin: unionRoutes },
+  { prefix: '/client-groups', plugin: clientGroupRoutes },
   { prefix: '/deadlines', plugin: deadlineRoutes },
   { prefix: '/office', plugin: officeRoutes },
   { prefix: '/clients', plugin: clientRecordRoutes },
