@@ -377,7 +377,8 @@ describe('backups (deploy/scripts)', () => {
     expect(backup).toMatch(/pg_restore --list/);
     expect(backup).toMatch(/MANTER_DIARIOS=14/);
     expect(backup).toMatch(/MANTER_SEMANAIS=8/);
-    expect(backup).toMatch(/rclone delete --min-age 365d/);
+    // A cópia de fora não é apagada pelo servidor (auditoria 13/12/2026, P3): retenção pelo provedor.
+    expect(backup).not.toMatch(/rclone delete/);
     expect(backup).not.toMatch(/ENCRYPTION_MASTER_KEY/);
     expect(secrets).toMatch(/openssl rand -base64 32 \| tr -d '\\n' >"\$PASS_FILE"/);
     expect(secrets).toMatch(/chmod 600 "\$PASS_FILE"/);
@@ -1081,11 +1082,11 @@ describe('auditoria 08/12/2026 — vigências com datas (0041), Tabela de servi�
     expect(foreign).toBeNull();
   });
 
-  it('exclusões: tarefa excluída leva a cobrança (o lançamento fica) e deixa certificate_renewals.task_id pendurado (sem nova tarefa para o mesmo vencimento); cliente excluído leva a renovação; escritório excluído não deixa linha nas três tabelas', async () => {
+  it('exclusões: tarefa excluída leva a cobrança (o lançamento em aberto sai junto, auditoria 13/12/2026 L-02) e deixa certificate_renewals.task_id pendurado (sem nova tarefa para o mesmo vencimento); cliente excluído leva a renovação; escritório excluído não deixa linha nas três tabelas', async () => {
     const a = await billedOffice('Ana Exclusão', '11.222.333/0001-81');
     expect((await a.owner.del(`/tasks/${a.taskId}`)).status).toBe(204);
     expect(await rows(sql`select 1 from task_charges where id = ${a.chargeId}`)).toEqual([]);
-    expect(await rows(sql`select 1 from transactions where id = ${a.txId}`)).toHaveLength(1);
+    expect(await rows(sql`select 1 from transactions where id = ${a.txId}`)).toEqual([]);
     const [renewal] = await rows<{ task_id: string }>(sql`select task_id from certificate_renewals where id = ${a.renewalId}`);
     expect(renewal!.task_id).toBe(a.taskId); // pendurado: aponta para tarefa que não existe mais
     expect(await rows(sql`select 1 from tasks where id = ${a.taskId}`)).toEqual([]);
@@ -1093,8 +1094,6 @@ describe('auditoria 08/12/2026 — vigências com datas (0041), Tabela de servi�
     expect(await rows(sql`select 1 from tasks where client_id = ${a.client}`)).toEqual([]);
 
     // Cliente sem tarefas nem lançamentos pode ser excluído: a renovação vai junto (cascata).
-    const txDel = await a.owner.del(`/transactions/${a.txId}`);
-    expect(txDel.status, JSON.stringify(txDel.body)).toBeLessThan(300);
     expect((await a.owner.del(`/clients/${a.client}`)).status).toBe(204);
     expect(await rows(sql`select 1 from certificate_renewals where client_id = ${a.client}`)).toEqual([]);
 
