@@ -133,7 +133,11 @@ export async function listTransactions(
         ? [desc(transactions.amount), asc(transactions.date)]
         : q.sort === 'amount_asc'
           ? [asc(transactions.amount), asc(transactions.date)]
-          : [asc(transactions.date), asc(transactions.createdAt)];
+          : q.sort === 'description_asc'
+            ? [asc(sql`lower(${transactions.description})`), asc(transactions.date)]
+            : q.sort === 'description_desc'
+              ? [desc(sql`lower(${transactions.description})`), asc(transactions.date)]
+              : [asc(transactions.date), asc(transactions.createdAt)];
 
   const [rows, [summary]] = await Promise.all([
     db

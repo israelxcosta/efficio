@@ -981,7 +981,7 @@ export const transactionQuerySchema = paginationQuerySchema.extend({
   /** `TRANSACTION_ORIGINS` (integrations.ts, which imports this module — kept in sync by a type check there). */
   origin: z.enum(['manual', 'file', 'open_finance']).optional(),
   search: z.string().trim().max(80).optional(),
-  sort: z.enum(['date_asc', 'date_desc', 'amount_desc', 'amount_asc']).default('date_asc'),
+  sort: z.enum(['date_asc', 'date_desc', 'amount_desc', 'amount_asc', 'description_asc', 'description_desc']).default('date_asc'),
 });
 export type TransactionQuery = z.input<typeof transactionQuerySchema>;
 

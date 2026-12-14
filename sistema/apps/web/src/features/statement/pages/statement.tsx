@@ -23,6 +23,7 @@ import { TransactionRow } from '@/features/transactions/components/transaction-r
 import { DensityToggle } from '@/components/ui/density-toggle';
 import { useListDensity } from '@/lib/list-density';
 import { useStatement } from '../api';
+import { useScreenAccount } from '@/features/transactions/screen-account';
 import { WriteGate } from '@/features/auth/permissions';
 import { useImportActions } from '@/features/imports/import-actions';
 
@@ -32,6 +33,7 @@ export default function StatementPage() {
   const { openImport } = useImportActions();
   const [density] = useListDensity();
   const accountId = params.get('conta') ?? '';
+  useScreenAccount(accountId || null);
   const includePending = params.get('previstos') !== '0';
 
   function update(patch: Record<string, string | null>) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { Copy, Ellipsis, FastForward, Infinity as InfinityIcon, Layers, Repeat, Split, ThumbsDown, ThumbsUp, Trash2, UsersRound } from 'lucide-react';
@@ -43,6 +43,7 @@ import { SplitEditor, evenSplit, newSplitRow, validateSplits, type SplitRow, typ
 import { toastError } from '@/lib/notify';
 import { WriteGate } from '@/features/auth/permissions';
 import { useTransactionActions } from './transaction-actions';
+import { screenAccount } from './screen-account';
 
 export type TxKind = 'income' | 'expense';
 
@@ -104,7 +105,10 @@ function initialValues(state: TransactionSheetState): FormValues {
     split: false,
     splits: [],
   };
-  if (!tx) return { ...base, ...state.defaults };
+  if (!tx) {
+    const screen = screenAccount();
+    return { ...base, ...(screen ? { source: `account:${screen}` } : {}), ...state.defaults };
+  }
   return {
     ...base,
     type: tx.type === 'income' ? 'income' : 'expense',
@@ -135,7 +139,7 @@ interface TransactionSheetProps {
 export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps) {
   const isEdit = state.mode === 'edit' && Boolean(state.transaction);
   const form = useForm<FormValues>({ defaultValues: initialValues(state) });
-  const { register, control, handleSubmit, reset, setValue, setError, formState } = form;
+  const { register, control, handleSubmit, reset, setValue, getValues, setError, formState } = form;
   const [scopeOpen, setScopeOpen] = useState(false);
   const [pendingUpdate, setPendingUpdate] = useState<TransactionUpdateInput | null>(null);
   const [splitErrors, setSplitErrors] = useState<{ rows: Record<number, SplitRowErrors>; summary?: string }>({ rows: {} });
@@ -155,6 +159,22 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
 
   const accounts = useAccounts();
   const cards = useCards();
+  // A new entry without an account starts on the office's default account (14/12/2026).
+  useEffect(() => {
+    if (!state.open || state.mode !== 'create' || getValues('source')) return;
+    const fallback = accounts.data?.find((a) => a.isDefault && !a.archived);
+    if (fallback) setValue('source', `account:${fallback.id}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.open, state.mode, accounts.data]);
+  // "Pago em" repeats the due date until the person changes it (14/12/2026).
+  const paidAtTouched = useRef(false);
+  useEffect(() => {
+    if (state.open) paidAtTouched.current = false;
+  }, [state.open]);
+  useEffect(() => {
+    if (state.mode !== 'edit' && values.paid && !paidAtTouched.current && values.date) setValue('paidAt', values.date);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [values.paid, values.date]);
   const contacts = useContactOptions();
   const create = useCreateTransaction();
   const update = useUpdateTransaction();
@@ -399,7 +419,7 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
                   label={paidLabel}
                   onClick={() => {
                     setValue('paid', true);
-                    if (!values.paidAt) setValue('paidAt', values.date && values.date < todayISO() ? values.date : todayISO());
+                    if (!paidAtTouched.current && (state.mode !== 'edit' || !values.paidAt)) setValue('paidAt', values.date || todayISO());
                   }}
                 />
                 <StatusOption
@@ -503,7 +523,7 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
             </Field>
             {values.paid && !isCard ? (
               <Field label={type === 'income' ? 'Recebido em' : 'Pago em'} error={formState.errors.paidAt?.message}>
-                <Input type="date" {...register('paidAt')} />
+                <Input type="date" {...register('paidAt', { onChange: () => (paidAtTouched.current = true) })} />
               </Field>
             ) : (
               <Field label={type === 'income' ? 'Cliente' : 'Fornecedor'} hint="Opcional">

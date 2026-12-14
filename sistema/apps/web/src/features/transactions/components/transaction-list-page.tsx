@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight, Download, Plus, Receipt, Search, HandCoins, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Plus, Receipt, Search, HandCoins, SlidersHorizontal, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { formatBRL, todayISO, TRANSACTION_ORIGIN_LABELS, TRANSACTION_ORIGINS, type Transaction, type TransactionListResponse, type TransactionStatus } from '@effinance/shared';
 import { api, saveBlob } from '@/lib/api';
 import { toastError } from '@/lib/notify';
@@ -65,6 +66,8 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
   const source = params.get('origem') ?? '';
   const origin = originFromParam(params.get(ORIGIN_PARAM));
   const page = Number(params.get('pagina') ?? '1') || 1;
+  // Ordem da lista (14/12/2026): ?ordem=description_asc etc.; padrão, vencimento crescente.
+  const sort: ListSort = (['description_asc', 'description_desc', 'date_asc', 'date_desc', 'amount_asc', 'amount_desc'] as const).find((v) => v === params.get('ordem')) ?? 'date_asc';
   const [searchInput, setSearchInput] = useState(params.get('busca') ?? '');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const search = useDebounced(searchInput.trim());
@@ -79,6 +82,10 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
     setParams(next, { replace: true });
   }
   const { period, setPeriod } = useScreenPeriod(params, update);
+  function changeSort(field: SortField) {
+    const next: ListSort = sort === `${field}_asc` ? `${field}_desc` : `${field}_asc`;
+    update({ ordem: next === 'date_asc' ? null : next });
+  }
 
   useEffect(() => {
     if ((params.get('busca') ?? '') !== search) update({ busca: search || null });
@@ -102,9 +109,9 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
       origin: origin || undefined,
       page,
       pageSize: PAGE_SIZE,
-      sort: 'date_asc' as const,
+      sort,
     }),
-    [type, status, range.from, range.to, categoryId, contactId, sourceKind, sourceId, search, origin, page],
+    [type, status, range.from, range.to, categoryId, contactId, sourceKind, sourceId, search, origin, page, sort],
   );
   const list = useTransactions(query);
   const [exporting, setExporting] = useState(false);
@@ -366,7 +373,7 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
           ) : null}
           <span className="w-9">Status</span>
           <span className="flex flex-1 items-center gap-3">
-            Descrição
+            <SortButton label="Descrição" field="description" sort={sort} onSort={changeSort} />
             <WriteGate>
               <Button
                 variant={selecting ? 'soft' : 'ghost'}
@@ -383,8 +390,12 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
             <DensityToggle className="mr-2" />
           </span>
           <span className="hidden w-44 @3xl:block">Conta / Cartão</span>
-          <span className="w-36 text-right">Vencimento</span>
-          <span className="w-32 text-right">Valor</span>
+          <span className="flex w-36 justify-end">
+            <SortButton label="Vencimento" field="date" sort={sort} onSort={changeSort} />
+          </span>
+          <span className="flex w-32 justify-end">
+            <SortButton label="Valor" field="amount" sort={sort} onSort={changeSort} />
+          </span>
           <span className="w-8" />
         </div>
         <div className="p-1.5">
@@ -467,5 +478,26 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
         ) : null}
       </Card>
     </div>
+  );
+}
+
+type SortField = 'description' | 'date' | 'amount';
+type ListSort = `${SortField}_${'asc' | 'desc'}`;
+
+/** Header with ↑/↓ (14/12/2026): click sorts by the column; again, the other way. */
+function SortButton({ label, field, sort, onSort }: { label: string; field: SortField; sort: ListSort; onSort: (field: SortField) => void }) {
+  const active = sort.startsWith(`${field}_`);
+  const Icon = !active ? ArrowUpDown : sort.endsWith('_asc') ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(field)}
+      className={cn('inline-flex items-center gap-1 rounded hover:text-fg', active && 'text-fg')}
+      aria-label={`Ordenar por ${label.toLowerCase()}`}
+      aria-sort={undefined}
+    >
+      {label}
+      <Icon className={cn('size-3', !active && 'opacity-50')} aria-hidden />
+    </button>
   );
 }
