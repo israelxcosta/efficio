@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { Download } from 'lucide-react';
-import { formatBRL } from '@effinance/shared';
+import { formatBRL, formatDateBR } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/misc';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { saveBlob } from '@/lib/api';
 import { toCsv } from '@/lib/csv';
@@ -11,8 +13,16 @@ import { pluralize } from '@/lib/utils';
 import { useClientTotalsReport } from '../api';
 
 /** Conferência por cliente (14/12/2026): what each client was billed in the period, by due date. */
+/** "05/12/2026 · 12 clientes" (the due-date filter's options). */
+export function dueDateOptionLabel(d: { date: string; clients: number }): string {
+  return `${formatDateBR(d.date)} · ${pluralize(d.clients, 'cliente', 'clientes')}`;
+}
+
 export function ClientTotalsTab({ from, to }: { from: string; to: string }) {
-  const report = useClientTotalsReport({ from, to });
+  // One due date of the period (owner, 14/12/2026); a day outside a new period is dropped.
+  const [picked, setPicked] = useState('');
+  const dueDate = picked && picked >= from && picked <= to ? picked : '';
+  const report = useClientTotalsReport({ from, to, dueDate: dueDate || undefined });
   const r = report.data;
 
   function exportCsv() {
@@ -25,7 +35,10 @@ export function ClientTotalsTab({ from, to }: { from: string; to: string }) {
         ['Total', money(r.total.fees), money(r.total.employees), '', money(r.total.others), money(r.total.total), money(r.total.received), money(r.total.open)],
       ],
     );
-    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `conferencia-clientes-${from}-a-${to}.csv`);
+    saveBlob(
+      new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+      dueDate ? `conferencia-clientes-vencimento-${dueDate}.csv` : `conferencia-clientes-${from}-a-${to}.csv`,
+    );
   }
 
   if (report.isError) return <ErrorState error={report.error} onRetry={() => report.refetch()} />;
@@ -43,9 +56,19 @@ export function ClientTotalsTab({ from, to }: { from: string; to: string }) {
     <Card className="overflow-hidden">
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <p className="text-body-sm font-semibold text-fg">{pluralize(r.items.length, 'cliente', 'clientes')}</p>
-        <Button variant="outline" size="sm" onClick={exportCsv}>
-          <Download /> Exportar CSV
-        </Button>
+        <div className="flex items-center gap-2">
+          <Select size_="sm" aria-label="Vencimento" value={dueDate} onChange={(e) => setPicked(e.target.value)}>
+            <option value="">Todos os vencimentos</option>
+            {r.dueDates.map((d) => (
+              <option key={d.date} value={d.date}>
+                {dueDateOptionLabel(d)}
+              </option>
+            ))}
+          </Select>
+          <Button variant="outline" size="sm" onClick={exportCsv}>
+            <Download /> Exportar CSV
+          </Button>
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-body-sm">

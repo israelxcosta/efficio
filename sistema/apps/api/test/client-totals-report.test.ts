@@ -45,6 +45,26 @@ describe('conferência por cliente', () => {
     expect((await viewer.get('/reports/client-totals?from=2025-11-01&to=2025-11-30')).status).toBe(403);
   });
 
+  it('dias de vencimento do período e filtro por um dia (dono, 14/12/2026)', async () => {
+    const s = await seed();
+    await c.post('/transactions', { type: 'income', description: 'Alteração contratual', amount: 40_000, date: '2025-11-20', contactId: s.padaria });
+    const all = await c.get('/reports/client-totals?from=2025-11-01&to=2025-11-30');
+    const days = all.body.dueDates as { date: string; clients: number; total: number }[];
+    expect(days.map((d) => d.date)).toEqual([...days.map((d) => d.date)].sort());
+    expect(days.find((d) => d.date === '2025-11-20')).toEqual({ date: '2025-11-20', clients: 1, total: 40_000 });
+    expect(days.reduce((sum, d) => sum + d.total, 0)).toBe(all.body.total.total);
+    const one = await c.get('/reports/client-totals?from=2025-11-01&to=2025-11-30&dueDate=2025-11-20');
+    expect(one.status).toBe(200);
+    expect(one.body.items).toEqual([
+      { client: { id: s.padaria, name: 'Padaria Pão Dourado Ltda' }, fees: 0, employees: 0, employeeCount: 0, others: 40_000, total: 40_000, received: 0, open: 40_000, entries: 1 },
+    ]);
+    expect(one.body.total.total).toBe(40_000);
+    // A lista de dias é a do período inteiro, para trocar de dia sem perder as opções.
+    expect(one.body.dueDates).toEqual(days);
+    // Dia fora do período: 400.
+    expect((await c.get('/reports/client-totals?from=2025-11-01&to=2025-11-30&dueDate=2025-12-05')).status).toBe(400);
+  });
+
   it('baixar o honorário baixa a folha junto; desfazer reabre os dois', async () => {
     const s = await seed();
     expect((await c.patch(`/transactions/${s.fee}/paid`, { paid: true, paidAt: '2025-11-14' })).status).toBe(200);

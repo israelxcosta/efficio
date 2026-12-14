@@ -8,10 +8,33 @@ import { contacts, transactions } from '../../db/schema';
 import { ValidationError } from '../../lib/errors';
 import { ensureMaterialized } from '../transactions/series';
 
-export async function clientTotalsReport(db: DbExecutor, workspaceId: string, q: { from: string; to: string }): Promise<ClientTotalsResponse> {
+export async function clientTotalsReport(
+  db: DbExecutor,
+  workspaceId: string,
+  q: { from: string; to: string; dueDate?: string },
+): Promise<ClientTotalsResponse> {
   if (q.to < q.from) throw new ValidationError('Data inicial maior que a final');
   if (diffInDays(q.to, q.from) > 366 * 10) throw new ValidationError('Período máximo de 10 anos');
   await ensureMaterialized(db, workspaceId, q.to);
+  const scope = and(
+    eq(transactions.workspaceId, workspaceId),
+    eq(transactions.type, 'income'),
+    between(transactions.date, q.from, q.to),
+    isNull(transactions.lateFeeOf),
+    isNull(transactions.creditCardId),
+  );
+  // The due dates of the whole period (the filter lists them all, whatever day is chosen).
+  const days = await db
+    .select({
+      date: transactions.date,
+      clients: sql<number>`count(distinct ${transactions.contactId})::int`.mapWith(Number),
+      total: sql<number>`coalesce(sum(${transactions.amount}), 0)::bigint`.mapWith(Number),
+    })
+    .from(transactions)
+    .innerJoin(contacts, and(eq(contacts.workspaceId, transactions.workspaceId), eq(contacts.id, transactions.contactId), eq(contacts.kind, 'client')))
+    .where(scope)
+    .groupBy(transactions.date)
+    .orderBy(transactions.date);
   const rows = await db
     .select({
       clientId: contacts.id,
@@ -24,15 +47,7 @@ export async function clientTotalsReport(db: DbExecutor, workspaceId: string, q:
     })
     .from(transactions)
     .innerJoin(contacts, and(eq(contacts.workspaceId, transactions.workspaceId), eq(contacts.id, transactions.contactId), eq(contacts.kind, 'client')))
-    .where(
-      and(
-        eq(transactions.workspaceId, workspaceId),
-        eq(transactions.type, 'income'),
-        between(transactions.date, q.from, q.to),
-        isNull(transactions.lateFeeOf),
-        isNull(transactions.creditCardId),
-      ),
-    )
+    .where(and(scope, q.dueDate ? eq(transactions.date, q.dueDate) : undefined))
     .groupBy(contacts.id, contacts.name, transactions.feeKind, transactions.paid);
 
   const byClient = new Map<string, ClientTotalsResponse['items'][number]>();
@@ -54,5 +69,5 @@ export async function clientTotalsReport(db: DbExecutor, workspaceId: string, q:
   const items = [...byClient.values()].sort((a, b) => a.client.name.localeCompare(b.client.name, 'pt-BR'));
   const total = { fees: 0, employees: 0, others: 0, total: 0, received: 0, open: 0 };
   for (const i of items) for (const k of Object.keys(total) as (keyof typeof total)[]) total[k] += i[k];
-  return { items, total };
+  return { items, total, dueDates: days.map((d) => ({ date: String(d.date), clients: d.clients, total: d.total })) };
 }

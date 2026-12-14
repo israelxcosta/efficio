@@ -2890,4 +2890,6 @@ export interface ClientTotalsResponse {
     entries: number;
   }[];
   total: { fees: number; employees: number; others: number; total: number; received: number; open: number };
+  /** Every due date of the period (whatever `dueDate` asked): how many clients and how much, in order. */
+  dueDates: { date: string; clients: number; total: number }[];
 }

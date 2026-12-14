@@ -1053,7 +1053,13 @@ export const categoryReportQuerySchema = z.object({
 export type CategoryReportQuery = z.input<typeof categoryReportQuerySchema>;
 
 /** GET /reports/client-totals (14/12/2026): what was billed to each client in the period, by due date. */
-export const clientTotalsQuerySchema = z.object({ ...reportRange });
+export const clientTotalsQuerySchema = z
+  .object({
+    ...reportRange,
+    /** Only what is due on this day (owner, 14/12/2026: "filtro por data de vencimento"); inside the period. */
+    dueDate: isoDateSchema.optional(),
+  })
+  .refine((v) => !v.dueDate || (v.dueDate >= v.from && v.dueDate <= v.to), { message: 'Vencimento fora do período', path: ['dueDate'] });
 export type ClientTotalsQuery = z.input<typeof clientTotalsQuerySchema>;
 
 export const contactReportQuerySchema = z.object({
