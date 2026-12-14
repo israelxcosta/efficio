@@ -22,7 +22,7 @@ import {
   type TaskMemberRef,
 } from '@effinance/shared';
 import type { z } from 'zod';
-import { contacts, recurringTaskClients, recurringTasks, taskDepartments, tasks } from '../../db/schema';
+import { clientGroups, contacts, recurringTaskClients, recurringTaskGroups, recurringTasks, taskDepartments, tasks } from '../../db/schema';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { inChunks } from '../../lib/sql';
 import type { TaskContext } from './access';
@@ -161,6 +161,8 @@ function toRecurringTask(ctx: TaskContext, def: GenDef, month: MonthKey, shared:
     recurrence: shared.recurrences.get(row.id) ?? null,
     nextTaskId: shared.nextTasks.get(row.id) ?? null,
     regimes: row.regimes,
+    groupIds: def.groups.map((g) => g.id),
+    groups: def.groups,
     clientIds: [...def.included],
     excludedClientIds: [...def.excluded],
     startCompetence: row.startCompetence,
@@ -245,6 +247,7 @@ export async function listRecurring(ctx: TaskContext, q: RecurringQuery): Promis
     .filter((d) => !q.period || d.row.period === q.period)
     .filter((d) => !q.departmentId || d.row.departmentId === q.departmentId)
     .filter((d) => !q.regime || d.row.regimes.includes(q.regime))
+    .filter((d) => !q.groupId || d.groups.some((g) => g.id === q.groupId))
     .filter((d) => !q.assigneeId || d.row.defaultAssigneeId === q.assigneeId || assigneeDefs!.has(d.row.id))
     .filter((d) => !search || d.row.name.toLocaleLowerCase('pt-BR').includes(search));
   const shared = await loadShared(ctx, defs, month);
@@ -285,6 +288,13 @@ async function validate(ctx: TaskContext, input: RecurringInput) {
   if (input.categoryId) await getTaskCategoryOrThrow(ctx.db, ctx.workspaceId, input.categoryId);
   assertMember(ctx, input.assigneeId);
   await assertClients(ctx.db, ctx.workspaceId, [...input.clientIds, ...input.excludedClientIds]);
+  if (input.groupIds.length) {
+    const found = await ctx.db
+      .select({ id: clientGroups.id })
+      .from(clientGroups)
+      .where(and(eq(clientGroups.workspaceId, ctx.workspaceId), inArray(clientGroups.id, input.groupIds)));
+    if (found.length !== input.groupIds.length) throw new NotFoundError('Grupo não encontrado');
+  }
 }
 
 async function values(ctx: TaskContext, input: RecurringInput) {
@@ -306,6 +316,14 @@ async function values(ctx: TaskContext, input: RecurringInput) {
 }
 
 async function replaceLinks(ctx: TaskContext, id: string, input: RecurringInput) {
+  await ctx.db
+    .delete(recurringTaskGroups)
+    .where(and(eq(recurringTaskGroups.workspaceId, ctx.workspaceId), eq(recurringTaskGroups.recurringTaskId, id)));
+  if (input.groupIds.length) {
+    await ctx.db
+      .insert(recurringTaskGroups)
+      .values(input.groupIds.map((groupId) => ({ workspaceId: ctx.workspaceId, recurringTaskId: id, groupId })));
+  }
   await ctx.db
     .delete(recurringTaskClients)
     .where(and(eq(recurringTaskClients.workspaceId, ctx.workspaceId), eq(recurringTaskClients.recurringTaskId, id)));

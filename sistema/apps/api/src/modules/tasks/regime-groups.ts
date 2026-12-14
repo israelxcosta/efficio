@@ -376,7 +376,7 @@ function groupKeyOf(def: GenDef, regime: RegimeGroupRegime): string | null {
 async function setRegimes(ctx: TaskContext, def: GenDef, regimes: GenDef['row']['regimes']): Promise<RegimeGroupChange> {
   const current = monthKey(ctx.today);
   const removing = regimes.length < def.row.regimes.length;
-  const end = removing && regimes.length === 0 && def.included.size === 0 && isActive(def, current);
+  const end = removing && regimes.length === 0 && def.groups.length === 0 && def.included.size === 0 && isActive(def, current);
   // "Encerra em": the current competence (its start, when it starts later) — nothing from the next one.
   const endCompetence: MonthKey | null = end
     ? def.row.startCompetence > current

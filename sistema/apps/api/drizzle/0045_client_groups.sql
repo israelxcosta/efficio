@@ -54,4 +54,14 @@ ALTER TABLE "recurring_task_groups" ENABLE ROW LEVEL SECURITY;--> statement-brea
 ALTER TABLE "recurring_task_groups" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 DROP POLICY IF EXISTS "recurring_task_groups_tenant_isolation" ON "recurring_task_groups";--> statement-breakpoint
 CREATE POLICY "recurring_task_groups_tenant_isolation" ON "recurring_task_groups" USING ("workspace_id" = nullif(current_setting('app.workspace_id', true), '')::uuid) WITH CHECK ("workspace_id" = nullif(current_setting('app.workspace_id', true), '')::uuid);--> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE, DELETE ON "recurring_task_groups" TO effinance_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "recurring_task_groups" TO effinance_app;--> statement-breakpoint
+-- A client entering a group, or a group entering a recurring task, changes which occurrences exist: bump
+-- the generation version (as recurring_task_clients does, 0018). Leaving needs no generation (the sync cancels).
+DROP TRIGGER IF EXISTS "client_group_members_generation_bump_insert" ON "client_group_members";--> statement-breakpoint
+CREATE TRIGGER "client_group_members_generation_bump_insert" AFTER INSERT ON "client_group_members"
+  REFERENCING NEW TABLE AS changed FOR EACH STATEMENT
+  EXECUTE FUNCTION "public"."task_generation_bump_links"();--> statement-breakpoint
+DROP TRIGGER IF EXISTS "recurring_task_groups_generation_bump_insert" ON "recurring_task_groups";--> statement-breakpoint
+CREATE TRIGGER "recurring_task_groups_generation_bump_insert" AFTER INSERT ON "recurring_task_groups"
+  REFERENCING NEW TABLE AS changed FOR EACH STATEMENT
+  EXECUTE FUNCTION "public"."task_generation_bump_links"();

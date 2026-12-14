@@ -106,3 +106,110 @@ describe('cadastro de grupos', () => {
     expect((await ana.del(`/client-groups/${g.body.id}`)).status).toBe(204);
   });
 });
+
+/** Occurrences of the recurring task by client: { clientId → statuses }. */
+async function occurrences(recurringTaskId: string): Promise<Map<string, string[]>> {
+  const rows = (await admin().execute(
+    sql`select client_id, status from tasks where recurring_task_id = ${recurringTaskId} order by competence`,
+  )) as unknown as { client_id: string; status: string }[];
+  const out = new Map<string, string[]>();
+  for (const r of rows) out.set(r.client_id, [...(out.get(r.client_id) ?? []), r.status]);
+  return out;
+}
+
+const live = (statuses: string[] | undefined) => (statuses ?? []).filter((s) => s !== 'canceled');
+
+describe('recorrentes por grupo', () => {
+  it('recorrente só com grupo gera para os clientes ativos do grupo', async () => {
+    const { ana, departmentId } = await office();
+    const [c1, c2, out] = [await createClient(ana), await createClient(ana), await createClient(ana)];
+    const g = await ana.post('/client-groups', { name: 'Folha', clientIds: [c1, c2] });
+    const r = await recurring(ana, departmentId, { groupIds: [g.body.id] });
+    const occ = await occurrences(r.id);
+    expect(live(occ.get(c1)).length).toBeGreaterThan(0);
+    expect(live(occ.get(c2)).length).toBeGreaterThan(0);
+    expect(occ.has(out)).toBe(false);
+  });
+
+  it('cliente que entra no grupo ganha as ocorrências "A fazer"; o que sai perde as "A fazer"', async () => {
+    const { ana, departmentId } = await office();
+    const [c1, c2] = [await createClient(ana), await createClient(ana)];
+    const g = await ana.post('/client-groups', { name: 'Folha', clientIds: [c1] });
+    const r = await recurring(ana, departmentId, { groupIds: [g.body.id] });
+    expect((await occurrences(r.id)).has(c2)).toBe(false);
+    expect((await ana.put(`/client-groups/${g.body.id}`, { name: 'Folha', clientIds: [c1, c2] })).status).toBe(200);
+    expect(live((await occurrences(r.id)).get(c2)).every((s) => s === 'todo')).toBe(true);
+    expect(live((await occurrences(r.id)).get(c2)).length).toBeGreaterThan(0);
+    expect((await ana.put(`/client-groups/${g.body.id}`, { name: 'Folha', clientIds: [c2] })).status).toBe(200);
+    expect(live((await occurrences(r.id)).get(c1))).toEqual([]);
+  });
+
+  it('ocorrência em andamento não muda quando o cliente sai do grupo', async () => {
+    const { ana, departmentId } = await office();
+    const c1 = await createClient(ana);
+    const g = await ana.post('/client-groups', { name: 'Folha', clientIds: [c1] });
+    const r = await recurring(ana, departmentId, { groupIds: [g.body.id] });
+    const [first] = (await admin().execute(
+      sql`select id from tasks where recurring_task_id = ${r.id} and client_id = ${c1} order by competence limit 1`,
+    )) as unknown as { id: string }[];
+    expect((await ana.patch(`/tasks/${first!.id}/status`, { status: 'in_progress' })).status).toBe(200);
+    await ana.put(`/client-groups/${g.body.id}`, { name: 'Folha', clientIds: [] });
+    expect(live((await occurrences(r.id)).get(c1))).toEqual(['in_progress']);
+  });
+
+  it('exceção vence o grupo', async () => {
+    const { ana, departmentId } = await office();
+    const [c1, c2] = [await createClient(ana), await createClient(ana)];
+    const g = await ana.post('/client-groups', { name: 'Folha', clientIds: [c1, c2] });
+    const r = await recurring(ana, departmentId, { groupIds: [g.body.id], excludedClientIds: [c2] });
+    const occ = await occurrences(r.id);
+    expect(live(occ.get(c1)).length).toBeGreaterThan(0);
+    expect(live(occ.get(c2))).toEqual([]);
+  });
+
+  it('cliente em dois grupos da mesma recorrente e escolhido à mão → uma ocorrência só', async () => {
+    const { ana, departmentId } = await office();
+    const c1 = await createClient(ana);
+    const g1 = await ana.post('/client-groups', { name: 'Folha', clientIds: [c1] });
+    const g2 = await ana.post('/client-groups', { name: 'Comércio', clientIds: [c1] });
+    const r = await recurring(ana, departmentId, { groupIds: [g1.body.id, g2.body.id], clientIds: [c1], regimes: ['simples_nacional'] });
+    const counts = (await admin().execute(
+      sql`select competence, count(*)::int as n from tasks where recurring_task_id = ${r.id} and client_id = ${c1} group by competence`,
+    )) as unknown as { n: number }[];
+    expect(counts.length).toBeGreaterThan(0);
+    expect(counts.every((c) => c.n === 1)).toBe(true);
+  });
+
+  it('cliente inativo ou com contrato futuro no grupo → nada gerado', async () => {
+    const { ana, departmentId } = await office();
+    const inactive = await createClient(ana);
+    expect((await ana.post(`/clients/${inactive}/inactivate`, { date: '2025-06-30', reason: 'contract_end' })).status).toBe(200);
+    const future = await createClient(ana, { contractStartDate: '2028-01-10' });
+    const g = await ana.post('/client-groups', { name: 'Folha', clientIds: [inactive, future] });
+    const r = await recurring(ana, departmentId, { groupIds: [g.body.id] });
+    const occ = await occurrences(r.id);
+    expect(live(occ.get(inactive))).toEqual([]);
+    expect(live(occ.get(future))).toEqual([]);
+  });
+
+  it('groupId de outro escritório na recorrente → 404', async () => {
+    const { ana, departmentId } = await office();
+    const eve = await registerUser(app, 'Eve Outra');
+    const foreign = await eve.post('/client-groups', { name: 'Dela' });
+    const res = await ana.post('/tasks/recurring', { name: 'DCTFWeb', departmentId, assigneeId: ana.userId, dueDay: 15, regimes: [], groupIds: [foreign.body.id] });
+    expect(res.status).toBe(404);
+    expect((await admin().execute(sql`select 1 from recurring_task_groups where group_id = ${foreign.body.id}`)) as unknown as unknown[]).toEqual([]);
+  });
+
+  it('GET /tasks/recurring?groupId=… lista só as recorrentes do grupo; GET /tasks/recurring/:id traz groupIds e groups', async () => {
+    const { ana, departmentId } = await office();
+    const g = await ana.post('/client-groups', { name: 'Empresas com empregados', clientIds: [await createClient(ana)] });
+    const withGroup = await recurring(ana, departmentId, { groupIds: [g.body.id] });
+    await recurring(ana, departmentId, { regimes: ['mei'] });
+    const list = await ana.get(`/tasks/recurring?groupId=${g.body.id}`);
+    expect(list.status).toBe(200);
+    expect(list.body.items.map((r: { id: string }) => r.id)).toEqual([withGroup.id]);
+    const one = await ana.get(`/tasks/recurring/${withGroup.id}`);
+    expect(one.body).toMatchObject({ groupIds: [g.body.id], groups: [{ id: g.body.id, name: 'Empresas com empregados' }] });
+  });
+});

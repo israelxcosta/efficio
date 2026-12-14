@@ -43,7 +43,10 @@ import {
 } from '@effinance/shared';
 import {
   contacts,
+  clientGroupMembers,
+  clientGroups,
   recurringTaskClients,
+  recurringTaskGroups,
   recurringTasks,
   taskEvents,
   taskGenerationMarks,
@@ -87,6 +90,9 @@ export interface GenDef {
   row: RecurringTaskRow;
   included: Set<string>;
   excluded: Set<string>;
+  /** Groups of companies it targets (ordered by name) and their members, resolved now (migration 0045). */
+  groups: { id: string; name: string }[];
+  groupMembers: Set<string>;
 }
 
 export interface GenClient {
@@ -133,7 +139,11 @@ export function clientActiveIn(client: GenClient, competence: MonthKey, referenc
 
 export function appliesTo(def: GenDef, client: GenClient): boolean {
   if (def.excluded.has(client.id)) return false;
-  return def.included.has(client.id) || (client.taxRegime !== null && def.row.regimes.includes(client.taxRegime));
+  return (
+    def.included.has(client.id) ||
+    def.groupMembers.has(client.id) ||
+    (client.taxRegime !== null && def.row.regimes.includes(client.taxRegime))
+  );
 }
 
 export function defActiveIn(row: Pick<RecurringTaskRow, 'startCompetence' | 'endCompetence'>, competence: MonthKey): boolean {
@@ -171,14 +181,46 @@ export async function loadDefs(
   ]);
   // Grouped once (a filter per recurring task would be recurring tasks × links on every read).
   const byDef = groupBy(links, (l) => l.id);
+  const groupsByDef = await loadDefGroups(ctx, ids);
   return rows.map((row) => {
     const own = byDef.get(row.id) ?? [];
+    const groups = groupsByDef.get(row.id) ?? { groups: [], members: new Set<string>() };
     return {
       row,
       included: new Set(own.filter((l) => l.mode === 'include').map((l) => l.clientId)),
       excluded: new Set(own.filter((l) => l.mode === 'exclude').map((l) => l.clientId)),
+      groups: groups.groups,
+      groupMembers: groups.members,
     };
   });
+}
+
+/** Groups of companies of each recurring task (all, or these ids) with their members, in two queries. */
+async function loadDefGroups(
+  ctx: Pick<TaskContext, 'db' | 'workspaceId'>,
+  ids?: readonly string[],
+): Promise<Map<string, { groups: { id: string; name: string }[]; members: Set<string> }>> {
+  const links = await ctx.db
+    .select({ defId: recurringTaskGroups.recurringTaskId, id: clientGroups.id, name: clientGroups.name })
+    .from(recurringTaskGroups)
+    .innerJoin(clientGroups, and(eq(clientGroups.workspaceId, recurringTaskGroups.workspaceId), eq(clientGroups.id, recurringTaskGroups.groupId)))
+    .where(and(eq(recurringTaskGroups.workspaceId, ctx.workspaceId), ids ? inArray(recurringTaskGroups.recurringTaskId, [...ids]) : undefined))
+    .orderBy(sql`lower(${clientGroups.name})`, asc(clientGroups.id));
+  const out = new Map<string, { groups: { id: string; name: string }[]; members: Set<string> }>();
+  if (links.length === 0) return out;
+  const groupIds = [...new Set(links.map((l) => l.id))];
+  const members = await ctx.db
+    .select({ groupId: clientGroupMembers.groupId, clientId: clientGroupMembers.clientId })
+    .from(clientGroupMembers)
+    .where(and(eq(clientGroupMembers.workspaceId, ctx.workspaceId), inArray(clientGroupMembers.groupId, groupIds)));
+  const membersOf = groupBy(members, (m) => m.groupId);
+  for (const l of links) {
+    const entry = out.get(l.defId) ?? { groups: [], members: new Set<string>() };
+    entry.groups.push({ id: l.id, name: l.name });
+    for (const m of membersOf.get(l.id) ?? []) entry.members.add(m.clientId);
+    out.set(l.defId, entry);
+  }
+  return out;
 }
 
 export async function loadClients(ctx: Pick<TaskContext, 'db' | 'workspaceId'>): Promise<GenClient[]> {
