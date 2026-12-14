@@ -1757,6 +1757,9 @@ export interface RecurringTask {
   /** A task's recurrence: the task to open — the next open occurrence, else the last one. Null for the registry's. */
   nextTaskId: string | null;
   regimes: TaxRegime[];
+  /** Groups of companies it applies to (ids, and with names ordered by name). */
+  groupIds: string[];
+  groups: { id: string; name: string }[];
   clientIds: string[];
   excludedClientIds: string[];
   startCompetence: MonthKey;
@@ -2812,12 +2815,28 @@ export interface ServiceAdjustmentResponse {
 }
 
 /** GET /tasks/registry-report — the active clients' registration, organized (replaces "Cadastro incompleto"). */
+/** A group of companies (Cadastros › Grupos de empresas). */
+export interface ClientGroup {
+  id: string;
+  name: string;
+  clientIds: string[];
+  clientCount: number;
+  /** Recurring tasks not ended that target it. */
+  recurringCount: number;
+}
+
+export interface ClientGroupListResponse {
+  data: ClientGroup[];
+}
+
 export interface RegistryReportResponse {
   active: number;
   /** Clients without any pending item. */
   complete: number;
   pendings: { key: import('./constants').RegistryPending; count: number }[];
   byRegime: { regime: import('./constants').TaxRegime; count: number }[];
+  /** Active clients per group of companies (ordered by name). */
+  byGroup: { id: string; name: string; count: number }[];
   items: {
     client: { id: string; name: string; document: string | null; taxRegime: import('./constants').TaxRegime };
     missing: import('./constants').RegistryPending[];

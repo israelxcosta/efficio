@@ -1455,15 +1455,17 @@ export const recurringTaskInputSchema = z
       .max(MAX_REFERENCE_OFFSET, { message: `Use de 0 a ${MAX_REFERENCE_OFFSET} meses` })
       .default(1),
     regimes: z.array(z.enum(TAX_REGIMES)).max(TAX_REGIMES.length).default([]),
+    /** Groups of companies (Cadastros › Grupos de empresas): their members, resolved at generation. */
+    groupIds: z.array(idSchema).max(200).default([]),
     clientIds: z.array(idSchema).max(5000).default([]),
-    /** Clients of the chosen regimes that do not have this obligation. */
+    /** Clients of the chosen regimes and groups that do not have this obligation. */
     excludedClientIds: z.array(idSchema).max(5000).default([]),
     startCompetence: monthKeySchema.nullish().transform((v) => v ?? null),
     endCompetence: monthKeySchema.nullish().transform((v) => v ?? null),
   })
   .superRefine((v, ctx) => {
-    if (v.regimes.length === 0 && v.clientIds.length === 0) {
-      ctx.addIssue({ code: 'custom', path: ['regimes'], message: 'Escolha ao menos um regime ou cliente' });
+    if (v.regimes.length === 0 && v.groupIds.length === 0 && v.clientIds.length === 0) {
+      ctx.addIssue({ code: 'custom', path: ['regimes'], message: 'Escolha ao menos um regime, grupo ou cliente' });
     }
     if (v.period === 'weekly') {
       if (v.dueDay > 7) ctx.addIssue({ code: 'custom', path: ['dueDay'], message: 'Escolha o dia da semana' });
@@ -1484,6 +1486,7 @@ export const recurringTaskInputSchema = z
     dueMonth: v.period === 'monthly' || v.period === 'weekly' ? null : v.dueMonth,
     referenceOffset: v.period === 'weekly' ? 0 : v.referenceOffset,
     regimes: [...new Set(v.regimes)],
+    groupIds: [...new Set(v.groupIds)],
     clientIds: [...new Set(v.clientIds)],
     excludedClientIds: [...new Set(v.excludedClientIds)],
   }));
@@ -1504,6 +1507,8 @@ export const recurringTaskQuerySchema = z.object({
   /** Default responsible, or the responsible of any client in the month. */
   assigneeId: idSchema.optional(),
   regime: z.enum(TAX_REGIMES).optional(),
+  /** Only the recurring tasks of this group of companies. */
+  groupId: idSchema.optional(),
   /** active = no end or ending in the current competence or later; ended = ended before it. */
   status: z.enum(['active', 'ended', 'all']).default('active'),
 });
@@ -1821,6 +1826,18 @@ const { notes: _addressNotes, ...addressOnly } = addressFields;
  * absent, keep what is stored. The collective agreement cycles are NOT here: they have their own
  * request (`PUT /unions/:id/conventions`), so saving the registry can never erase them.
  */
+/**
+ * Group of companies (owner, 14/12/2026): a name and the clients in it. Recurring tasks target groups
+ * like tax regimes (`recurringTaskInputSchema.groupIds`); PUT replaces the name and the members.
+ */
+export const clientGroupInputSchema = z
+  .object({
+    name: z.string().trim().min(1, { message: 'Informe o nome do grupo' }).max(100, { message: 'Máximo de 100 caracteres' }),
+    clientIds: z.array(idSchema).max(5000).default([]),
+  })
+  .transform((v) => ({ ...v, clientIds: [...new Set(v.clientIds)] }));
+export type ClientGroupInput = z.input<typeof clientGroupInputSchema>;
+
 export const unionInputSchema = z.object({
   /** Razão social. */
   name: z.string().trim().min(1, { message: 'Informe o nome do sindicato.' }).max(200, { message: 'Máximo de 200 caracteres' }),
