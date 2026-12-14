@@ -2,7 +2,7 @@
 // the system connection and check membership/role explicitly.
 
 import { seedTaskCategories } from '../tasks/default-categories';
-import { and, asc, count, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import {
   BILLING_ENABLED,
   effectivePermissions,
@@ -33,6 +33,7 @@ import {
 import type { DbExecutor } from '../../db/client';
 import {
   auditLogs,
+  emailLog,
   subscriptions,
   userPhotos,
   users,
@@ -552,13 +553,69 @@ function pendingInvitesWhere(workspaceId: string) {
   );
 }
 
+/** Expired invites stay listed this long (to send again), then only a new invite brings the person. */
+export const EXPIRED_INVITE_LISTED_MS = 30 * DAY_MS;
+
+/**
+ * Invites not accepted yet — pending, and expired in the last 30 days (owner, 14/12/2026: "Reenviar") —
+ * with how their last e-mail went (email_log, `ref = invite:<id>`).
+ */
 export async function listInvites(db: DbExecutor, access: Access): Promise<Invite[]> {
   const rows = await db
     .select()
     .from(workspaceInvites)
-    .where(pendingInvitesWhere(access.workspaceId))
+    .where(
+      and(
+        eq(workspaceInvites.workspaceId, access.workspaceId),
+        isNull(workspaceInvites.acceptedAt),
+        gt(workspaceInvites.expiresAt, new Date(Date.now() - EXPIRED_INVITE_LISTED_MS)),
+      ),
+    )
     .orderBy(desc(workspaceInvites.createdAt));
-  return rows.map((r) => toInvite(r));
+  if (rows.length === 0) return [];
+  const mails = await db
+    .selectDistinctOn([emailLog.ref], { ref: emailLog.ref, status: emailLog.status, error: emailLog.lastError, at: emailLog.updatedAt })
+    .from(emailLog)
+    .where(
+      and(
+        eq(emailLog.workspaceId, access.workspaceId),
+        eq(emailLog.kind, 'invite'),
+        inArray(emailLog.ref, rows.map((r) => `invite:${r.id}`)),
+      ),
+    )
+    .orderBy(emailLog.ref, desc(emailLog.createdAt));
+  const byRef = new Map(mails.map((m) => [m.ref, m]));
+  return rows.map((r) => {
+    const mail = byRef.get(`invite:${r.id}`);
+    return { ...toInvite(r), delivery: mail ? { status: mail.status, error: mail.error, at: mail.at.toISOString() } : null };
+  });
+}
+
+/** Every invite e-mail counts against the same hourly cap (spam through our sender). */
+async function assertInviteBudget(db: DbExecutor, workspaceId: string): Promise<void> {
+  const [sent] = await db
+    .select({ n: count() })
+    .from(auditLogs)
+    .where(and(eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.action, INVITED_ACTION), gt(auditLogs.createdAt, sql`now() - interval '1 hour'`)));
+  if ((sent?.n ?? 0) >= MAX_INVITES_PER_HOUR) {
+    throw new TooManyRequestsError('Muitos convites enviados na última hora. Tente novamente mais tarde.');
+  }
+}
+
+/**
+ * "Reenviar" (owner, 14/12/2026): an invite not accepted yet gets a new link (the old one stops working)
+ * and 7 more days; same person, role and modules. The caller sends the e-mail.
+ */
+export async function resendInvite(db: DbExecutor, access: Access, id: string): Promise<{ invite: Invite; token: string }> {
+  await assertInviteBudget(db, access.workspaceId);
+  const token = randomToken();
+  const [row] = await db
+    .update(workspaceInvites)
+    .set({ tokenHash: await sha256Hex(token), expiresAt: new Date(Date.now() + INVITE_TTL_MS) })
+    .where(and(eq(workspaceInvites.id, id), eq(workspaceInvites.workspaceId, access.workspaceId), isNull(workspaceInvites.acceptedAt)))
+    .returning();
+  if (!row) throw new NotFoundError('Convite não encontrado');
+  return { invite: toInvite(row), token };
 }
 
 async function assertMemberSlot(db: DbExecutor, workspaceId: string, kind: WorkspaceKind, extra: number) {
@@ -590,19 +647,7 @@ export async function createInvite(
   if (existing) throw new ConflictError('Esta pessoa já participa do espaço');
 
   // Every invite sends an e-mail with a name the owner chose: cap them (spam through our sender).
-  const [sent] = await db
-    .select({ n: count() })
-    .from(auditLogs)
-    .where(
-      and(
-        eq(auditLogs.workspaceId, access.workspaceId),
-        eq(auditLogs.action, INVITED_ACTION),
-        gt(auditLogs.createdAt, sql`now() - interval '1 hour'`),
-      ),
-    );
-  if ((sent?.n ?? 0) >= MAX_INVITES_PER_HOUR) {
-    throw new TooManyRequestsError('Muitos convites enviados na última hora. Tente novamente mais tarde.');
-  }
+  await assertInviteBudget(db, access.workspaceId);
 
   // A new invite to the same e-mail replaces the pending one.
   await db

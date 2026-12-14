@@ -28,6 +28,7 @@ import { ApiRequestError } from '@/lib/api';
 import { toastError } from '@/lib/notify';
 import { cn } from '@/lib/utils';
 import { MemberAvatar } from '@/components/ui/member-avatar';
+import { inviteDeliveryBadge } from '../invite-delivery';
 import { adjustmentSummary, keysBlockingRemoval, memberAccessLine, type AdjustableRole } from '../member-access';
 import { IncludePersonSheet } from '../include-person-sheet';
 import { MemberAccessSheet, useMemberAccessParam } from '../member-access-sheet';
@@ -44,6 +45,7 @@ import {
   useMembers,
   useRemoveMember,
   useRenameWorkspace,
+  useResendInvite,
   useRevokeInvite,
   useSetMemberDailyDigest,
   useUpdateMemberRole,
@@ -407,7 +409,7 @@ function InvitesCard() {
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {invites.data.map((inv) => (
-              <InviteRow key={inv.id} invite={inv} revoking={revoke.isPending} onRevoke={async () => {
+              <InviteRow key={inv.id} invite={inv} revoking={revoke.isPending} onLink={setLastUrl} onRevoke={async () => {
                 try {
                   await revoke.mutateAsync(inv.id);
                   toast.success('Convite revogado');
@@ -423,8 +425,10 @@ function InvitesCard() {
   );
 }
 
-function InviteRow({ invite, onRevoke, revoking }: { invite: Invite; onRevoke: () => void; revoking: boolean }) {
+function InviteRow({ invite, onRevoke, revoking, onLink }: { invite: Invite; onRevoke: () => void; revoking: boolean; onLink: (url: string) => void }) {
   const expired = new Date(invite.expiresAt).getTime() < Date.now();
+  const delivery = inviteDeliveryBadge(invite.delivery);
+  const resend = useResendInvite();
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
       <div className="min-w-0 flex-1">
@@ -433,9 +437,29 @@ function InviteRow({ invite, onRevoke, revoking }: { invite: Invite; onRevoke: (
           {invite.name ? `${invite.email} · ` : ''}
           {ROLE_LABELS[invite.role]} · {expired ? 'expirou em' : 'expira em'} {formatDateTime(invite.expiresAt)}
         </p>
+        {delivery?.tone === 'danger' && delivery.title ? <p className="mt-0.5 truncate text-mini text-danger" title={delivery.title}>{delivery.title}</p> : null}
       </div>
       {expired ? <Badge tone="warning">Expirado</Badge> : null}
+      {delivery ? <Badge tone={delivery.tone}>{delivery.label}</Badge> : null}
       {invite.inviteUrl ? <CopyLinkButton url={invite.inviteUrl} /> : null}
+      <Button
+        variant="outline"
+        size="sm"
+        loading={resend.isPending}
+        onClick={async () => {
+          try {
+            const sent = await resend.mutateAsync(invite.id);
+            if (sent.inviteUrl) {
+              onLink(sent.inviteUrl);
+              toast.success('Convite renovado. Copie o link e envie para a pessoa.');
+            } else toast.success(`Convite reenviado para ${sent.email}`);
+          } catch (error) {
+            toastError(error);
+          }
+        }}
+      >
+        <Mail /> Reenviar
+      </Button>
       <Button variant="ghost" size="sm" disabled={revoking} onClick={onRevoke}>
         Revogar
       </Button>

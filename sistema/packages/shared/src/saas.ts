@@ -283,6 +283,11 @@ export interface Invite {
   expiresAt: string;
   /** Present in development / when e-mail delivery is disabled, so the link can be shared manually. */
   inviteUrl?: string;
+  /**
+   * How the last invite e-mail went (email_log, owner 14/12/2026): `sent`, `retrying`, `failed` (with the
+   * reason) or `sending`. Null when no e-mail was recorded (older invites).
+   */
+  delivery?: { status: import('./email-log').EmailStatus; error: string | null; at: string } | null;
 }
 
 export interface InvitePreview {

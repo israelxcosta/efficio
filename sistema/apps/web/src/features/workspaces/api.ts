@@ -146,6 +146,15 @@ export function useRevokeInvite() {
   });
 }
 
+/** "Reenviar": new link and 7 more days for an invite not accepted yet (owner, 14/12/2026). */
+export function useResendInvite() {
+  const invalidate = useInvalidateMembers();
+  return useMutation({
+    mutationFn: (id: string) => api<Invite>(`/workspaces/current/invites/${id}/resend`, { method: 'POST' }),
+    onSuccess: invalidate,
+  });
+}
+
 export function useInvitePreview(token: string) {
   return useQuery({
     queryKey: qk.invitePreview(token),

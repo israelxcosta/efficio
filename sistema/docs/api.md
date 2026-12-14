@@ -624,8 +624,9 @@ Uma instância da API com PostgreSQL e Caddy na mesma máquina (kit em `deploy/`
 | GET | `/api/workspaces/current/members/:userId/permissions` | — | `MemberPermissions` (`members`; fase 3) |
 | PUT | `/api/workspaces/current/members/:userId/permissions` | `memberPermissionsInputSchema` (`role?`, `overrides`) | `MemberPermissions` (`members`; 402 sem assinatura; fase 3) |
 | DELETE | `/api/workspaces/current/members/:userId` | `memberRemovalQuerySchema` (`?replacementId=`) | 204 (`members` remove; membro pode sair). Remover outra pessoa exige ter **todas** as chaves efetivas dela (ninguém revoga o que não tem; o proprietário tem todas): senão 403 `details: { keys: PermissionKey[] }` com as chaves que faltam ("Você não pode remover quem tem uma permissão que você não tem: …"). Com tarefas abertas/recorrentes/etapas no nome dele e sem `replacementId`: 409 `details: MemberHandoverCounts` (migração 0024) |
-| GET | `/api/workspaces/current/invites` | — | `Invite[]` (`members`) |
+| GET | `/api/workspaces/current/invites` | — | `Invite[]` (`members`): não aceitos, pendentes e expirados há até 30 dias, com `delivery` (situação do último e-mail: `sent`, `retrying`, `failed` com o motivo, `sending`) |
 | POST | `/api/workspaces/current/invites` | `inviteInputSchema` | `Invite` (201, `members`; o papel convidado não pode dar o que quem convida não tem) |
+| POST | `/api/workspaces/current/invites/:id/resend` | — | `Invite` (`members`): link novo (o antigo deixa de valer), mais 7 dias, mesmo papel e módulos; conta no limite de 20 convites por hora; convite aceito ou de outro escritório → 404 |
 | DELETE | `/api/workspaces/current/invites/:id` | — | 204 (`members`) |
 | GET | `/api/invites/:token` | — | `InvitePreview` (público) |
 | POST | `/api/invites/:token/accept` | — | `MeResponse` (e-mail do convite = e-mail logado) |

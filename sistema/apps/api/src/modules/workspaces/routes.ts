@@ -1,6 +1,7 @@
 // Workspaces, members, invites, export and audit. Shared by the API and the browser demo, so it
 // relies only on app decorations (db, platform, authenticate, switchSession), never on env.
 
+import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
@@ -19,6 +20,7 @@ import {
   memberRoleSchema,
   workspaceInputSchema,
   workspaceUpdateSchema,
+  type Invite,
 } from '@effinance/shared';
 import { audit } from '../../lib/audit';
 import { ForbiddenError, ValidationError } from '../../lib/errors';
@@ -49,6 +51,7 @@ import {
   getUserRow,
   INVITE_TTL_MS,
   inviteUrl,
+  resendInvite,
   listAudit,
   listInvites,
   listMembers,
@@ -257,6 +260,14 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
     assertPermission(req.access, 'members');
     assertSubscriptionAllowsWrite(req.access);
     const { invite, token } = await createInvite(app.db, req.access, req.body);
+    const url = await sendInviteEmail(req, invite, token);
+    await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role, overrides: normalizePermissionOverrides(invite.role, req.body.overrides ?? {}) } });
+    // Without real e-mail delivery the owner shares the link by hand.
+    return reply.code(201).send(app.platform.mailer.delivers ? invite : { ...invite, inviteUrl: url });
+  });
+
+  /** The invite e-mail (new invite or "Reenviar"); returns the link. A failure reaches the screen. */
+  async function sendInviteEmail(req: FastifyRequest, invite: Invite, token: string): Promise<string> {
     const url = inviteUrl(app.platform.appUrl, token);
     const me = await getUserRow(app.db, req.userId);
     const email: InviteEmailInput = {
@@ -274,10 +285,23 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
       html: inviteEmailHtml(email),
       meta: { kind: 'invite', workspaceId: req.workspaceId, ref: `invite:${invite.id}` },
     });
-    await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role, overrides: normalizePermissionOverrides(invite.role, req.body.overrides ?? {}) } });
-    // Without real e-mail delivery the owner shares the link by hand.
-    return reply.code(201).send(app.platform.mailer.delivers ? invite : { ...invite, inviteUrl: url });
-  });
+    return url;
+  }
+
+  // "Reenviar" (owner, 14/12/2026): new link and 7 more days for an invite not accepted yet. It counts
+  // against the hourly cap of invites (audited as an invite, `resent: true`).
+  app.post(
+    '/current/invites/:id/resend',
+    { schema: { params: z.object({ id: idSchema }) }, config: rateLimited(app.platform, 30, '1 hour') },
+    async (req) => {
+      assertPermission(req.access, 'members');
+      assertSubscriptionAllowsWrite(req.access);
+      const { invite, token } = await resendInvite(app.db, req.access, req.params.id);
+      await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role, resent: true } });
+      const url = await sendInviteEmail(req, invite, token);
+      return app.platform.mailer.delivers ? invite : { ...invite, inviteUrl: url };
+    },
+  );
 
   app.delete('/current/invites/:id', { schema: { params: z.object({ id: idSchema }) } }, async (req, reply) => {
     assertPermission(req.access, 'members');
