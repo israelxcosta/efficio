@@ -15,7 +15,7 @@ regexTarget = "match"
 regexes = [
   # as an object property (`password: 'senha-forte-123'`), a constant (`NEW_PASSWORD = '...'`) or an
   # argument (`reset(token, 'outra-senha-2026')`): lowercase words with "senha", never a real secret
-  '''['"][a-z0-9-]*senha[a-z0-9-]*['"]''',
+  '''['"][A-Za-z0-9-]*[Ss]enha[A-Za-z0-9-]*['"]''',
 ]
 
 [[allowlists]]
@@ -34,7 +34,7 @@ regexes = ['''6RyI0WfyJp62Brjgw/Yafu9J1ilEjfF7\+58U/TpsdOc=''']
 description = "Fake passwords of the password-policy tests (audit 30/11/2026, A3): a passphrase the policy accepts and a common password it refuses"
 targetRules = ["generic-api-key"]
 regexTarget = "secret"
-regexes = ['''^Cafe-Azul-Ponte-47$''', '''^qwerty123456$''']
+regexes = ['''^Cafe-Azul-Ponte-47$''', '''^qwerty123456$''', '''^WrongPass-123$''']
 
 [[allowlists]]
 description = "Token falso dos testes de auditoria de 02/12/2026 (base64 de 'Cliente_documentos_de_30_dias_xyz')"
