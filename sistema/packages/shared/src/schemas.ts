@@ -6,6 +6,7 @@ import {
   ACCOUNT_TYPES,
   BANK_CODES,
   BOLETO_ISSUERS,
+  BOLETO_STATUSES,
   CARD_BRANDS,
   CATEGORY_TYPES,
   CLIENT_CREDENTIAL_FIELDS,
@@ -2115,6 +2116,16 @@ function checkBoletoPeriod(v: { from: string; to: string }, ctx: z.RefinementCtx
 /** GET /boletos/preview: open receivables due in [from, to], grouped by client and due date. */
 export const boletoPreviewQuerySchema = z.object(boletoPeriod).superRefine(checkBoletoPeriod);
 export type BoletoPreviewQuery = z.input<typeof boletoPreviewQuerySchema>;
+
+/** GET /boletos: the issued boletos (newest first), filtered by status, due date range and client; 50 per page. */
+export const boletoListQuerySchema = z.object({
+  status: z.enum(BOLETO_STATUSES).optional(),
+  from: isoDateSchema.optional(),
+  to: isoDateSchema.optional(),
+  clientId: idSchema.optional(),
+  page: z.coerce.number().int().min(1).default(1),
+});
+export type BoletoListQuery = z.input<typeof boletoListQuerySchema>;
 
 /** POST /boletos/remessa: the groups (`clientId:dueDate`) picked in the preview, for the same period and clients. `keys` may be empty: a remessa that only carries pending baixas. */
 export const generateRemessaSchema = z

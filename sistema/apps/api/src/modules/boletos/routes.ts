@@ -2,7 +2,7 @@
 // settings also needs `office`. Mounted outside lib/tenant-routes (lib/tenant-scope.ts); shared with the demo.
 
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { billingSettingsInputSchema, boletoPreviewQuerySchema, generateRemessaSchema } from '@effinance/shared';
+import { billingSettingsInputSchema, boletoListQuerySchema, boletoPreviewQuerySchema, generateRemessaSchema } from '@effinance/shared';
 import { audit } from '../../lib/audit';
 import { financeOnly } from '../../lib/finance-access';
 import { requirePermission } from '../../lib/permissions';
@@ -10,7 +10,7 @@ import { requestContext } from '../../lib/request-context';
 import { runScoped, type ScopedContext } from '../../lib/scoped-context';
 import { inTenant, tenantGuards } from '../../lib/tenant-scope';
 import { idParams } from '../common/params';
-import { generateRemessa, getBoletoFile, previewBoletos, type BoletoCtx } from './service';
+import { generateRemessa, getBoletoFile, listBoletos, previewBoletos, requestCancel, type BoletoCtx } from './service';
 import { changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
 
 export const BILLING_SETTINGS_AUDIT_ACTION = 'billing_settings.updated';
@@ -43,6 +43,21 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
     runScoped(app.db, req, (ctx: ScopedContext) => fn({ ...ctx, workspaceName: req.access.workspaceName }));
 
   app.get('/preview', { schema: { querystring: boletoPreviewQuerySchema } }, async (req) => run(req, (ctx) => previewBoletos(ctx, req.query)));
+
+  app.get('/', { schema: { querystring: boletoListQuerySchema } }, async (req) => run(req, (ctx) => listBoletos(ctx, req.query)));
+
+  app.post('/:id/cancel', { schema: { params: idParams } }, async (req) => {
+    const result = await run(req, (ctx) => requestCancel(ctx, req.params.id));
+    await audit(app.db, {
+      ...requestContext(req),
+      action: 'boletos.cancel_requested',
+      workspaceId: req.workspaceId,
+      userId: req.userId,
+      entity: 'boleto',
+      entityId: result.id,
+    });
+    return result;
+  });
 
   app.post('/remessa', { schema: { body: generateRemessaSchema } }, async (req, reply) => {
     const result = await run(req, (ctx) => generateRemessa(ctx, req.body));

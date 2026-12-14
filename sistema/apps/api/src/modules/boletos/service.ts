@@ -1,27 +1,32 @@
 // Boletos Bradesco em lote: the preview (open receivables by client and due date) and the remessa file.
 // No Node-only imports: the browser demo runs this module.
 
-import { and, asc, between, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
+import { and, asc, between, desc, eq, gte, inArray, isNull, lte, notExists, sql } from 'drizzle-orm';
 import {
+  boletoListQuerySchema,
   boletoPreviewQuerySchema,
   generateRemessaSchema,
+  type Boleto,
+  type BoletoListResponse,
   type BoletoPreview,
   type BoletoPreviewResponse,
   type BoletoProblem,
   type GenerateRemessaResponse,
 } from '@effinance/shared';
 import type { z } from 'zod';
+import type { DbExecutor } from '../../db/client';
 import { boletoFiles, boletoItems, boletos, billingSettings, contacts, offices, transactions } from '../../db/schema';
 import { groupBy } from '../../lib/collections';
 import { sha256Hex } from '../../lib/crypto/encoding';
 import { ValidationError, NotFoundError } from '../../lib/errors';
 import type { ScopedContext } from '../../lib/scoped-context';
 import { executeRows, inChunks } from '../../lib/sql';
-import { boletoMessages, buildRemessa, remessaFileName, type RemessaBoleto } from './cnab400-bradesco';
+import { boletoMessages, bradescoNossoNumeroDv, buildRemessa, remessaFileName, type RemessaBoleto } from './cnab400-bradesco';
 
 export type BoletoCtx = Pick<ScopedContext, 'db' | 'workspaceId' | 'cipher' | 'today' | 'userName'> & { workspaceName: string };
 
 type PreviewQuery = z.output<typeof boletoPreviewQuerySchema>;
+type ListQuery = z.output<typeof boletoListQuerySchema>;
 type RemessaInput = z.output<typeof generateRemessaSchema>;
 
 const PAYER_FIELDS = ['document', 'zipCode', 'street', 'number', 'complement', 'district'] as const;
@@ -336,4 +341,120 @@ export async function getBoletoFile(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, 
     .where(and(eq(boletoFiles.workspaceId, ctx.workspaceId), eq(boletoFiles.id, id)));
   if (!row) throw new NotFoundError('Arquivo não encontrado');
   return row;
+}
+
+// ---------------------------------------------------------------------------
+// Lista, pedido de baixa e trava dos lançamentos
+// ---------------------------------------------------------------------------
+
+const ACTIVE_STATUSES = ['sent', 'registered', 'cancel_requested'] as const;
+const PAGE_SIZE = 50;
+
+const nossoNumeroLabel = (carteira: string, n: number) => `${String(n).padStart(11, '0')}-${bradescoNossoNumeroDv(carteira, n)}`;
+
+async function carteiraOf(db: DbExecutor, workspaceId: string): Promise<string> {
+  const [row] = await db.select({ carteira: billingSettings.carteira }).from(billingSettings).where(eq(billingSettings.workspaceId, workspaceId));
+  return row?.carteira ?? '09';
+}
+
+export async function listBoletos(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, query: ListQuery): Promise<BoletoListResponse> {
+  const where = and(
+    eq(boletos.workspaceId, ctx.workspaceId),
+    query.status ? eq(boletos.status, query.status) : undefined,
+    query.from ? gte(boletos.dueDate, query.from) : undefined,
+    query.to ? lte(boletos.dueDate, query.to) : undefined,
+    query.clientId ? eq(boletos.clientId, query.clientId) : undefined,
+  );
+  const [{ total = 0 } = {}] = await ctx.db.select({ total: sql<number>`count(*)::int` }).from(boletos).where(where);
+  const rows = await ctx.db
+    .select({ b: boletos, clientName: contacts.name })
+    .from(boletos)
+    .innerJoin(contacts, and(eq(contacts.workspaceId, boletos.workspaceId), eq(contacts.id, boletos.clientId)))
+    .where(where)
+    .orderBy(desc(boletos.nossoNumero))
+    .limit(PAGE_SIZE)
+    .offset((query.page - 1) * PAGE_SIZE);
+  if (rows.length === 0) return { items: [], total };
+  const items = await ctx.db
+    .select()
+    .from(boletoItems)
+    .where(and(eq(boletoItems.workspaceId, ctx.workspaceId), inArray(boletoItems.boletoId, rows.map((r) => r.b.id))))
+    .orderBy(asc(boletoItems.description));
+  const linesOf = groupBy(items, (i) => i.boletoId);
+  const carteira = await carteiraOf(ctx.db, ctx.workspaceId);
+  return {
+    items: rows.map(
+      ({ b, clientName }): Boleto => ({
+        id: b.id,
+        nossoNumero: nossoNumeroLabel(carteira, b.nossoNumero),
+        client: { id: b.clientId, name: clientName },
+        dueDate: b.dueDate,
+        amount: b.amount,
+        discount: b.discount,
+        status: b.status,
+        reasons: b.reasons ?? [],
+        paidAt: b.paidAt,
+        paidAmount: b.paidAmount,
+        lines: (linesOf.get(b.id) ?? []).map((i) => ({ transactionId: i.transactionId, description: i.description, amount: i.amount })),
+      }),
+    ),
+    total,
+  };
+}
+
+/**
+ * Pede a baixa de um boleto: a próxima remessa leva a ocorrência 02. Vale para o que o banco já tem
+ * (enviado, registrado) e de novo para uma baixa que o banco recusou (volta a registrado).
+ */
+export async function requestCancel(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, id: string): Promise<{ id: string; status: 'cancel_requested' }> {
+  const [row] = await ctx.db
+    .select({ status: boletos.status })
+    .from(boletos)
+    .where(and(eq(boletos.workspaceId, ctx.workspaceId), eq(boletos.id, id)))
+    .limit(1)
+    .for('update');
+  if (!row) throw new NotFoundError('Boleto não encontrado');
+  if (!(ACTIVE_STATUSES as readonly string[]).includes(row.status)) {
+    throw new ValidationError('Só dá para pedir a baixa de um boleto enviado, registrado ou com baixa pedida');
+  }
+  await ctx.db
+    .update(boletos)
+    .set({ status: 'cancel_requested', cancelRequestedAt: new Date(), cancelSentFileId: null })
+    .where(and(eq(boletos.workspaceId, ctx.workspaceId), eq(boletos.id, id)));
+  return { id, status: 'cancel_requested' };
+}
+
+/**
+ * Barra editar valor, vencimento ou cliente (`edit`) e excluir (`delete`) um lançamento que está num
+ * boleto ativo (enviado, registrado ou com baixa pedida): o banco cobra o valor que foi para a remessa.
+ * Peça a baixa e espere o retorno 09 para liberar. Marcar como pago não passa por aqui.
+ */
+export async function assertNotInActiveBoleto(
+  db: DbExecutor,
+  workspaceId: string,
+  transactionIds: string[],
+  change: 'edit' | 'delete',
+): Promise<void> {
+  if (transactionIds.length === 0) return;
+  const hits: { nosso_numero: string }[] = [];
+  for (const chunk of inChunks(transactionIds)) {
+    hits.push(
+      ...(await executeRows<{ nosso_numero: string }>(
+        db,
+        sql`select b.nosso_numero from boleto_items i
+            join boletos b on b.workspace_id = i.workspace_id and b.id = i.boleto_id
+            where i.workspace_id = ${workspaceId} and i.active
+              and i.transaction_id in (${sql.join(chunk.map((t) => sql`${t}`), sql`, `)})
+              and b.status in ('sent', 'registered', 'cancel_requested')
+            order by b.nosso_numero limit 1`,
+      )),
+    );
+  }
+  const first = hits[0];
+  if (!first) return;
+  const label = nossoNumeroLabel(await carteiraOf(db, workspaceId), Number(first.nosso_numero));
+  const what = change === 'edit' ? 'alterar o valor, o vencimento ou o cliente' : 'excluir';
+  throw new ValidationError(
+    `Este lançamento está no boleto ${label}: peça a baixa do boleto e espere o retorno do banco antes de ${what}`,
+  );
 }

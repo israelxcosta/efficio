@@ -2,6 +2,7 @@
 
 import type {
   AccountType,
+  BoletoStatus,
   BankCode,
   CardBrand,
   CategoryType,
@@ -2928,6 +2929,27 @@ export interface BoletoPreview {
 /** GET /boletos/preview. */
 export interface BoletoPreviewResponse {
   items: BoletoPreview[];
+  total: number;
+}
+
+/** A boleto issued through a remessa. `nossoNumero` = 11 digits + '-' + DV. */
+export interface Boleto {
+  id: string;
+  nossoNumero: string;
+  client: { id: string; name: string };
+  dueDate: ISODate;
+  amount: number;
+  discount: number;
+  status: BoletoStatus;
+  reasons: string[];
+  paidAt: ISODate | null;
+  paidAmount: number | null;
+  lines: { transactionId: string; description: string; amount: number }[];
+}
+
+/** GET /boletos. */
+export interface BoletoListResponse {
+  items: Boleto[];
   total: number;
 }
 

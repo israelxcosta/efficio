@@ -54,6 +54,7 @@ import {
   materializeSeries,
   occurrenceRow,
 } from './series';
+import { assertNotInActiveBoleto } from '../boletos/service';
 import { deleteTransfer } from '../transfers/service';
 import { addTombstones } from '../imports/writer';
 import { ensureCategoryPath } from '../categories/service';
@@ -390,6 +391,17 @@ export async function updateTransaction(
     merged.subcategoryId = null;
   }
   const { card } = await validateTransactionRefs(db, workspaceId, merged);
+  // A boleto already at the bank charges the amount, due date and client that went to the remessa.
+  const changesBilling =
+    (input.amount !== undefined && input.amount !== row.amount) ||
+    (input.date !== undefined && input.date !== row.date) ||
+    (input.contactId !== undefined && input.contactId !== row.contactId);
+  if (changesBilling) {
+    const ids = [row.id];
+    if (scope !== 'one' && row.recurrenceId) ids.push(...(await seriesIds(db, workspaceId, row, scope, false)));
+    if (row.feeKind === 'fee') ids.push(...(await feeChargeIds(db, workspaceId, [row.id], true)));
+    await assertNotInActiveBoleto(db, workspaceId, ids, 'edit');
+  }
   // Encrypted once: the same ciphertext goes to this row, the series template and other occurrences.
   input = { ...input, notes: await encryptNotes(workspaceId, input.notes) };
 
@@ -792,6 +804,45 @@ async function discountRow(
   };
 }
 
+/** The other occurrences a series-wide edit (`unpaidOnly`) or delete would touch. */
+async function seriesIds(
+  db: DbExecutor,
+  workspaceId: string,
+  row: TransactionRow,
+  scope: 'future' | 'all',
+  forDelete: boolean,
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.workspaceId, workspaceId),
+        eq(transactions.recurrenceId, row.recurrenceId!),
+        ne(transactions.id, row.id),
+        // Edits only reach the unpaid ones; "todas" deletes paid history too, "futuras" only the unpaid ones.
+        forDelete && scope === 'all' ? undefined : eq(transactions.paid, false),
+        scope === 'future' && row.occurrenceIndex !== null ? gt(transactions.occurrenceIndex, row.occurrenceIndex) : undefined,
+      ),
+    );
+  return rows.map((r) => r.id);
+}
+
+/** The employee charges ("+ Empregados") attached to these fees. */
+async function feeChargeIds(db: DbExecutor, workspaceId: string, feeIds: string[], unpaidOnly: boolean): Promise<string[]> {
+  const rows = await db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.workspaceId, workspaceId),
+        inArray(transactions.feeOf, feeIds),
+        unpaidOnly ? eq(transactions.paid, false) : undefined,
+      ),
+    );
+  return rows.map((r) => r.id);
+}
+
 export async function deleteTransaction(
   db: DbExecutor,
   workspaceId: string,
@@ -800,6 +851,11 @@ export async function deleteTransaction(
 ): Promise<void> {
   const row = await getTransactionOrThrow(db, workspaceId, id);
   if (row.type === 'transfer') return deleteTransfer(db, workspaceId, id);
+
+  const ids = [row.id];
+  if (scope !== 'one' && row.recurrenceId) ids.push(...(await seriesIds(db, workspaceId, row, scope, true)));
+  ids.push(...(await feeChargeIds(db, workspaceId, ids, false)));
+  await assertNotInActiveBoleto(db, workspaceId, ids, 'delete');
 
   await db.transaction(async (tx) => {
     // A row synced from Open Finance must not come back with the next sync.

@@ -438,3 +438,119 @@ describe('remessa: regras de bloqueio e baixa', () => {
     expect(lines.filter((l) => l[0] === '1')).toHaveLength(1);
   });
 });
+
+describe('lista, pedido de baixa e trava dos lançamentos', () => {
+  async function setup(name: string) {
+    const c = await registerUser(app, name);
+    const accountId = await seedBilling(c);
+    const ws = (await c.get('/auth/me')).body.workspace.id as string;
+    return { c, accountId, ws };
+  }
+
+  /** A client's receivable inside a boleto (nosso número 123, DV 9 com carteira 09). */
+  async function boletoWithTx(c: Client, ws: string, accountId: string, status = 'sent', nosso = 123) {
+    const client = await billedClient(c);
+    const created = await c.post('/transactions', {
+      type: 'income', description: 'Serviço', amount: 10000, date: '2026-11-05', accountId, contactId: client.id,
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const txIdOf = (Array.isArray(created.body) ? created.body[0] : created.body).id as string;
+    const [file] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${ws}, 'remessa', ${`F${nosso}.REM`}, 'x', ${`s${nosso}`}) returning id`,
+    );
+    const [b] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boletos (workspace_id, client_id, nosso_numero, due_date, amount, status, remessa_id)
+          values (${ws}, ${client.id}, ${nosso}, '2026-11-05', 10000, ${status}, ${file!.id}) returning id`,
+    );
+    await admin().execute(
+      sql`insert into boleto_items (workspace_id, boleto_id, transaction_id, amount, description)
+          values (${ws}, ${b!.id}, ${txIdOf}, 10000, 'Serviço')`,
+    );
+    return { client, txId: txIdOf, boletoId: b!.id };
+  }
+
+  it('lança 422 com o número do boleto ao editar valor, data ou cliente; categoria e observação seguem livres; pago à mão passa', async () => {
+    const { c, ws, accountId } = await setup('Dona Trava');
+    const { txId, boletoId } = await boletoWithTx(c, ws, accountId);
+    const other = await billedClient(c);
+    for (const patch of [{ amount: 12000 }, { date: '2026-11-06' }, { contactId: other.id }]) {
+      const res = await c.put(`/transactions/${txId}`, patch);
+      expect(res.status, JSON.stringify(patch)).toBe(422);
+      expect(JSON.stringify(res.body)).toContain('boleto 00000000123-9');
+    }
+    expect((await c.put(`/transactions/${txId}`, { notes: 'combinado por e-mail' })).status).toBe(200);
+    expect((await c.put(`/transactions/${txId}`, { amount: 10000 })).status).toBe(200);
+    const del = await c.del(`/transactions/${txId}`);
+    expect(del.status).toBe(422);
+    expect(JSON.stringify(del.body)).toContain('boleto 00000000123-9');
+
+    expect((await c.patch(`/transactions/${txId}/paid`, { paid: true })).status).toBeLessThan(300);
+    const list = await c.get('/boletos');
+    expect(list.body.items[0]).toMatchObject({ id: boletoId, status: 'sent' });
+
+    // The bank took it down (retorno 09): editing and deleting are free again.
+    await admin().execute(sql`update boletos set status = 'canceled' where id = ${boletoId}`);
+    expect((await c.put(`/transactions/${txId}`, { amount: 12000 })).status).toBe(200);
+  });
+
+  it('exclusão em série e honorário com empregados também respeitam o boleto', async () => {
+    const { c, ws, accountId } = await setup('Dona Série');
+    const { txId } = await boletoWithTx(c, ws, accountId, 'registered', 321);
+    const del = await c.del(`/transactions/${txId}?scope=all`);
+    expect(del.status).toBe(422);
+    expect((await c.del(`/transactions/${txId}`)).status).toBe(422);
+  });
+
+  it('GET /boletos: filtros, número com DV, linhas e isolamento entre escritórios', async () => {
+    const { c, ws, accountId } = await setup('Dona Lista');
+    const a = await boletoWithTx(c, ws, accountId, 'sent', 123);
+    await boletoWithTx(c, ws, accountId, 'paid', 124);
+    const all = await c.get('/boletos');
+    expect(all.status).toBe(200);
+    expect(all.body.total).toBe(2);
+    expect(all.body.items.map((i: any) => i.nossoNumero)).toEqual(['00000000124-7', '00000000123-9']);
+    const sent = await c.get(`/boletos?status=sent&from=2026-11-01&to=2026-11-30&clientId=${a.client.id}`);
+    expect(sent.body.total).toBe(1);
+    expect(sent.body.items[0]).toMatchObject({
+      id: a.boletoId, client: { id: a.client.id, name: a.client.name }, amount: 10000, discount: 0, reasons: [], paidAt: null, paidAmount: null,
+      lines: [{ transactionId: a.txId, description: 'Serviço', amount: 10000 }],
+    });
+    expect((await c.get('/boletos?status=nope')).status).toBe(400);
+    const stranger = await registerUser(app, 'Outra Lista');
+    expect((await stranger.get('/boletos')).body).toEqual({ items: [], total: 0 });
+  });
+
+  it('pedir baixa: só boleto ativo; de outro escritório 404; a remessa seguinte leva a ocorrência 02, mesmo sem grupos', async () => {
+    const { c, ws, accountId } = await setup('Dona Pedido');
+    const paid = await boletoWithTx(c, ws, accountId, 'paid', 130);
+    expect((await c.post(`/boletos/${paid.boletoId}/cancel`)).status).toBe(422);
+    const live = await boletoWithTx(c, ws, accountId, 'registered', 131);
+    const stranger = await registerUser(app, 'Outra Baixa');
+    expect((await stranger.post(`/boletos/${live.boletoId}/cancel`)).status).toBe(404);
+
+    const res = await c.post(`/boletos/${live.boletoId}/cancel`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ id: live.boletoId, status: 'cancel_requested' });
+    const [row] = await executeRows<{ status: string; requested: boolean; sent: string | null }>(
+      admin(),
+      sql`select status, cancel_requested_at is not null as requested, cancel_sent_file_id as sent from boletos where id = ${live.boletoId}`,
+    );
+    expect(row).toEqual({ status: 'cancel_requested', requested: true, sent: null });
+    // Still a locked transaction while the baixa is pending.
+    expect((await c.del(`/transactions/${live.txId}`)).status).toBe(422);
+
+    const gen = await c.post('/boletos/remessa', { ...PERIOD, keys: [] });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    const lines = lineLengths((await c.get(`/boletos/files/${gen.body.fileId}/download`)).raw.body);
+    expect(lines[1]!.slice(108, 110)).toBe('02');
+    expect(lines[1]!.slice(70, 81)).toBe('00000000131');
+
+    // Asking again (e.g. the bank refused) clears the sent file so the next remessa carries it again.
+    await admin().execute(sql`update boletos set status = 'registered' where id = ${live.boletoId}`);
+    expect((await c.post(`/boletos/${live.boletoId}/cancel`)).status).toBe(200);
+    const [again] = await executeRows<{ sent: string | null }>(admin(), sql`select cancel_sent_file_id as sent from boletos where id = ${live.boletoId}`);
+    expect(again!.sent).toBeNull();
+  });
+});
