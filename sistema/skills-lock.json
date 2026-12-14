@@ -7,6 +7,13 @@
       "source": "vercel-labs/skills",
       "sourceType": "github"
     },
+    "saas-ui-master": {
+      "commit": "1029bc0d755b52c9d35db5097aee3b1fb941e12a",
+      "computedHash": "c86bcbc16fd7b1e36240a6fa0b5f6147e1e52e9ab2c2aa05a57d0fb4c8aaa470",
+      "skillPath": "SKILL.md",
+      "source": "shovonsheikh/saas-ui-master",
+      "sourceType": "github"
+    },
     "vercel-react-best-practices": {
       "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
       "skillPath": "skills/react-best-practices/SKILL.md",
