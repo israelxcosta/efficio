@@ -55,7 +55,7 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
     for (const r of rows) found.set(r.b.nossoNumero, { ...r.b, clientName: r.clientName });
   }
 
-  const out: ImportRetornoResponse = { registered: 0, rejected: [], paid: 0, divergent: 0, canceled: 0, unknown: 0 };
+  const out: ImportRetornoResponse = { registered: 0, rejected: [], paid: 0, divergent: 0, canceled: 0, cancelRejected: 0, unknown: 0 };
   const setStatus = async (b: BoletoRow, set: Partial<typeof boletos.$inferInsert>, deactivate = false) => {
     await ctx.db.update(boletos).set(set).where(and(eq(boletos.workspaceId, ctx.workspaceId), eq(boletos.id, b.id)));
     if (deactivate) {
@@ -75,7 +75,9 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
       continue;
     }
     const occ = item.occurrence;
-    if (occ === '02' && isStatus(b, ['sent'])) {
+    if (occ === '02' && isStatus(b, ['registered'])) {
+      // A repeated confirmation: nothing to do.
+    } else if (occ === '02' && isStatus(b, ['sent'])) {
       await setStatus(b, { status: 'registered', reasons: null });
       out.registered++;
     } else if ((occ === '03' || occ === '24') && isStatus(b, ['sent', 'registered'])) {
@@ -86,9 +88,14 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
       out.canceled++;
     } else if (occ === '27' && isStatus(b, ['cancel_requested'])) {
       await setStatus(b, { status: 'registered', reasons: item.reasons });
-    } else if (PAID_OCCURRENCES.has(occ) && isStatus(b, ACTIVE)) {
-      if (await settle(ctx, settings.accountId, b, item)) out.paid++;
-      else out.divergent++;
+      out.cancelRejected++;
+    } else if (PAID_OCCURRENCES.has(occ) && (isStatus(b, ACTIVE) || (occ === '17' && isStatus(b, ['canceled'])))) {
+      // Paid at the counter after the baixa: money came in for a boleto that is no longer collectable.
+      if (b.status !== 'canceled' && (await settle(ctx, settings.accountId, b, item))) out.paid++;
+      else {
+        if (b.status === 'canceled') await markDivergent(ctx, b, item);
+        out.divergent++;
+      }
     } else {
       out.unknown++;
     }
@@ -107,6 +114,7 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
       paid: out.paid,
       divergent: out.divergent,
       canceled: out.canceled,
+      cancelRejected: out.cancelRejected,
       unknown: out.unknown,
     },
     createdBy: ctx.userId,
@@ -115,24 +123,33 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
   return out;
 }
 
-/** Settles the boleto's receivables like the manual baixa; false = paid less than due (nothing is paid). */
+async function markDivergent(ctx: BoletoCtx, b: BoletoRow, item: RetornoItem, paidAt = item.occurrenceDate || ctx.today): Promise<void> {
+  await ctx.db
+    .update(boletos)
+    .set({ status: 'paid_divergent', paidAt, paidAmount: item.paid })
+    .where(and(eq(boletos.workspaceId, ctx.workspaceId), eq(boletos.id, b.id)));
+  b.status = 'paid_divergent';
+}
+
+/**
+ * Settles the boleto's receivables like the manual baixa; false = the payment does not match what setPaid can
+ * book (paid less than due, or more than due on time, or a discount out of its window): nothing is paid.
+ * The date is the payment date (occurrence date), not the credit date: a payment on time credited later keeps
+ * its discount. The bank's discount and interest fields are authoritative.
+ */
 async function settle(ctx: BoletoCtx, accountId: string | null, b: BoletoRow, item: RetornoItem): Promise<boolean> {
-  const paidAt = item.creditDate ?? (item.occurrenceDate || ctx.today);
-  const onTime = earnsDiscount(b.dueDate, paidAt);
-  const discount = onTime ? item.discount : 0;
-  const due = b.amount - discount;
-  if (item.paid < due) {
-    await ctx.db
-      .update(boletos)
-      .set({ status: 'paid_divergent', paidAt, paidAmount: item.paid })
-      .where(and(eq(boletos.workspaceId, ctx.workspaceId), eq(boletos.id, b.id)));
+  const paidAt = item.occurrenceDate || ctx.today;
+  const discount = item.discount;
+  const extra = item.paid - (b.amount - discount);
+  const late = paidAt > b.dueDate;
+  const bookable =
+    extra >= 0 && (discount === 0 || earnsDiscount(b.dueDate, paidAt)) && (extra === 0 || (late && discount === 0));
+  if (!bookable) {
+    await markDivergent(ctx, b, item, paidAt);
     return false;
   }
-  const surplus = item.paid - due;
-  // Interest and fine only after the grace of the due date, and never together with a discount.
-  const late = !onTime && paidAt > b.dueDate;
-  const interest = late ? Math.min(item.interest, surplus) : 0;
-  const fine = late ? surplus - interest : 0;
+  const interest = Math.min(item.interest, extra);
+  const fine = extra - interest;
 
   const items = await ctx.db
     .select()
@@ -151,7 +168,7 @@ async function settle(ctx: BoletoCtx, accountId: string | null, b: BoletoRow, it
   const biggest = payable.reduce<(typeof payable)[number] | undefined>((m, i) => (!m || i.amount > m.amount ? i : m), undefined);
   const fee = payable.find((i) => rows.get(i.transactionId!)!.feeKind === 'fee') ?? biggest;
   // The item carrying interest/fine goes first: a fee also pays its employee charge, which then is skipped.
-  const rank = (i: (typeof payable)[number]) => (late && i === biggest ? 0 : i === fee ? 1 : 2);
+  const rank = (i: (typeof payable)[number]) => (extra > 0 && i === biggest ? 0 : i === fee ? 1 : 2);
   for (const i of [...payable].sort((a, z) => rank(a) - rank(z))) {
     const id = i.transactionId!;
     const fresh = await ctx.db
@@ -164,7 +181,7 @@ async function settle(ctx: BoletoCtx, accountId: string | null, b: BoletoRow, it
       paidAt,
       accountId,
       paymentMethod: 'bank_slip',
-      ...(i === biggest && late ? { interest, fine } : {}),
+      ...(i === biggest && extra > 0 ? { interest, fine } : {}),
       ...(i === fee && discount > 0 ? { discount: Math.min(discount, i.amount) } : {}),
     });
   }
@@ -172,5 +189,6 @@ async function settle(ctx: BoletoCtx, accountId: string | null, b: BoletoRow, it
     .update(boletos)
     .set({ status: 'paid', paidAt, paidAmount: item.paid })
     .where(and(eq(boletos.workspaceId, ctx.workspaceId), eq(boletos.id, b.id)));
+  b.status = 'paid';
   return true;
 }

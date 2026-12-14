@@ -318,7 +318,7 @@ describe('remessa', () => {
     const file = await c.get(`/boletos/files/${gen.body.fileId}/download`);
     expect(file.status).toBe(200);
     expect(file.raw.headers['content-type']).toBe('text/plain; charset=us-ascii');
-    expect(file.raw.headers['content-disposition']).toBe('attachment; filename=CB201001.REM');
+    expect(file.raw.headers['content-disposition']).toBe('attachment; filename="CB201001.REM"');
     const lines = file.raw.body.split('\r\n').filter((l) => l !== '' && l !== '\x1A');
     expect(lines).toHaveLength(1 + keys.length * 2 + 1);
     expect(lines[0]!.startsWith('01REMESSA')).toBe(true);

@@ -261,6 +261,8 @@ export async function setFeeEmployees(
   const own = (rowId: string) => and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, rowId));
 
   if (current) await assertNotInActiveBoleto(db, workspaceId, [current.id], employees === 0 ? 'delete' : 'edit');
+  // A new charge would be paid with the fee by the bank's baixa: the fee's boleto does not carry it.
+  else if (employees > 0) await assertNotInActiveBoleto(db, workspaceId, [fee.id], 'edit');
   if (employees === 0) {
     if (current) await db.delete(transactions).where(own(current.id));
     return { ...result, transaction: null };

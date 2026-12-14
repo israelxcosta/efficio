@@ -2969,5 +2969,7 @@ export interface ImportRetornoResponse {
   paid: number;
   divergent: number;
   canceled: number;
+  /** Occurrence 27: the bank refused the baixa; the boleto is registered again. */
+  cancelRejected: number;
   unknown: number;
 }

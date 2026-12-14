@@ -91,7 +91,7 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
     const file = await run(req, (ctx) => getBoletoFile(ctx, req.params.id));
     return reply
       .header('Content-Type', 'text/plain; charset=us-ascii')
-      .header('Content-Disposition', `attachment; filename=${file.name}`)
+      .header('Content-Disposition', `attachment; filename="${file.name.replace(/[^A-Za-z0-9 ._-]/g, '_')}"`)
       .send(file.content);
   });
 };
