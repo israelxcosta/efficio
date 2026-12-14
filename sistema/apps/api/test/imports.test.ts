@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { MAX_IMPORT_CONTENT_CHARS, type ImportPreview } from '@effinance/shared';
 import type { App } from '../src/app';
 import { executeRows } from '../src/lib/sql';
+import { createClient } from './task-helpers';
 import { fixture } from './import-fixtures';
 import { admin, createAccount, createTestApp, firstCategory, registerUser, resetDb, type Client } from './helpers';
 
@@ -267,6 +268,34 @@ describe('CSV detection and limits', () => {
 });
 
 describe('batches', () => {
+  it('undo is refused (422, nothing deleted) while an imported row is in an active boleto', async () => {
+    const user = await registerUser(app, 'Desfazer Boleto');
+    const accountId = await createAccount(user);
+    const ws = (await user.get('/auth/me')).body.workspace.id as string;
+    const p = (await preview(user, { content: fixture('bb-extrato-ofx1.ofx'), target: { kind: 'account', accountId } })).body;
+    const batch = (await user.post('/imports', commitBody(p))).body.batch;
+    const clientId = await createClient(user);
+    const [row] = await executeRows<{ id: string }>(admin(), sql`select id from transactions where workspace_id = ${ws} and import_batch_id = ${batch.id} limit 1`);
+    const [file] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${ws}, 'remessa', 'I.REM', 'x', 'imp') returning id`,
+    );
+    const [b] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boletos (workspace_id, client_id, nosso_numero, due_date, amount, status, remessa_id)
+          values (${ws}, ${clientId}, 123, '2026-12-05', 1000, 'registered', ${file!.id}) returning id`,
+    );
+    await admin().execute(sql`insert into boleto_items (workspace_id, boleto_id, transaction_id, amount, description) values (${ws}, ${b!.id}, ${row!.id}, 1000, 'Importado')`);
+
+    const before = (await user.get(`/transactions?accountId=${accountId}`)).body.total;
+    const res = await user.del(`/imports/${batch.id}`);
+    expect(res.status, JSON.stringify(res.body)).toBe(422);
+    expect(JSON.stringify(res.body)).toContain('boleto 00000000123-9');
+    expect((await user.get(`/transactions?accountId=${accountId}`)).body.total).toBe(before);
+    const [item] = await executeRows<{ transaction_id: string | null }>(admin(), sql`select transaction_id from boleto_items where boleto_id = ${b!.id}`);
+    expect(item!.transaction_id).toBe(row!.id);
+  });
+
   it('lists batches with remaining counts and undoes one', async () => {
     const user = await registerUser(app, 'Desfazer');
     const accountId = await createAccount(user);

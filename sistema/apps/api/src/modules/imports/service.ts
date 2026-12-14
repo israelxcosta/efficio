@@ -21,6 +21,7 @@ import { NotFoundError, ValidationError } from '../../lib/errors';
 import { inTenant } from '../../lib/tenant-scope';
 import { getAccountOrThrow, getCardOrThrow } from '../common/ownership';
 import { invoiceMonthFor } from '../transactions/series';
+import { assertNotInActiveBoleto } from '../boletos/service';
 import { cleanFileName, installmentHint, isCardBillPayment, normalizeDescription } from './describe';
 import { ImportParseError, parseImportFile, type ParsedRow } from './parse';
 import { loadCategorySuggester } from './suggest';
@@ -373,6 +374,12 @@ export async function undoImport(
       .for('update');
     if (!batch) throw new NotFoundError('Importação não encontrada');
     if (batch.undoneAt) return { removed: 0, origin: batch.origin, alreadyUndone: true };
+    // A receivable already in a boleto at the bank cannot disappear with the import: ask for the baixa first.
+    const ids = await tx
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.importBatchId, id)));
+    await assertNotInActiveBoleto(tx, workspaceId, ids.map((r) => r.id), 'delete');
     const removed = await tx
       .delete(transactions)
       .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.importBatchId, id)))
