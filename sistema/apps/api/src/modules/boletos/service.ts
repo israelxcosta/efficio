@@ -351,7 +351,7 @@ export async function getBoletoFile(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, 
 const ACTIVE_STATUSES = ['sent', 'registered', 'cancel_requested'] as const;
 const PAGE_SIZE = 50;
 
-const nossoNumeroLabel = (carteira: string, n: number) => `${String(n).padStart(11, '0')}-${bradescoNossoNumeroDv(carteira, n)}`;
+export const nossoNumeroLabel = (carteira: string, n: number) => `${String(n).padStart(11, '0')}-${bradescoNossoNumeroDv(carteira, n)}`;
 
 async function carteiraOf(db: DbExecutor, workspaceId: string): Promise<string> {
   const [row] = await db.select({ carteira: billingSettings.carteira }).from(billingSettings).where(eq(billingSettings.workspaceId, workspaceId));

@@ -2,7 +2,7 @@
 // settings also needs `office`. Mounted outside lib/tenant-routes (lib/tenant-scope.ts); shared with the demo.
 
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { billingSettingsInputSchema, boletoListQuerySchema, boletoPreviewQuerySchema, generateRemessaSchema } from '@effinance/shared';
+import { billingSettingsInputSchema, boletoListQuerySchema, boletoPreviewQuerySchema, generateRemessaSchema, importRetornoSchema } from '@effinance/shared';
 import { audit } from '../../lib/audit';
 import { financeOnly } from '../../lib/finance-access';
 import { requirePermission } from '../../lib/permissions';
@@ -10,6 +10,7 @@ import { requestContext } from '../../lib/request-context';
 import { runScoped, type ScopedContext } from '../../lib/scoped-context';
 import { inTenant, tenantGuards } from '../../lib/tenant-scope';
 import { idParams } from '../common/params';
+import { importRetorno } from './retorno';
 import { generateRemessa, getBoletoFile, listBoletos, previewBoletos, requestCancel, type BoletoCtx } from './service';
 import { changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
 
@@ -71,6 +72,19 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
       metadata: { boletos: result.boletos, total: result.total },
     });
     return reply.code(201).send(result);
+  });
+
+  app.post('/retorno', { bodyLimit: 3 * 1024 * 1024, schema: { body: importRetornoSchema } }, async (req) => {
+    const result = await run(req, (ctx) => importRetorno(ctx, req.body));
+    await audit(app.db, {
+      ...requestContext(req),
+      action: 'boletos.retorno_imported',
+      workspaceId: req.workspaceId,
+      userId: req.userId,
+      entity: 'boleto_file',
+      metadata: { paid: result.paid, divergent: result.divergent, registered: result.registered, rejected: result.rejected.length, canceled: result.canceled },
+    });
+    return result;
   });
 
   app.get('/files/:id/download', { schema: { params: idParams } }, async (req, reply) => {

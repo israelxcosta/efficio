@@ -2133,3 +2133,15 @@ export const generateRemessaSchema = z
   .superRefine(checkBoletoPeriod)
   .transform((v) => ({ ...v, keys: [...new Set(v.keys)] }));
 export type GenerateRemessaInput = z.input<typeof generateRemessaSchema>;
+
+/** POST /boletos/retorno: the Bradesco retorno file (CNAB 400, ASCII) as text; read in the browser. */
+export const importRetornoSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .refine((n) => /\.ret$/i.test(n), { message: 'O arquivo de retorno termina em .RET' }),
+  content: z.string().min(1).max(2_000_000, { message: 'Arquivo maior que 2 MB' }),
+});
+export type ImportRetornoInput = z.infer<typeof importRetornoSchema>;

@@ -2961,3 +2961,13 @@ export interface GenerateRemessaResponse {
   boletos: number;
   total: number;
 }
+
+/** POST /boletos/retorno. `rejected` lists the boletos the bank refused (reasons = bank codes). */
+export interface ImportRetornoResponse {
+  registered: number;
+  rejected: { nossoNumero: string; client: string; reasons: string[] }[];
+  paid: number;
+  divergent: number;
+  canceled: number;
+  unknown: number;
+}

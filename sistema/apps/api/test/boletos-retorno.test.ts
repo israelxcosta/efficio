@@ -1,0 +1,181 @@
+// Boletos Bradesco em lote: importar o retorno e dar baixa (hoje fixo: 2026-10-20; honorário de 10/2026 vence em 10/11).
+
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { App } from '../src/app';
+import { executeRows } from '../src/lib/sql';
+import { cnpj } from './task-helpers';
+import { admin, createAccount, createTestApp, registerUser, resetDb, type Client } from './helpers';
+
+let app: App;
+beforeAll(async () => {
+  app = await createTestApp();
+});
+afterAll(async () => {
+  await resetDb(app);
+  await app.close();
+});
+
+const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
+let docSeed = 41_000_000;
+
+async function issue(name: string, clients = 1) {
+  const c = await registerUser(app, name);
+  const accountId = await createAccount(c);
+  const settings = {
+    agency: '1234', agencyDv: '5', account: '123456', accountDv: '7', carteira: '09', companyCode: '6112620',
+    issuer: 'company', accountId, nextNossoNumero: 1, fineBps: 200, interestMonthlyBps: 100,
+  };
+  expect((await c.put('/boletos/settings', settings)).status).toBe(200);
+  const ws = (await c.get('/auth/me')).body.workspace.id as string;
+  const made: { clientId: string; feeId: string; dueDate: string }[] = [];
+  for (let n = 0; n < clients; n++) {
+    docSeed += 7;
+    const cl = await c.post('/clients', {
+      name: `Empresa ${docSeed} Ltda`, tradeName: `Empresa ${docSeed}`, document: cnpj(docSeed), taxRegime: 'simples_nacional',
+      simplesAnnex: 'III', contractStartDate: '2026-03-01', zipCode: '01311902', street: 'Avenida Paulista', number: '1000',
+      complement: 'Sala 4', district: 'Bela Vista',
+    });
+    expect(cl.status, JSON.stringify(cl.body)).toBe(201);
+    expect((await c.post(`/clients/${cl.body.id}/fees`, { amount: 100000, employeeFee: 5000, discountBps: 500 })).status).toBe(201);
+    made.push({ clientId: cl.body.id, feeId: '', dueDate: '' });
+  }
+  expect((await c.post('/fee-charges/generate', { competence: '2026-10' })).status).toBeLessThan(300);
+  const list = (await c.get('/transactions?type=income&pageSize=200')).body.items as any[];
+  for (const m of made) {
+    const fee = list.find((t) => t.contactId === m.clientId && t.feeKind === 'fee');
+    m.feeId = fee.id;
+    m.dueDate = fee.date;
+    expect((await c.post(`/fee-charges/${fee.id}/employees`, { employees: 3 })).status).toBe(200);
+    const svc = await c.post('/transactions', { type: 'income', description: 'Certificado digital', amount: 20000, date: fee.date, accountId, contactId: m.clientId });
+    expect(svc.status, JSON.stringify(svc.body)).toBe(201);
+  }
+  const prev = await c.get(`/boletos/preview?from=${PERIOD.from}&to=${PERIOD.to}`);
+  const gen = await c.post('/boletos/remessa', { ...PERIOD, keys: prev.body.items.map((i: any) => i.key) });
+  expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+  const rows = await executeRows<{ id: string; nosso_numero: string; client_id: string }>(
+    admin(), sql`select id, nosso_numero, client_id from boletos where workspace_id = ${ws} order by nosso_numero`);
+  return { c, accountId, ws, accountSettings: settings, boletos: rows.map((r) => ({ id: r.id, nosso: Number(r.nosso_numero), clientId: r.client_id })), made };
+}
+
+type Det = { nosso: number; occ: string; date?: string; amount?: number; discount?: number; paid?: number; interest?: number; credit?: string; reasons?: string };
+function retorno(det: Det[], companyCode = '6112620') {
+  const header = ('02RETORNO01COBRANCA'.padEnd(26) + companyCode.padStart(20, '0')).padEnd(76) + '237BRADESCO'.padEnd(18) + '131226';
+  const lines = det.map((d) => {
+    const a = Array.from({ length: 400 }, () => ' ');
+    const put = (pos: number, v: string) => [...v].forEach((ch, i) => (a[pos - 1 + i] = ch));
+    const n13 = (v: number) => String(v).padStart(13, '0');
+    put(1, '1');
+    put(71, String(d.nosso).padStart(11, '0'));
+    put(109, d.occ);
+    put(111, d.date ?? '101126');
+    put(153, n13(d.amount ?? 135000));
+    if (d.discount !== undefined) put(241, n13(d.discount));
+    if (d.paid !== undefined) put(254, n13(d.paid));
+    if (d.interest !== undefined) put(267, n13(d.interest));
+    if (d.credit) put(296, d.credit);
+    if (d.reasons) put(319, d.reasons.padEnd(10));
+    return a.join('');
+  });
+  return [header, ...lines, '9'.padEnd(400), '\x1A'].join('\r\n');
+}
+const send = (c: Client, text: string, name = 'CB131226.RET') => c.post('/boletos/retorno', { name, content: text });
+const txs = (ws: string) =>
+  executeRows<any>(admin(), sql`select id, description, amount, paid, paid_at::text as paid_at, account_id, payment_method, late_fee_of, late_fee_kind, discount_of, fee_kind from transactions where workspace_id = ${ws} order by created_at`);
+
+describe('importar retorno', () => {
+  it('confirmação 02 registra; mesmo arquivo de novo dá 409', async () => {
+    const { c, boletos } = await issue('Dona Retorno 1', 2);
+    const text = retorno(boletos.map((b) => ({ nosso: b.nosso, occ: '02' })));
+    const res = await send(c, text);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ registered: 2, paid: 0, divergent: 0, canceled: 0, unknown: 0, rejected: [] });
+    expect((await c.get('/boletos')).body.items.map((i: any) => i.status)).toEqual(['registered', 'registered']);
+    expect((await send(c, text)).status).toBe(409);
+    expect((await c.get('/boletos')).body.items.every((i: any) => i.status === 'registered')).toBe(true);
+  });
+
+  it('liquidação com atraso: 3 lançamentos pagos na data do crédito e conta configurada; juros e multa no maior', async () => {
+    const { c, ws, accountId, boletos, made } = await issue('Dona Retorno 2');
+    const b = boletos[0]!;
+    const res = await send(c, retorno([{ nosso: b.nosso, occ: '06', date: '131126', paid: 138000, interest: 300, discount: 0, credit: '161126' }]));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ paid: 1, divergent: 0 });
+    const rows = await txs(ws);
+    const own = rows.filter((r) => !r.late_fee_of && !r.discount_of);
+    expect(own).toHaveLength(3);
+    for (const r of own) {
+      expect(r).toMatchObject({ paid: true, paid_at: '2026-11-16', account_id: accountId, payment_method: 'bank_slip' });
+    }
+    const fees = rows.filter((r) => r.late_fee_of);
+    expect(fees.map((f) => [f.late_fee_kind, Number(f.amount), f.late_fee_of]).sort()).toEqual(
+      [['fine', 2700, made[0]!.feeId], ['interest', 300, made[0]!.feeId]].sort(),
+    );
+    const listed = (await c.get('/boletos')).body.items[0];
+    expect(listed).toMatchObject({ status: 'paid', paidAt: '2026-11-16', paidAmount: 138000 });
+  });
+
+  it('liquidação no prazo com desconto: o desconto vai no honorário', async () => {
+    const { c, ws, boletos, made } = await issue('Dona Retorno 3');
+    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '06', paid: 129000, discount: 6000, credit: '101126' }]));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.paid).toBe(1);
+    const rows = await txs(ws);
+    expect(rows.filter((r) => !r.discount_of && !r.late_fee_of).every((r) => r.paid)).toBe(true);
+    const disc = rows.filter((r) => r.discount_of);
+    expect(disc).toHaveLength(1);
+    expect(Number(disc[0].amount)).toBe(6000);
+    expect(disc[0]).toMatchObject({ discount_of: made[0]!.feeId });
+    expect(rows.filter((r) => r.late_fee_of)).toHaveLength(0);
+  });
+
+  it('pagamento a menor: paid_divergent e nada baixado', async () => {
+    const { c, ws, boletos } = await issue('Dona Retorno 4');
+    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '06', paid: 100000, discount: 0, credit: '101126' }]));
+    expect(res.body).toMatchObject({ paid: 0, divergent: 1 });
+    expect((await txs(ws)).every((r) => !r.paid)).toBe(true);
+    expect((await c.get('/boletos')).body.items[0]).toMatchObject({ status: 'paid_divergent', paidAmount: 100000 });
+  });
+
+  it('rejeição: motivos, itens inativos e lançamentos editáveis de novo', async () => {
+    const { c, boletos, made } = await issue('Dona Retorno 5');
+    const edit = () => c.put(`/transactions/${made[0]!.feeId}`, { amount: 90000 });
+    expect((await edit()).status).toBe(422);
+    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '03', reasons: '0204' }]));
+    expect(res.status).toBe(200);
+    expect(res.body.rejected).toEqual([{ nossoNumero: '00000000001-1', client: expect.any(String), reasons: ['02', '04'] }]);
+    expect((await c.get('/boletos')).body.items[0]).toMatchObject({ status: 'rejected', reasons: ['02', '04'] });
+    expect((await edit()).status).toBe(200);
+  });
+
+  it('baixa 09 cancela e libera; 27 volta a registrado com motivos', async () => {
+    const { c, boletos } = await issue('Dona Retorno 6', 2);
+    expect((await send(c, retorno(boletos.map((b) => ({ nosso: b.nosso, occ: '02' })), '6112620'), 'A.RET')).status).toBe(200);
+    for (const b of boletos) expect((await c.post(`/boletos/${b.id}/cancel`)).status).toBe(200);
+    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '09' }, { nosso: boletos[1]!.nosso, occ: '27', reasons: '1500' }]), 'B.RET');
+    expect(res.body).toMatchObject({ canceled: 1, unknown: 0 });
+    const byNosso = (await c.get('/boletos')).body.items;
+    expect(byNosso.find((i: any) => i.nossoNumero.startsWith('00000000001'))).toMatchObject({ status: 'canceled' });
+    expect(byNosso.find((i: any) => i.nossoNumero.startsWith('00000000002'))).toMatchObject({ status: 'registered', reasons: ['15'] });
+  });
+
+  it('company_code diferente dá 422 e nada muda; arquivo que não é retorno também', async () => {
+    const { c, boletos } = await issue('Dona Retorno 7');
+    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '02' }], '999'));
+    expect(res.status).toBe(422);
+    expect((await send(c, 'lixo')).status).toBe(422);
+    expect((await c.post('/boletos/retorno', { name: 'x.txt', content: 'a' })).status).toBe(400);
+    expect((await c.get('/boletos')).body.items[0].status).toBe('sent');
+  });
+
+  it('nosso número de outro escritório: unknown e nada muda; ocorrência desconhecida também', async () => {
+    const a = await issue('Dona Retorno 8');
+    const b = await issue('Dona Retorno 9');
+    const res = await send(b.c, retorno([{ nosso: 77, occ: '02' }, { nosso: b.boletos[0]!.nosso, occ: '99' }]));
+    expect(res.body).toMatchObject({ registered: 0, unknown: 2 });
+    // Same nosso número in the other office (both start at 1): only that office's boleto is touched.
+    const res2 = await send(a.c, retorno([{ nosso: a.boletos[0]!.nosso, occ: '02' }], '6112620').replace('131226', '141226'), 'C.RET');
+    expect(res2.body.registered).toBe(1);
+    expect((await b.c.get('/boletos')).body.items[0].status).toBe('sent');
+  });
+});
