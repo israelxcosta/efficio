@@ -331,6 +331,27 @@ export async function chargeOnCompletion(
   return { transactionId: row!.id, amount: price.amount, dueDate };
 }
 
+/**
+ * A canceled or deleted task takes back its charge while nobody received it (audit 13/12/2026): the open
+ * receivable and the claim go, so concluding the task again bills it again. A received charge stays.
+ */
+export async function undoChargeOfTask(db: DbExecutor, workspaceId: string, taskId: string): Promise<void> {
+  const [claim] = await db
+    .select({ id: taskCharges.id, transactionId: taskCharges.transactionId })
+    .from(taskCharges)
+    .where(and(eq(taskCharges.workspaceId, workspaceId), eq(taskCharges.taskId, taskId)));
+  if (!claim) return;
+  if (claim.transactionId) {
+    const [tx] = await db
+      .select({ paid: transactions.paid })
+      .from(transactions)
+      .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, claim.transactionId)));
+    if (tx?.paid) return;
+    if (tx) await db.delete(transactions).where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, claim.transactionId)));
+  }
+  await db.delete(taskCharges).where(and(eq(taskCharges.workspaceId, workspaceId), eq(taskCharges.id, claim.id)));
+}
+
 // ---------------------------------------------------------------------------
 // Digital certificate renewal
 // ---------------------------------------------------------------------------

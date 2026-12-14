@@ -12,9 +12,9 @@ import { audit, type AuditContext } from '../../lib/audit';
 import { fromBase64Url, randomBytes, sha256Hex, timingSafeEqualStr, toBase64Url, utf8 } from '../../lib/crypto/encoding';
 import { keyProvider } from '../../lib/crypto/keyring';
 import { TooManyRequestsError, ValidationError } from '../../lib/errors';
-import { verifyPassword } from '../../lib/password';
 import { generateTotpSecret, otpauthUrl, verifyTotp } from '../../lib/totp';
 import { getUserRow } from '../workspaces/service';
+import { verifyPasswordWithinBudget } from './password-budget';
 
 const RECOVERY_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const RECOVERY_CODES = 8;
@@ -113,9 +113,15 @@ export interface Reauthentication {
  * Adding a factor must prove it is the account holder, not just someone holding a session (a stolen
  * session could otherwise enroll the attacker's authenticator and lock the owner out).
  */
-async function assertReauthenticated(db: DbExecutor, user: UserRow, reauth: Reauthentication): Promise<void> {
+async function assertReauthenticated(
+  db: DbExecutor,
+  user: UserRow,
+  reauth: Reauthentication,
+  ctx: AuditContext,
+): Promise<void> {
   if (reauth.password) {
-    if (!(await verifyPassword(reauth.password, user.passwordHash))) throw new ValidationError('Senha incorreta');
+    // Same budget as the step-up: 10 wrong passwords per account in 15 minutes, audited.
+    if (!(await verifyPasswordWithinBudget(db, user, reauth.password, ctx))) throw new ValidationError('Senha incorreta');
     return;
   }
   if (reauth.sessionId) {
@@ -136,10 +142,11 @@ export async function enableMfa(
   userId: string,
   code: string,
   reauth: Reauthentication,
+  ctx: AuditContext = {},
 ): Promise<MfaEnableResponse> {
   const user = await getUserRow(db, userId);
   if (user.mfaEnabled) throw new ValidationError('A verificação em duas etapas já está ativa');
-  await assertReauthenticated(db, user, reauth);
+  await assertReauthenticated(db, user, reauth, ctx);
   const secret = await secretOf(user);
   if (!secret) throw new ValidationError('Gere o QR code antes de ativar');
   const step = await verifyTotp(secret, code);

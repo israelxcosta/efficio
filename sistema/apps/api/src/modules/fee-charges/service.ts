@@ -29,6 +29,9 @@ import type { DbExecutor } from '../../db/client';
 import { clientFees, contacts, transactions, type NewTransactionRow } from '../../db/schema';
 import { ValidationError } from '../../lib/errors';
 import { defaultAccountId } from '../accounts/service';
+
+/** The largest amount of one transaction (transactionInputSchema). */
+const MAX_TRANSACTION_AMOUNT = 100_000_000_000;
 import { ensureCategoryPath } from '../categories/service';
 import { getTransactionOrThrow } from '../common/ownership';
 import { getTransaction } from '../transactions/service';
@@ -238,6 +241,7 @@ export async function setFeeEmployees(
   }
   if (employees > 0 && period?.employeeFeeExempt) throw new ValidationError('Este cliente é isento da taxa por empregado nesta vigência');
   if (employees > 0 && rate === 0) throw new ValidationError('Cadastre a taxa por empregado no honorário do cliente');
+  if (amount > MAX_TRANSACTION_AMOUNT) throw new ValidationError('Valor da folha acima do limite de um lançamento: confira a quantidade de empregados');
 
   if (!dryRun) await lockFeeCharges(db, workspaceId);
   const [current] = await db

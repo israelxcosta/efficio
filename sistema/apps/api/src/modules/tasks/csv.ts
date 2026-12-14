@@ -7,5 +7,8 @@ export function csvCell(value: string | number | null | undefined): string {
   let text = String(value);
   // Leading spaces too: spreadsheets trim them and still evaluate ` =HYPERLINK(…)`.
   if (/^\s*[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  // A formula start after a comma or semicolon inside the cell gets a ' too: opened with the other
+  // separator, that piece becomes a cell of its own (audit 13/12/2026, W13-1).
+  text = text.replace(/([,;]\s*)(?=[=+@\t\r]|-\S)/g, "$1'");
+  return /[;,"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }

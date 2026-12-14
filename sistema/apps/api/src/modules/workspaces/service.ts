@@ -209,8 +209,9 @@ export async function renameWorkspace(db: DbExecutor, access: Access, name: stri
 }
 
 /**
- * Deletes the workspace: rows cascade and the wrapped data key goes with the row, so any copy of the
- * data left in backups can no longer be decrypted (crypto-shredding).
+ * Deletes the workspace: rows cascade and the wrapped data key goes with the row. Backups taken before the
+ * deletion still hold the wrapped key and open with the same master key until they age out of the backup
+ * retention (audit 13/12/2026): the deletion is complete in the live database, not retroactive in backups.
  */
 export async function deleteWorkspaceRow(db: DbExecutor, workspaceId: string): Promise<void> {
   await db.delete(workspaces).where(eq(workspaces.id, workspaceId));

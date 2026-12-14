@@ -1,5 +1,10 @@
 # Segurança — auditoria de 19–20/11/2026
 
+> **Atualização de 14/12/2026:** `auditoria-2026-12-13.md` auditou do zero (8 agentes + varreduras +
+> teste de invasão). 0 crítico, 1 alto (backup que falhava com anexos no banco), corrigido; nenhum
+> vazamento entre escritórios. Médios e baixos corrigidos com teste, menos 4 decisões do dono
+> (cobrança por colaborador e de cliente inativo, custo do scrypt, permissão das recorrentes).
+
 > **Atualização de 08/12/2026:** `auditoria-2026-12-08.md`: 8 agentes (inclui QA financeiro e de gestão e
 > teste de invasão focado em vazamento). 0 crítico/alto, nenhum vazamento entre escritórios; médios e
 > baixos corrigidos com teste (reajuste pelas datas das vigências, tarefa do certificado, convite e 2ª etapa).

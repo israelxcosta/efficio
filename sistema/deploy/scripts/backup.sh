@@ -80,13 +80,17 @@ dc exec -T db pg_dump -U postgres -d efficio --format=custom --compress=6 \
   | gpg "${gpg_opts[@]}" --symmetric --cipher-algo AES256 --compress-algo none --output "$parcial"
 
 echo "==> Conferindo se o backup abre"
-lista="$(gpg "${gpg_opts[@]}" --decrypt "$parcial" | dc exec -T db pg_restore --list)"
+# O pg_restore --list lê só o índice e sai: o resto do fluxo é drenado, senão o gpg recebe "Broken pipe"
+# e, com pipefail, o backup inteiro seria descartado (auditoria 13/12/2026).
+# shellcheck disable=SC2016  # o $? é do sh dentro do contêiner, não deste script
+lista="$(gpg "${gpg_opts[@]}" --decrypt "$parcial" | dc exec -T db sh -c 'pg_restore --list; rc=$?; cat >/dev/null; exit $rc')"
 if ! grep -q 'TABLE DATA public users ' <<<"$lista"; then
   echo "ERRO: o backup não contém a tabela users; descartado." >&2
   exit 1
 fi
 mv "$parcial" "$final"
 parcial=""
+rm -f /opt/efficio/BACKUP_FALHOU
 echo "    $(du -h "$final" | cut -f1)  $final"
 
 # O primeiro do dia também vira o diário; o diário de domingo, o semanal.
@@ -120,9 +124,9 @@ if [[ -n "$RCLONE_REMOTE" ]] && (( ANTES_DE_ATUALIZAR == 0 )) && [[ ! -e "$remot
      && { [[ "$(date +%u)" != "7" ]] || rclone copy "$final" "$RCLONE_REMOTE/semanais/"; }; then
     find "$BACKUP_DIR/diarios" -maxdepth 1 -name '.remoto-*' -delete
     : > "$remoto_hoje"
-    # No remoto: apaga diários com mais de RCLONE_KEEP_DAYS dias e semanais com mais de 1 ano.
-    rclone delete --min-age "${RCLONE_KEEP_DAYS}d" "$RCLONE_REMOTE/diarios/" || status=1
-    rclone delete --min-age 365d "$RCLONE_REMOTE/semanais/" || status=1
+    # O servidor só grava no remoto, nunca apaga: quem tomar o servidor não alcança as cópias de fora
+    # (auditoria 13/12/2026). A guarda (diários RCLONE_KEEP_DAYS dias, semanais 1 ano) é uma regra de
+    # ciclo de vida no próprio provedor, com uma chave sem permissão de apagar (ver docs/deploy-hostinger.md).
   else
     echo "ERRO: a cópia para $RCLONE_REMOTE falhou (o backup local está guardado; o próximo tenta de novo)." >&2
     status=1

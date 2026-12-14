@@ -251,7 +251,7 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
         contributionRows.map(async (c) => ({ ...c, note: await decrypt('goal_contributions', 'note', c.note) })),
       ),
       contacts: await Promise.all(
-        contactRows.map(async ({ documentHash: _hash, ...c }) =>
+        contactRows.map(async ({ documentHash: _hash, responsibleNameHash: _nameHash, ...c }) =>
           cipher.decryptFields('contacts', c, [...CONTACT_ALL_ENCRYPTED_FIELDS, ...CONTACT_PHASE3_ENCRYPTED]),
         ),
       ),

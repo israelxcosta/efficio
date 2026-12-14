@@ -478,6 +478,7 @@ export async function updateClientRegistration(
   const regime = patch.taxRegime ?? current.taxRegime!;
   const annex = patch.simplesAnnex !== undefined ? patch.simplesAnnex : current.simplesAnnex;
   if (regime === 'simples_nacional' && !annex) throw new ValidationError('Selecione o anexo do Simples Nacional');
+  if (regime !== 'simples_nacional' && patch.simplesAnnex) throw new ValidationError('O anexo do Simples Nacional só vale para clientes do Simples Nacional');
   if (regime !== 'simples_nacional' && current.simplesAnnex !== null) patch.simplesAnnex = null;
   const exempt = patch.stateRegistrationExempt ?? current.stateRegistrationExempt;
   if (exempt && patch.stateRegistration) {

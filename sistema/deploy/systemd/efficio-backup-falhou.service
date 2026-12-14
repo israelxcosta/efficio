@@ -1,0 +1,12 @@
+# Roda quando o backup do Efficio falha (OnFailure= do efficio-backup.service): grava um alerta crítico no
+# journal e o arquivo /opt/efficio/BACKUP_FALHOU, que o atualizar.sh mostra. Configure também o BACKUP_PING_URL
+# (healthchecks.io ou similar) para receber o aviso por e-mail.
+[Unit]
+Description=Aviso de falha do backup do Efficio
+
+[Service]
+Type=oneshot
+User=efficio
+Group=efficio
+ExecStart=/usr/bin/logger -p user.crit -t efficio-backup "O backup do Efficio FALHOU: veja journalctl -u efficio-backup"
+ExecStart=/usr/bin/touch /opt/efficio/BACKUP_FALHOU

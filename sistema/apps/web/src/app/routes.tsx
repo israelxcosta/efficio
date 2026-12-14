@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { createBrowserRouter, createHashRouter, Link, Navigate, useLocation, type RouteObject } from 'react-router';
+import { createBrowserRouter, createHashRouter, Link, Navigate, useLocation, useRouteError, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/layout/app-shell';
 import { FinanceGate } from '@/components/layout/finance-gate';
 import { Button } from '@/components/ui/button';
@@ -68,13 +68,34 @@ function NotFound() {
   );
 }
 
+/**
+ * Error boundary of every route (audit 13/12/2026, W13-2): the router's default screen prints the error
+ * message and stack. This one says nothing about the error (it goes to the console only) and offers a
+ * reload, which also fixes a screen whose code changed after an update.
+ */
+function RouteError() {
+  const error = useRouteError();
+  console.error(error);
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-center">
+      <h1 className="text-title font-semibold tracking-tight">Algo deu errado</h1>
+      <div className="mt-2 flex gap-2">
+        <Button onClick={() => window.location.reload()}>Recarregar</Button>
+        <Button variant="outline" onClick={() => window.location.assign(IS_DEMO ? '#/' : '/')}>
+          Voltar ao início
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** /contatos became /fornecedores (clients have their own page): keep the query (?editar=<id>). */
 function LegacyContactsRedirect() {
   const { search } = useLocation();
   return <Navigate to={`/fornecedores${search}`} replace />;
 }
 
-export const routes: RouteObject[] = [
+const appRoutes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/cadastro', element: <RegisterPage /> },
   { path: '/esqueci-senha', element: <ForgotPasswordPage /> },
@@ -146,6 +167,9 @@ export const routes: RouteObject[] = [
     ],
   },
 ];
+
+/** Every top-level route catches its errors (and its children's) with {@link RouteError}. */
+export const routes: RouteObject[] = appRoutes.map((route) => ({ ...route, errorElement: <RouteError /> }));
 
 // The demo build is served from a single static page, so it routes on the URL hash.
 export function createAppRouter() {

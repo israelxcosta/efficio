@@ -13,6 +13,15 @@ const COMMON_WORDS = [
   'brasil', 'brazil', 'flamengo', 'corinthians', 'palmeiras', 'saopaulo', 'santos', 'vasco', 'gremio',
   'internacional', 'cruzeiro', 'botafogo', 'fluminense', 'jesus', 'deus', 'amor', 'familia', 'efficio',
   'effinance', 'contabilidade', 'escritorio', 'empresa', 'financeiro', 'sistema', 'acesso',
+  // Top of the leaked lists (rockyou, HIBP) and common Brazilian names (audit 13/12/2026, L2).
+  'pass', 'secret', 'segredo', 'hello', 'ola', 'sunshine', 'princess', 'princesa', 'shadow', 'superman', 'batman',
+  'starwars', 'pokemon', 'whatever', 'freedom', 'charlie', 'michael', 'jordan', 'trustno', 'baseball', 'soccer',
+  'estrela', 'anjo', 'flor', 'vida', 'feliz', 'saudade', 'gatinha', 'gatinho', 'linda', 'lindo', 'meuamor',
+  'mamae', 'papai', 'gabriel', 'lucas', 'matheus', 'mateus', 'rafael', 'felipe', 'gustavo', 'pedro', 'joao',
+  'maria', 'ana', 'carlos', 'paulo', 'jose', 'juliana', 'fernanda', 'amanda', 'bruna', 'camila', 'vitoria',
+  'beatriz', 'leticia', 'mariana', 'gabriela', 'larissa', 'daniel', 'bruno', 'thiago', 'rodrigo', 'marcelo',
+  'eduardo', 'ricardo', 'fernando', 'leonardo', 'guilherme', 'vinicius', 'andre', 'marcos', 'antonio', 'francisco',
+  'mudar', 'trocar', 'senhas', 'mudeasenha', 'primeiroacesso', 'temporaria', 'provisoria', 'empresa', 'cliente',
 ];
 
 /** Keyboard walks and counting patterns that "have letters and numbers". */
@@ -59,7 +68,32 @@ export function isCommonPassword(password: string): boolean {
     if (word.length <= 3 && isTrivialDigits(`${m[1]}${m[3]}`)) return true;
   }
   // Keyboard walks, alone or with digits before/after ("1q2w3e4r5t2026", "2026qwer1234").
-  return PATTERN_CORES.has(strip(v));
+  if (PATTERN_CORES.has(strip(v))) return true;
+  // Leetspeak of a common word ("P@ssw0rd2024", "Pa$$w0rd123", "S3nh@2026"): digits around it are dropped,
+  // the symbols and digits inside it read as letters (audit 13/12/2026, L2).
+  const core = deLeet(password);
+  return core.length > 0 && isWordRepeated(core);
 }
+
+const LEET: Record<string, string> = { '@': 'a', '4': 'a', '$': 's', '5': 's', '0': 'o', '1': 'i', '!': 'i', '3': 'e', '7': 't' };
+
+/** The word inside a leetspeak password: lowercased, digits and symbols at the edges dropped ("@" and "$"
+ * kept, they read as letters), the rest read as letters. */
+const deLeet = (password: string) =>
+  password
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z@$]+$/, '')
+    .replace(/^[^a-z@$]+/, '')
+    .replace(/[@$!0-9]/g, (ch) => LEET[ch] ?? '')
+    .replace(/[^a-z]/g, '');
+
+const isWordRepeated = (word: string) => {
+  for (const w of WORDS) {
+    if (word.length % w.length === 0 && w.repeat(word.length / w.length) === word) return true;
+  }
+  return false;
+};
 
 export const COMMON_PASSWORD_MESSAGE = 'Essa senha é muito comum. Escolha outra, mais difícil de adivinhar.';

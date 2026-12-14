@@ -446,7 +446,7 @@ Contrato em `packages/shared/src/saas.ts`.
   observações), observações de lançamentos e metas, descrição e comentários de tarefas (0013),
   descrições de recorrentes, etapas e modelos, motivos do histórico, anotações pessoais, nomes e
   conteúdo dos anexos (0014), segredo TOTP do usuário (chave mestra). CPF/CNPJ
-  tem índice cego (HMAC) para busca exata. Excluir o workspace apaga a chave (crypto-shredding).
+  tem índice cego (HMAC) para busca exata. Excluir o workspace apaga a chave no banco em uso; os backups anteriores à exclusão guardam a chave embrulhada e continuam legíveis até saírem do prazo de guarda dos backups.
 - **Em trânsito e em repouso**: TLS obrigatório (`DATABASE_SSL=verify-full` com o CA do RDS);
   RDS com armazenamento e snapshots criptografados pelo KMS e backups com PITR.
 
@@ -459,7 +459,8 @@ Contrato em `packages/shared/src/saas.ts`.
   trocar a senha também invalida links de redefinição pendentes.
 - 2FA por TOTP (aplicativo autenticador) com códigos de recuperação de uso único (PBKDF2). Cada
   código é consumido de forma atômica (sem reuso em requisições simultâneas). Ativar exige `password`
-  em `/auth/mfa/enable`, salvo login feito há menos de 15 min (`422` pede a senha).
+  em `/auth/mfa/enable`, salvo login feito há menos de 15 min (`422` pede a senha). A senha errada gasta
+  o mesmo orçamento da re-autenticação (10 por conta em 15 min, `auth.reauth_failed`; depois `429`).
 - **2FA obrigatória** (`REQUIRE_MFA`, padrão `true` em produção): quem entra sem 2FA recebe uma sessão
   normal (cookies), mas `authenticate` (`lib/auth.ts`) lê `users.mfa_enabled` a cada requisição e, sem
   2FA, só deixa passar as rotas marcadas `config.mfaEnrollment` — `GET /auth/me`,
@@ -1576,7 +1577,7 @@ por e-mail ou WhatsApp, e cada abertura e download fica registrado (o protocolo 
   do grupo, com a mensagem copiada pela tela). `conclude: true` conclui a tarefa na mesma transação
   ("Concluir com envio por e-mail/pelo WhatsApp"). Auditado (`delivery.created`).
 - `GET /tasks/:id/deliveries` (histórico com o protocolo) e `DELETE /tasks/:id/deliveries/:deliveryId`
-  (revoga o link; `delivery.revoked`). Qualquer membro que trabalha na tarefa.
+  (revoga o link; `delivery.revoked`). Enviar: quem pode alterar a tarefa (responsável, quem criou ou o dono); revogar: também quem enviou.
 - Público, sem sessão: `GET /public/deliveries/:token` (escritório, cliente, tarefa, competência,
   arquivos) e `GET /public/deliveries/:token/files/:fileId` (download como anexo, só dos arquivos do
   envio). Token só no caminho, banco guarda o SHA-256; RLS: política `task_deliveries_public_token`
@@ -2395,9 +2396,11 @@ no lugar das marcações `[se …]`); montagem pura e testável: `buildOnboardin
   `apply: false` só mostra a prévia.
 - Ao **concluir** uma tarefa com cliente cuja categoria tem **vigência cobrindo o dia da conclusão**, gera
   uma conta a receber do cliente com o valor dessa vigência (sem vigência no dia, não cobra)
-  (`Serviços avulsos › <categoria>`, boleto, sem conta bancária) com vencimento no **próximo vencimento do
+  (`Serviços avulsos › <categoria>`, boleto, na conta padrão quando houver) com vencimento no **próximo vencimento do
   honorário** (dia da vigência em vigor, em dia útil). Uma vez por tarefa (`task_charges`): reabrir e
-  concluir de novo não cobra outra vez; uma cobrança excluída no financeiro não volta.
+  concluir de novo não cobra outra vez; uma cobrança excluída no financeiro não volta. Tarefa **cancelada
+  ou excluída** leva junto a cobrança ainda não recebida (e libera a tarefa para cobrar de novo); a
+  recebida fica.
 - **Certificado digital** (documento `digital_certificate` do cliente): 10 dias antes do vencimento (ou
   vencido há até 30 dias), cria a tarefa "Renovar certificado digital" no departamento **Societário**
   (criado se não existir), categoria **Certificado digital**, prioridade alta, prazo 3 dias antes do

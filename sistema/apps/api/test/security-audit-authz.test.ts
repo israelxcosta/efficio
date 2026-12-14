@@ -832,13 +832,13 @@ describe('auditoria 02/12/2026 — membros, entregas ao cliente e Google Drive',
   it('BOPLA: o corpo da entrega não escolhe destinatário, cliente, validade, tarefa nem escritório', async () => {
     const ana = await registerUser(app, 'Ana Dona');
     const eve = await registerUser(app, 'Eve Outra');
-    const carla = await member(app, ana, 'viewer', 'Carla Colaboradora');
     const aClient = await clientWithEmail(ana, 'cliente-a@teste.com');
     const eClient = await clientWithEmail(eve, 'cliente-e@teste.com');
     const a1 = await taskWithFile(ana, aClient, 'a.pdf');
     const e1 = await taskWithFile(eve, eClient, 'e.pdf');
     mailer().outbox.length = 0;
-    const res = await carla.post(`/tasks/${a1.taskId}/deliveries`, {
+    // Quem pode editar a tarefa (a dona); um colaborador sem vínculo recebe 403 (auditoria 13/12/2026, AUTHZ-01).
+    const res = await ana.post(`/tasks/${a1.taskId}/deliveries`, {
       channel: 'email',
       recipient: 'company',
       attachmentIds: [a1.fileId],
@@ -856,7 +856,7 @@ describe('auditoria 02/12/2026 — membros, entregas ao cliente e Google Drive',
     const [row] = (await admin().execute(
       sql`select workspace_id, task_id, client_id, created_by, token_hash, expires_at - created_at as ttl from task_deliveries where id = ${res.body.delivery.id}`,
     )) as unknown as { workspace_id: string; task_id: string; client_id: string; created_by: string; token_hash: string; ttl: string }[];
-    expect(row).toMatchObject({ workspace_id: await workspaceOf(ana), task_id: a1.taskId, client_id: aClient, created_by: carla.userId });
+    expect(row).toMatchObject({ workspace_id: await workspaceOf(ana), task_id: a1.taskId, client_id: aClient, created_by: ana.userId });
     expect(row!.token_hash).not.toBe('a'.repeat(64));
     expect(String(row!.ttl)).toContain('30 days');
     const n = (await admin().execute(sql`select count(*)::int as n from task_deliveries where workspace_id = ${await workspaceOf(eve)}`)) as unknown as { n: number }[];

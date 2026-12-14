@@ -343,7 +343,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       const result = await enableMfa(app.db, req.userId, req.body.code, {
         password: req.body.password,
         sessionId: req.sessionId,
-      });
+      }, requestContext(req));
       await audit(app.db, { ...requestContext(req), action: 'auth.mfa_enabled', userId: req.userId });
       return result;
     });

@@ -47,6 +47,8 @@ export function sanitizeUrl(url: string | undefined): string | undefined {
     .replace(/(\/public\/deliveries\/)[^/?]+/, '$1[token]')
     // The CNPJ lookup (who the office's clients are).
     .replace(/(\/cnpj\/)[^/?]+/, '$1[cnpj]')
+    // CEP do endereço do cliente (cifrado no banco): também fora do log (auditoria 13/12/2026).
+    .replace(/(\/cep\/)[^/?]+/, '$1[cep]')
     // Open Finance webhooks authenticate with a secret path segment.
     .replace(/(\/open-finance\/webhooks\/[^/?]+\/)[^/?]+/, '$1[secret]');
   if (q < 0) return path;

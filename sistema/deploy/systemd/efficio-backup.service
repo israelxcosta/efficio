@@ -4,6 +4,8 @@
 Description=Backup cifrado do banco do Efficio
 Wants=network-online.target docker.service
 After=network-online.target docker.service
+# Falhou: alerta crítico no journal e um aviso em /opt/efficio/BACKUP_FALHOU (auditoria 13/12/2026).
+OnFailure=efficio-backup-falhou.service
 
 [Service]
 Type=oneshot

@@ -187,7 +187,7 @@ else
 fi
 
 passo "Agendamento do backup (ativado no passo de backup do guia)"
-install -m 0644 "$DEPLOY_DIR/systemd/efficio-backup.service" "$DEPLOY_DIR/systemd/efficio-backup.timer" \
+install -m 0644 "$DEPLOY_DIR/systemd/efficio-backup.service" "$DEPLOY_DIR/systemd/efficio-backup.timer" "$DEPLOY_DIR/systemd/efficio-backup-falhou.service" \
   /etc/systemd/system/
 systemctl daemon-reload
 

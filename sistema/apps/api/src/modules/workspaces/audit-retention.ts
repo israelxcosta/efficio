@@ -76,7 +76,10 @@ const FORMULA_START = /^\s*[=+\-@\t\r]/;
 export function csvCell(value: string | null | undefined): string {
   let v = value ?? '';
   if (FORMULA_START.test(v)) v = `'${v}`;
-  return /[;"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  // A formula start after a comma or semicolon inside the cell gets a ' too: opened with the other
+  // separator, that piece becomes a cell of its own (audit 13/12/2026, W13-1).
+  v = v.replace(/([,;]\s*)(?=[=+@\t\r]|-\S)/g, "$1'");
+  return /[;,"\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
 const dateTimeFormat = new Intl.DateTimeFormat('sv-SE', {

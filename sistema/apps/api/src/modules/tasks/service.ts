@@ -20,7 +20,7 @@
 // Every statement filters by the workspace, even after an ownership check (test/tasks-scope.test.ts);
 // free text is encrypted per field (encrypted-text.ts).
 
-import { chargeOnCompletion } from '../service-billing/service';
+import { chargeOnCompletion, undoChargeOfTask } from '../service-billing/service';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, lte, sql, type SQL } from 'drizzle-orm';
 import {
   addDays,
@@ -892,6 +892,8 @@ export async function changeTaskStatus(
       // "Tabela de serviços": a task of a priced category bills its client (once per task).
       await chargeOnCompletion(ctx.db, ctx.workspaceId, id, ctx.today, myName(ctx));
     }
+    // Canceled: an open charge of this task goes (audit 13/12/2026).
+    if (status === 'canceled') await undoChargeOfTask(ctx.db, ctx.workspaceId, id);
   }
   return {
     task: await getTaskDetail(ctx, id),
@@ -911,6 +913,7 @@ export async function deleteTask(ctx: TaskContext, id: string): Promise<void> {
     throw new ConflictError(
       'Ocorrências de tarefas recorrentes não são excluídas: cancele a ocorrência ou ajuste o cadastro da recorrente (exceções, encerramento).',
     );
+  await undoChargeOfTask(ctx.db, ctx.workspaceId, id);
   await ctx.db.delete(tasks).where(taskKey(ctx, id));
 }
 

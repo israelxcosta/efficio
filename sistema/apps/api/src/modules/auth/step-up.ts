@@ -6,20 +6,17 @@
 // spend a per-account budget (any IP); wrong codes spend the 2FA budget (mfa.ts). The stamp lives in the
 // audit trail (`auth.reauthenticated`, entity = the session family): no schema change. Browser-safe.
 
-import { withAttemptLock } from '../../lib/attempt-lock';
 import { REAUTH_REQUIRED_ERROR, REAUTH_REQUIRED_MESSAGE, REAUTH_WINDOW_MINUTES } from '@effinance/shared';
-import { and, count, eq, gt, sql } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import type { DbExecutor } from '../../db/client';
 import { auditLogs, sessions, type UserRow } from '../../db/schema';
 import { audit, type AuditContext } from '../../lib/audit';
-import { AppError, TooManyRequestsError, ValidationError } from '../../lib/errors';
-import { verifyPassword } from '../../lib/password';
+import { AppError, ValidationError } from '../../lib/errors';
 import { verifyMfaCode } from './mfa';
+import { verifyPasswordWithinBudget } from './password-budget';
 
 export const REAUTH_ACTION = 'auth.reauthenticated';
-export const REAUTH_FAILED_ACTION = 'auth.reauth_failed';
-/** Wrong passwords in step-ups allowed per account within 15 minutes, whatever the source IP. */
-export const REAUTH_MAX_FAILURES = 10;
+export { REAUTH_FAILED_ACTION, REAUTH_MAX_FAILURES } from './password-budget';
 
 /** 422 `reauth_required`: the client asks for the password (and the code when `mfa`) and retries. */
 export class ReauthRequiredError extends AppError {
@@ -65,22 +62,6 @@ export async function recentlyReauthenticated(db: DbExecutor, userId: string, se
   return Boolean(stamp);
 }
 
-async function assertPasswordAttemptsLeft(db: DbExecutor, userId: string): Promise<void> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(auditLogs)
-    .where(
-      and(
-        eq(auditLogs.userId, userId),
-        eq(auditLogs.action, REAUTH_FAILED_ACTION),
-        gt(auditLogs.createdAt, sql`now() - interval '15 minutes'`),
-      ),
-    );
-  if ((row?.n ?? 0) >= REAUTH_MAX_FAILURES) {
-    throw new TooManyRequestsError('Muitas tentativas de senha. Aguarde 15 minutos e tente novamente.');
-  }
-}
-
 /**
  * Checks the step-up of a sensitive action; throws {@link ReauthRequiredError} (422) when it is missing,
  * 422 for a wrong password or code and 429 once the account's budget is spent. A full check (password,
@@ -97,14 +78,8 @@ export async function assertStepUp(
 ): Promise<void> {
   const needsCode = user.mfaEnabled === true && options.skipMfa !== true;
   if (input.password) {
-    const password = input.password;
     // One password at a time per account (the failure is recorded before the error is thrown).
-    const ok = await withAttemptLock(db, `reauth:${user.id}`, async (tx) => {
-      await assertPasswordAttemptsLeft(tx, user.id);
-      if (await verifyPassword(password, user.passwordHash)) return true;
-      await audit(tx, { ...ctx, action: REAUTH_FAILED_ACTION, userId: user.id });
-      return false;
-    });
+    const ok = await verifyPasswordWithinBudget(db, user, input.password, ctx);
     if (!ok) throw new ValidationError(options.wrongPasswordMessage ?? 'Senha incorreta');
   }
   const recent = await recentlyReauthenticated(db, user.id, sessionId);

@@ -236,6 +236,8 @@ export async function addDocument(
   actor: Actor,
   today: string,
 ): Promise<ClientDocument> {
+  // One add at a time per client: the count and the insert see the same list (audit 13/12/2026).
+  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`client-documents:${clientId}`}, 0))`);
   const [stored] = await db
     .select({ n: count() })
     .from(clientDocuments)

@@ -86,10 +86,10 @@ main() {
   docker builder prune -f --filter until=168h >/dev/null || true
 
   # O agendamento do backup vive em /etc/systemd (instalado pelo install.sh): avisa quando o pacote traz outro.
-  for unidade in efficio-backup.service efficio-backup.timer; do
-    if [[ -f "/etc/systemd/system/$unidade" ]] && ! cmp -s "$DEPLOY_DIR/systemd/$unidade" "/etc/systemd/system/$unidade"; then
+  for unidade in efficio-backup.service efficio-backup.timer efficio-backup-falhou.service; do
+    if ! cmp -s "$DEPLOY_DIR/systemd/$unidade" "/etc/systemd/system/$unidade" 2>/dev/null; then
       echo "AVISO: o agendamento do backup mudou nesta versão. Para ativar, rode:"
-      echo "  sudo install -m 0644 $DEPLOY_DIR/systemd/efficio-backup.service $DEPLOY_DIR/systemd/efficio-backup.timer /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart efficio-backup.timer"
+      echo "  sudo install -m 0644 $DEPLOY_DIR/systemd/efficio-backup.service $DEPLOY_DIR/systemd/efficio-backup.timer $DEPLOY_DIR/systemd/efficio-backup-falhou.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart efficio-backup.timer"
       break
     fi
   done

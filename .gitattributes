@@ -1,2 +1,11 @@
 sistema/.claude/skills/find-skills export-ignore
 sistema/.claude/skills/vercel-react-best-practices export-ignore
+# O pacote de deploy (git archive) leva só o que o servidor usa (auditoria 13/12/2026): sem testes, agentes,
+# skills e relatórios de segurança.
+sistema/apps/api/test/** export-ignore
+sistema/apps/web/e2e/** export-ignore
+**/*.test.ts export-ignore
+**/*.test.tsx export-ignore
+sistema/.claude/** export-ignore
+sistema/.agents/** export-ignore
+sistema/docs/security/** export-ignore

@@ -37,7 +37,7 @@ import { oneLine, type Mailer } from '../../lib/mailer';
 import { getClientOrThrow } from '../common/ownership';
 import { getBranding } from '../office/service';
 import { whatsappNumber } from '../onboarding/service';
-import type { TaskContext } from '../tasks/access';
+import { assertCanEditTask, type TaskContext } from '../tasks/access';
 import { ATTACHMENT_NAME, decryptTaskText } from '../tasks/encrypted-text';
 import { changeTaskStatus } from '../tasks/service';
 import { myName } from '../tasks/shared';
@@ -158,6 +158,8 @@ async function taskRow(ctx: Ctx, taskId: string) {
       competence: tasks.competence,
       referenceMonth: tasks.referenceMonth,
       department: taskDepartments.name,
+      assigneeId: tasks.assigneeId,
+      createdBy: tasks.createdBy,
     })
     .from(tasks)
     .leftJoin(taskDepartments, and(eq(taskDepartments.workspaceId, tasks.workspaceId), eq(taskDepartments.id, tasks.departmentId)))
@@ -205,6 +207,8 @@ export async function createDelivery(
   options: DeliveryOptions,
 ): Promise<DeliveryCreated & { clientId: string; concluded: boolean }> {
   const task = await taskRow(ctx, taskId);
+  // Sending the files of a task is changing it: its responsible, who created it or the owner (audit 13/12/2026).
+  assertCanEditTask(ctx, task);
   if (!task.clientId) throw new ValidationError('A tarefa não tem cliente: escolha o cliente antes de enviar.');
   const ids = [...new Set(input.attachmentIds)];
   const names = await fileNames(ctx, taskId, ids);
@@ -320,10 +324,12 @@ export async function listDeliveries(ctx: Ctx, taskId: string): Promise<Delivery
 /** Ends a link before its 30 days (already revoked: nothing changes). Returns whether it changed. */
 export async function revokeDelivery(ctx: TaskContext, taskId: string, deliveryId: string): Promise<boolean> {
   const [row] = await ctx.db
-    .select({ revokedAt: taskDeliveries.revokedAt })
+    .select({ revokedAt: taskDeliveries.revokedAt, createdBy: taskDeliveries.createdBy })
     .from(taskDeliveries)
     .where(and(eq(taskDeliveries.workspaceId, ctx.workspaceId), eq(taskDeliveries.taskId, taskId), eq(taskDeliveries.id, deliveryId)));
   if (!row) throw new NotFoundError('Envio não encontrado');
+  // Who sent it, or who can change the task (audit 13/12/2026: not any member).
+  if (row.createdBy !== ctx.userId) assertCanEditTask(ctx, await taskRow(ctx, taskId));
   if (row.revokedAt) return false;
   await ctx.db
     .update(taskDeliveries)
