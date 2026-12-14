@@ -31,7 +31,7 @@ import { competenceName } from './occurrence';
 import { repeatShortText } from './repeat-rules';
 
 // ---------------------------------------------------------------------------
-// URL (`busca`, `periodicidade`, `departamento`, `responsavel`, `regime`, `situacao`, `recorrente`)
+// URL (`busca`, `periodicidade`, `departamento`, `responsavel`, `regime`, `grupo`, `situacao`, `recorrente`)
 // ---------------------------------------------------------------------------
 
 const PERIOD_PARAM: Record<RecurrencePeriod, string> = {
@@ -49,6 +49,8 @@ export interface RecurringFilters {
   department: string;
   assignee: string;
   regime: TaxRegime | '';
+  /** Group of companies (URL `grupo`, owner 14/12/2026). */
+  group: string;
   /** Tipo (revision 4): obligations (origin registry), repetitions (origin task) or both. */
   kind: '' | 'obligations' | 'repetitions';
   status: 'active' | 'ended';
@@ -67,6 +69,7 @@ export function parseRecurringFilters(params: URLSearchParams): RecurringFilters
     department: id(params.get('departamento')),
     assignee: id(params.get('responsavel')),
     regime: (TAX_REGIMES as readonly string[]).includes(regime) ? (regime as TaxRegime) : '',
+    group: id(params.get('grupo')),
     kind: params.get('tipo') === 'obrigacoes' ? 'obligations' : params.get('tipo') === 'repeticoes' ? 'repetitions' : '',
     status: params.get('situacao') === 'encerradas' ? 'ended' : 'active',
     // With `periodo` the parameter belongs to the occurrence sheet.
@@ -82,6 +85,7 @@ export function writeRecurringFilters(params: URLSearchParams, patch: Partial<Re
   if (patch.department !== undefined) set('departamento', patch.department);
   if (patch.assignee !== undefined) set('responsavel', patch.assignee);
   if (patch.regime !== undefined) set('regime', patch.regime);
+  if (patch.group !== undefined) set('grupo', patch.group);
   if (patch.kind !== undefined) set('tipo', patch.kind === 'obligations' ? 'obrigacoes' : patch.kind === 'repetitions' ? 'repeticoes' : null);
   if (patch.status !== undefined) set('situacao', patch.status === 'ended' ? 'encerradas' : null);
   if (patch.open !== undefined) set('recorrente', patch.open);
@@ -89,7 +93,7 @@ export function writeRecurringFilters(params: URLSearchParams, patch: Partial<Re
 }
 
 export function recurringFilterCount(f: RecurringFilters): number {
-  return [f.search, f.period, f.department, f.assignee, f.regime, f.kind].filter(Boolean).length;
+  return [f.search, f.period, f.department, f.assignee, f.regime, f.group, f.kind].filter(Boolean).length;
 }
 
 export function toRecurringQuery(f: RecurringFilters, month: MonthKey): RecurringTaskQuery {
@@ -100,6 +104,7 @@ export function toRecurringQuery(f: RecurringFilters, month: MonthKey): Recurrin
     departmentId: f.department || undefined,
     assigneeId: f.assignee || undefined,
     regime: f.regime || undefined,
+    groupId: f.group || undefined,
     origin: f.kind === 'obligations' ? 'registry' : f.kind === 'repetitions' ? 'task' : 'all',
     status: f.status,
   };
@@ -301,11 +306,25 @@ export function appliesTo(
 }
 
 /** Column "Aplica-se a": "Simples Nacional e MEI · 23 clientes", "4 clientes específicos", "… · 2 exceções". */
-export function appliesToText(r: Pick<RecurringTask, 'regimes' | 'clientIds' | 'excludedClientIds' | 'clientCount'>): string {
+type AppliesToInput = Pick<RecurringTask, 'regimes' | 'clientIds' | 'excludedClientIds' | 'clientCount'> & { groups?: { name: string }[] };
+
+/**
+ * What a recurring task applies to, groups first and then the regimes, each with its tag after the name
+ * (owner, 14/12/2026: "Empresas com empregados [grupo]", "Simples Nacional [regime]").
+ */
+export function appliesToItems(r: AppliesToInput): { label: string; kind: 'grupo' | 'regime' }[] {
+  return [
+    ...(r.groups ?? []).map((g) => ({ label: g.name, kind: 'grupo' as const })),
+    ...r.regimes.map((x) => ({ label: TAX_REGIME_LABELS[x], kind: 'regime' as const })),
+  ];
+}
+
+/** "Folha (grupo) e Simples Nacional (regime) · 23 clientes · 2 exceções" (title and tooltip of the column). */
+export function appliesToText(r: AppliesToInput): string {
   const count = `${r.clientCount} ${r.clientCount === 1 ? 'cliente' : 'clientes'}`;
   const exceptions = r.excludedClientIds.length ? ` · ${r.excludedClientIds.length} ${r.excludedClientIds.length === 1 ? 'exceção' : 'exceções'}` : '';
-  if (r.regimes.length === 0) return `${r.clientIds.length} ${r.clientIds.length === 1 ? 'cliente específico' : 'clientes específicos'}${exceptions}`;
-  const names = r.regimes.map((x) => TAX_REGIME_LABELS[x]);
+  const names = appliesToItems(r).map((i) => `${i.label} (${i.kind})`);
+  if (names.length === 0) return `${r.clientIds.length} ${r.clientIds.length === 1 ? 'cliente específico' : 'clientes específicos'}${exceptions}`;
   const more = names.length - 1 + r.clientIds.length;
   const head = r.clientIds.length === 0 && names.length <= 2 ? joinList(names) : `${names[0]} e mais ${more}`;
   return `${head} · ${count}${exceptions}`;

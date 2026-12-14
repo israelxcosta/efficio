@@ -23,6 +23,7 @@ export default function RegistryReportPage() {
   const data = report.data;
   const items = useMemo(() => (data ? (filter ? data.items.filter((i) => i.missing.includes(filter)) : data.items) : []), [data, filter]);
   const maxRegime = data ? Math.max(1, ...data.byRegime.map((r) => r.count)) : 1;
+  const maxGroup = data ? Math.max(1, ...(data.byGroup ?? []).map((g) => g.count)) : 1;
 
   return (
     <div className="flex flex-col gap-5">
@@ -74,6 +75,24 @@ export default function RegistryReportPage() {
                     </li>
                   ))}
               </ul>
+              {(data.byGroup ?? []).length > 0 ? (
+                <>
+                  <p className="eyebrow border-y border-border px-4 py-3 text-muted">Empresas por grupo</p>
+                  <ul className="flex flex-col gap-3 p-4">
+                    {data.byGroup.map((g) => (
+                      <li key={g.id} className="flex flex-col gap-1">
+                        <span className="flex items-baseline justify-between gap-2 text-body-sm">
+                          <span className="min-w-0 truncate text-fg">{g.name}</span>
+                          <span className="tabular font-semibold text-fg">{nf.format(g.count)}</span>
+                        </span>
+                        <span className="h-1.5 overflow-hidden rounded-full bg-bg-subtle" aria-hidden>
+                          <span className="block h-full rounded-full bg-primary" style={{ width: `${(g.count / maxGroup) * 100}%` }} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
             </Card>
           </div>
 

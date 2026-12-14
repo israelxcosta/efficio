@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { CircleAlert, Ellipsis, ListChecks, MailPlus, Pencil, Plus, Scale, SlidersHorizontal, Tags, Trash2, UsersRound, ShieldCheck } from 'lucide-react';
+import { Boxes, CircleAlert, Ellipsis, ListChecks, MailPlus, Pencil, Plus, Scale, SlidersHorizontal, Tags, Trash2, UsersRound, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import type { TaskCategory, TaskDepartment, TaskMember } from '@effinance/shared';
+import type { ClientGroup, TaskCategory, TaskDepartment, TaskMember } from '@effinance/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -41,11 +41,12 @@ import { DepartmentSheet, ReworkBadge, TaskCategorySheet } from '../components/r
 import { namesSummary } from '../format';
 import { tasksHref } from '../url-state';
 import { UnionsTab, useUnionsHeader } from '@/features/unions/components/unions-tab';
+import { ClientGroupsTab, useClientGroupsHeader } from '@/features/client-groups/components/client-groups-tab';
 import { adjustmentCountText, adjustmentSummary } from '@/features/settings/member-access';
 import { MemberAccessSheet, useMemberAccessParam } from '@/features/settings/member-access-sheet';
 
-type Tab = 'departamentos' | 'categorias' | 'equipe' | 'sindicatos';
-const TABS: Tab[] = ['departamentos', 'categorias', 'equipe', 'sindicatos'];
+type Tab = 'departamentos' | 'categorias' | 'equipe' | 'sindicatos' | 'grupos';
+const TABS: Tab[] = ['departamentos', 'categorias', 'equipe', 'sindicatos', 'grupos'];
 const ADMIN_ONLY_NOTE = 'Somente administradores alteram estes cadastros.';
 
 const rowClass = 'group flex items-center gap-3 rounded-lg px-3 py-3 transition-colors hover:bg-surface-muted @lg:px-4';
@@ -82,8 +83,12 @@ export default function TaskRegistryPage() {
   const admins = members.filter((m) => m.isAdmin).length;
   const note = isAdmin ? '' : ` ${ADMIN_ONLY_NOTE}`;
   const unionsHeader = useUnionsHeader(tab === 'sindicatos');
+  const [groupSheet, setGroupSheet] = useState<{ open: boolean; group: ClientGroup | null }>({ open: false, group: null });
+  const groupsHeader = useClientGroupsHeader(tab === 'grupos', () => setGroupSheet({ open: true, group: null }));
   const description =
-    tab === 'sindicatos'
+    tab === 'grupos'
+      ? groupsHeader.description
+      : tab === 'sindicatos'
       ? unionsHeader.description
       : tab === 'departamentos'
       ? `${departments.data ? pluralize(departments.data.length, 'departamento', 'departamentos') : 'Departamentos'}${note ? `.${note}` : ''}`
@@ -92,7 +97,9 @@ export default function TaskRegistryPage() {
         : `${pluralize(members.length, 'pessoa', 'pessoas')} · ${pluralize(admins, 'administrador', 'administradores')} e ${pluralize(members.length - admins, 'colaborador', 'colaboradores')}.${note}`;
 
   const action =
-    tab === 'sindicatos' ? (
+    tab === 'grupos' ? (
+      groupsHeader.action
+    ) : tab === 'sindicatos' ? (
       unionsHeader.action
     ) : tab === 'departamentos' ? (
       <WriteGate scope="admin">
@@ -130,6 +137,7 @@ export default function TaskRegistryPage() {
             { value: 'categorias', label: 'Categorias', icon: <Tags /> },
             { value: 'equipe', label: 'Equipe', icon: <ShieldCheck /> },
             { value: 'sindicatos', label: 'Sindicatos', icon: <Scale /> },
+            { value: 'grupos', label: 'Grupos de empresas', icon: <Boxes /> },
           ]}
         />
       </div>
@@ -145,6 +153,8 @@ export default function TaskRegistryPage() {
         <CategoriesTab categories={categories} isAdmin={isAdmin} onNew={() => setCatSheet({ open: true, category: null })} onEdit={(c) => setCatSheet({ open: true, category: c })} />
       ) : tab === 'equipe' ? (
         <TeamTab />
+      ) : tab === 'grupos' ? (
+        <ClientGroupsTab sheet={groupSheet} setSheet={setGroupSheet} />
       ) : (
         <UnionsTab />
       )}

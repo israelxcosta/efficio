@@ -18,6 +18,7 @@ import {
   type TaxRegime,
   recurringTargetDays,
 } from '@effinance/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Modal } from '@/components/ui/dialog';
@@ -27,6 +28,7 @@ import { Select } from '@/components/ui/select';
 import { Sheet } from '@/components/ui/sheet';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { ADMIN_ONLY_REASON } from '@/features/auth/permissions';
+import { useClientGroups } from '@/features/client-groups/api';
 import { ApiRequestError } from '@/lib/api';
 import { toastError } from '@/lib/notify';
 import { recurringInputOf, useSaveRecurring } from '../api';
@@ -55,6 +57,7 @@ export interface RecurringForm {
   startCompetence: MonthKey;
   endCompetence: MonthKey | '';
   regimes: TaxRegime[];
+  groupIds: string[];
   clientIds: string[];
   excludedClientIds: string[];
 }
@@ -75,6 +78,7 @@ export function emptyRecurringForm(current: MonthKey): RecurringForm {
     startCompetence: current,
     endCompetence: '',
     regimes: [],
+    groupIds: [],
     clientIds: [],
     excludedClientIds: [],
   };
@@ -97,6 +101,7 @@ export function recurringFormOf(r: RecurringTask, copy = false): RecurringForm {
     startCompetence: r.startCompetence,
     endCompetence: copy ? '' : (r.endCompetence ?? ''),
     regimes: r.regimes,
+    groupIds: r.groupIds ?? [],
     clientIds: r.clientIds,
     excludedClientIds: r.excludedClientIds,
   };
@@ -119,6 +124,7 @@ export function recurringInputFromForm(f: RecurringForm): RecurringTaskInput {
     nonBusinessDayRule: f.nonBusinessDayRule,
     referenceOffset: num(f.referenceOffset) ?? 1,
     regimes: f.regimes,
+    groupIds: f.groupIds,
     clientIds: f.clientIds,
     excludedClientIds: f.excludedClientIds,
     startCompetence: f.startCompetence,
@@ -456,23 +462,43 @@ function ClientsField({
   const visible = active.filter((c) => !search || normalize(c.name).includes(normalize(search)) || normalize(c.legalName).includes(normalize(search)));
   const regimeCount = (r: TaxRegime) => active.filter((c) => c.taxRegime === r).length;
   const toggle = (list: string[], id: string, on: boolean) => (on ? [...new Set([...list, id])] : list.filter((x) => x !== id));
-  const exceptionCandidates = options.clients.filter((c) => form.regimes.includes(c.taxRegime) && !form.excludedClientIds.includes(c.id));
+  const groups = useClientGroups().data?.data ?? [];
+  const groupMembers = new Set(groups.filter((g) => form.groupIds.includes(g.id)).flatMap((g) => g.clientIds));
+  const activeIn = (ids: string[]) => active.filter((c) => ids.includes(c.id)).length;
+  const exceptionCandidates = options.clients.filter(
+    (c) => (form.regimes.includes(c.taxRegime) || groupMembers.has(c.id)) && !form.excludedClientIds.includes(c.id),
+  );
 
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        <span className="text-caption font-medium text-fg">Regimes</span>
+        <span className="text-caption font-medium text-fg">Regimes e grupos</span>
         <div className="grid gap-1 sm:grid-cols-2">
+          {groups.map((g) => (
+            <label key={g.id} className="flex min-h-9 items-center gap-2.5 rounded-md px-1 text-body-sm text-fg">
+              <Checkbox
+                disabled={readOnly}
+                checked={form.groupIds.includes(g.id)}
+                onCheckedChange={(on) => set('groupIds', on ? [...form.groupIds, g.id] : form.groupIds.filter((x) => x !== g.id))}
+                aria-label={`${g.name} (grupo)`}
+              />
+              <span className="min-w-0">
+                {g.name} <Badge tone="neutral">grupo</Badge>{' '}
+                <span className="text-muted">· {activeIn(g.clientIds)} {activeIn(g.clientIds) === 1 ? 'cliente ativo' : 'clientes ativos'}</span>
+              </span>
+            </label>
+          ))}
           {TAX_REGIMES.map((r) => (
             <label key={r} className="flex min-h-9 items-center gap-2.5 rounded-md px-1 text-body-sm text-fg">
               <Checkbox
                 disabled={readOnly}
                 checked={form.regimes.includes(r)}
                 onCheckedChange={(on) => set('regimes', on ? [...form.regimes, r] : form.regimes.filter((x) => x !== r))}
-                aria-label={TAX_REGIME_LABELS[r]}
+                aria-label={`${TAX_REGIME_LABELS[r]} (regime)`}
               />
-              <span>
-                {TAX_REGIME_LABELS[r]} <span className="text-muted">· {regimeCount(r)} {regimeCount(r) === 1 ? 'cliente ativo' : 'clientes ativos'}</span>
+              <span className="min-w-0">
+                {TAX_REGIME_LABELS[r]} <Badge tone="neutral">regime</Badge>{' '}
+                <span className="text-muted">· {regimeCount(r)} {regimeCount(r) === 1 ? 'cliente ativo' : 'clientes ativos'}</span>
               </span>
             </label>
           ))}
@@ -545,7 +571,7 @@ function ClientsField({
               value=""
               onChange={(v) => v && set('excludedClientIds', [...new Set([...form.excludedClientIds, v])])}
               clients={exceptionCandidates}
-              placeholder={exceptionCandidates.length ? 'Adicionar cliente às exceções' : 'Escolha um regime antes'}
+              placeholder={exceptionCandidates.length ? 'Adicionar cliente às exceções' : 'Escolha um regime ou grupo antes'}
               disabled={exceptionCandidates.length === 0}
               aria-label="Adicionar exceção"
             />

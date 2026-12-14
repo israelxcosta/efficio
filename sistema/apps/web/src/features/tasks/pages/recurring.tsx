@@ -15,6 +15,7 @@ import {
   type TaxRegime,
 } from '@effinance/shared';
 import { Badge } from '@/components/ui/badge';
+import { useClientGroups } from '@/features/client-groups/api';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { CategoryIcon } from '@/components/ui/category-icon';
@@ -46,6 +47,7 @@ import { shortName } from '../due';
 import { recurringActions } from '../actions';
 import { competenceName } from '../occurrence';
 import {
+  appliesToItems,
   appliesToText,
   distributionTip,
   dueRuleText,
@@ -178,7 +180,7 @@ export default function RecurringTasksPage() {
                     icon={<SearchX />}
                     title="Nenhuma tarefa recorrente com esses filtros"
                     action={
-                      <Button variant="outline" onClick={() => update({ search: '', period: '', department: '', assignee: '', regime: '', kind: '' })}>
+                      <Button variant="outline" onClick={() => update({ search: '', period: '', department: '', assignee: '', regime: '', group: '', kind: '' })}>
                         Limpar filtros
                       </Button>
                     }
@@ -304,6 +306,7 @@ function RecurringFiltersBar({
 }) {
   // Tipo appears when there are both origins (or one is already chosen).
   const showKind = Boolean(filters.kind) || Boolean(counts?.byOrigin && counts.byOrigin.task > 0 && counts.byOrigin.registry > 0);
+  const groups = useClientGroups().data?.data;
   const [search, setSearch] = useState(filters.search);
   const [sheet, setSheet] = useState(false);
   useEffect(() => {
@@ -319,7 +322,7 @@ function RecurringFiltersBar({
   const count = recurringFilterCount(filters);
   const clear = () => {
     setSearch('');
-    onChange({ search: '', period: '', department: '', assignee: '', regime: '', kind: '' });
+    onChange({ search: '', period: '', department: '', assignee: '', regime: '', group: '', kind: '' });
   };
   const kindSelect = (sm: boolean) => (
     <Select size_={sm ? 'sm' : 'md'} aria-label="Tipo" value={filters.kind} onChange={(e) => onChange({ kind: e.target.value as RecurringFilters['kind'] })}>
@@ -371,12 +374,26 @@ function RecurringFiltersBar({
       aria-label="Responsável"
     />
   );
+  // Groups and regimes in one select, each with its tag after the name (owner, 14/12/2026).
   const regimeSelect = (sm: boolean) => (
-    <Select size_={sm ? 'sm' : 'md'} aria-label="Regime" value={filters.regime} onChange={(e) => onChange({ regime: e.target.value as TaxRegime | '' })}>
-      <option value="">Todos os regimes</option>
+    <Select
+      size_={sm ? 'sm' : 'md'}
+      aria-label="Regime ou grupo"
+      value={filters.group ? `grupo:${filters.group}` : filters.regime}
+      onChange={(e) => {
+        const v = e.target.value;
+        onChange(v.startsWith('grupo:') ? { group: v.slice(6), regime: '' } : { regime: v as TaxRegime | '', group: '' });
+      }}
+    >
+      <option value="">Todos os regimes e grupos</option>
+      {(groups ?? []).map((g) => (
+        <option key={g.id} value={`grupo:${g.id}`}>
+          {g.name} (grupo)
+        </option>
+      ))}
       {TAX_REGIMES.map((r) => (
         <option key={r} value={r}>
-          {TAX_REGIME_LABELS[r]}
+          {TAX_REGIME_LABELS[r]} (regime)
         </option>
       ))}
     </Select>
@@ -434,7 +451,7 @@ function RecurringFiltersBar({
           <Field label="Periodicidade">{periodSelect(false)}</Field>
           <Field label="Departamento">{departmentSelect(false)}</Field>
           <Field label="Responsável">{assigneePicker(false)}</Field>
-          <Field label="Regime">{regimeSelect(false)}</Field>
+          <Field label="Regime ou grupo">{regimeSelect(false)}</Field>
           {showKind ? <Field label="Tipo">{kindSelect(false)}</Field> : null}
         </div>
       </Sheet>
@@ -455,6 +472,30 @@ interface RecurringRowProps {
 }
 
 /** A recurring task (spec §10.2): rule, department, who it applies to, responsibles, month, deadlines. */
+/** "Empresas com empregados [grupo]" · "Simples Nacional [regime]" · 23 clientes (owner, 14/12/2026). */
+function AppliesTo({ recurring: r }: { recurring: RecurringTask }) {
+  const items = appliesToItems(r);
+  if (items.length === 0) {
+    return <span className="line-clamp-2 block text-body-sm leading-snug text-fg">{appliesToText(r)}</span>;
+  }
+  const shown = items.slice(0, 2);
+  const more = items.length - shown.length + r.clientIds.length;
+  return (
+    <span className="block text-body-sm leading-snug text-fg" title={appliesToText(r)}>
+      {shown.map((i) => (
+        <span key={`${i.kind}:${i.label}`} className="flex min-w-0 items-center gap-1">
+          <span className="truncate">{i.label}</span>
+          <Badge tone="neutral">{i.kind}</Badge>
+        </span>
+      ))}
+      <span className="block truncate text-mini text-muted">
+        {more > 0 ? `e mais ${more} · ` : ''}
+        {r.clientCount} {r.clientCount === 1 ? 'cliente' : 'clientes'}
+      </span>
+    </span>
+  );
+}
+
 function RecurringRow({ recurring: r, monthName, canEdit, canDelete, onOpen, onDuplicate, onEnd, onReactivate, onDelete }: RecurringRowProps) {
   const navigate = useNavigate();
   const m = r.month;
@@ -494,9 +535,7 @@ function RecurringRow({ recurring: r, monthName, canEdit, canDelete, onOpen, onD
           <span className="block truncate text-body-sm text-fg">{r.department.name}</span>
         </div>
         <div className="hidden w-44 min-w-0 @4xl:block">
-          <span className="line-clamp-2 block text-body-sm leading-snug text-fg" title={appliesToText(r)}>
-            {appliesToText(r)}
-          </span>
+          <AppliesTo recurring={r} />
         </div>
         <div className="hidden w-36 min-w-0 @2xl:block">
           {/* The default responsible is required (migration 0024). */}

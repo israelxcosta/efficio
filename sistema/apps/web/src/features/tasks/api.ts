@@ -554,6 +554,7 @@ export function recurringInputOf(r: RecurringTask, patch: Partial<RecurringTaskI
     nonBusinessDayRule: r.nonBusinessDayRule as NonBusinessDayRule,
     referenceOffset: r.referenceOffset,
     regimes: r.regimes,
+    groupIds: r.groupIds ?? [],
     clientIds: r.clientIds,
     excludedClientIds: r.excludedClientIds,
     startCompetence: r.startCompetence,

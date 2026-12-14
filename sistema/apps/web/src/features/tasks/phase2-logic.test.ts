@@ -287,9 +287,9 @@ describe('who a recurring task applies to', () => {
   });
 
   it('words the column "Aplica-se a"', () => {
-    expect(appliesToText({ regimes: ['simples_nacional', 'mei'], clientIds: [], excludedClientIds: ['x', 'y'], clientCount: 23 })).toBe('Simples Nacional e MEI · 23 clientes · 2 exceções');
+    expect(appliesToText({ regimes: ['simples_nacional', 'mei'], clientIds: [], excludedClientIds: ['x', 'y'], clientCount: 23 })).toBe('Simples Nacional (regime) e MEI (regime) · 23 clientes · 2 exceções');
     expect(appliesToText({ regimes: [], clientIds: ['1', '2', '3', '4'], excludedClientIds: [], clientCount: 4 })).toBe('4 clientes específicos');
-    expect(appliesToText({ regimes: ['simples_nacional'], clientIds: ['1', '2'], excludedClientIds: [], clientCount: 25 })).toBe('Simples Nacional e mais 2 · 25 clientes');
+    expect(appliesToText({ regimes: ['simples_nacional'], clientIds: ['1', '2'], excludedClientIds: [], clientCount: 25 })).toBe('Simples Nacional (regime) e mais 2 · 25 clientes');
   });
 });
 
@@ -426,11 +426,18 @@ describe('URL of the new screens', () => {
 
   it('reads and writes the recurring list filters; `recorrente` with `periodo` belongs to the occurrence sheet', () => {
     const f = parseRecurringFilters(p(`busca=das&periodicidade=trimestral&departamento=${ID}&situacao=encerradas&recorrente=nova`));
-    expect(f).toEqual({ search: 'das', period: 'quarterly', department: ID, assignee: '', regime: '', kind: '', status: 'ended', open: 'nova' });
+    expect(f).toEqual({ search: 'das', period: 'quarterly', department: ID, assignee: '', regime: '', group: '', kind: '', status: 'ended', open: 'nova' });
     expect(parseRecurringFilters(p(`recorrente=${ID}&periodo=2026-10`)).open).toBe('');
     expect(parseRecurringFilters(p('recorrente=../x')).open).toBe('');
     expect(writeRecurringFilters(p(''), { period: 'annual', status: 'active', open: ID }).toString()).toBe(`periodicidade=anual&recorrente=${ID}`);
     expect(toRecurringQuery(f, '2026-10')).toMatchObject({ month: '2026-10', search: 'das', period: 'quarterly', status: 'ended' });
+    // Group of companies (owner, 14/12/2026): `grupo` in the URL, `groupId` in the query; only ids.
+    const g = parseRecurringFilters(p(`grupo=${ID}`));
+    expect(g.group).toBe(ID);
+    expect(parseRecurringFilters(p('grupo=x')).group).toBe('');
+    expect(writeRecurringFilters(p(''), { group: ID }).toString()).toBe(`grupo=${ID}`);
+    expect(toRecurringQuery(g, '2026-10').groupId).toBe(ID);
+    expect(recurringFilterCount(g)).toBe(1);
   });
 
   it('reads the Tipo filter (obligations or repetitions) and asks the API for the matching origin (revision 4)', () => {
