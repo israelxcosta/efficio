@@ -55,6 +55,7 @@ import type { FieldCipher } from '../../lib/crypto/field-cipher';
 import { groupBy } from '../../lib/collections';
 import { NotFoundError, ValidationError } from '../../lib/errors';
 import { defaultAccountId } from '../accounts/service';
+import { assertNotInActiveBoleto } from '../boletos/service';
 import { ensureCategoryPath } from '../categories/service';
 import { encryptNotes } from '../transactions/notes';
 import { encryptTaskText, TASK_DESCRIPTION } from '../tasks/encrypted-text';
@@ -347,6 +348,7 @@ export async function undoChargeOfTask(db: DbExecutor, workspaceId: string, task
       .from(transactions)
       .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, claim.transactionId)));
     if (tx?.paid) return;
+    await assertNotInActiveBoleto(db, workspaceId, [claim.transactionId], 'delete');
     if (tx) await db.delete(transactions).where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, claim.transactionId)));
   }
   await db.delete(taskCharges).where(and(eq(taskCharges.workspaceId, workspaceId), eq(taskCharges.id, claim.id)));

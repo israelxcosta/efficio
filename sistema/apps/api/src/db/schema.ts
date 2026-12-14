@@ -2498,7 +2498,8 @@ export const boletoItems = pgTable(
     id: id(),
     workspaceId: workspaceRef().notNull(),
     boletoId: uuid().notNull(),
-    transactionId: uuid().notNull(),
+    /** Null once the transaction is deleted after the baixa (migration: ON DELETE SET NULL (transaction_id)); the line keeps description and amount. */
+    transactionId: uuid(),
     amount: money().notNull(),
     description: text().notNull(),
     active: boolean().notNull().default(true),
@@ -2517,7 +2518,8 @@ export const boletoItems = pgTable(
       name: 'boleto_items_transaction_fk',
       columns: [t.workspaceId, t.transactionId],
       foreignColumns: [transactions.workspaceId, transactions.id],
-    }).onDelete('restrict'),
+      // Written by hand in 0046 as ON DELETE SET NULL ("transaction_id") (only the column, never workspace_id).
+    }).onDelete('set null'),
     check('boleto_items_amount_chk', sql`${t.amount} > 0`),
   ],
 );

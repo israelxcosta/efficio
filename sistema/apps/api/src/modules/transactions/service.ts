@@ -936,6 +936,7 @@ export async function anticipateInstallments(
   if (pending.length === 0) throw new ValidationError('Não há parcelas futuras a antecipar');
 
   const chosen = pending.slice(0, input.count ?? pending.length);
+  await assertNotInActiveBoleto(db, workspaceId, chosen.map((t) => t.id), 'edit');
   const invoiceMonth = invoiceMonthFor(card, date);
   await db
     .update(transactions)
@@ -983,6 +984,8 @@ export async function partialPayment(
   if (input.amount >= row.amount) {
     throw new ValidationError(row.type === 'income' ? 'Para receber tudo, use "Marcar como recebido"' : 'Para pagar tudo, use "Marcar como pago"');
   }
+  // The remainder lowers the amount a boleto at the bank is charging.
+  await assertNotInActiveBoleto(db, workspaceId, [row.id], 'edit');
   const accountId = input.accountId ?? row.accountId;
   if (accountId) await getAccountOrThrow(db, workspaceId, accountId);
   await db

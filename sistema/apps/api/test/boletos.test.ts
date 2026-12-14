@@ -3,6 +3,8 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
+import { addDays, TASK_TIME_ZONE } from '@effinance/shared';
+import { todayIn } from '../src/lib/clock';
 import { executeRows } from '../src/lib/sql';
 import { cnpj, createClient } from './task-helpers';
 import { admin, createAccount, createTestApp, registerUser, resetDb, TEST_PASSWORD, type Client } from './helpers';
@@ -162,14 +164,16 @@ async function seedBoletos(owner: Client, ws: string) {
   return { txId: tx!.id };
 }
 
-describe('exclusão do escritório (FKs restrict)', () => {
-  it('apagar a conta leva as quatro tabelas junto; apagar a transação de um item ativo é barrado', async () => {
+describe('exclusão do escritório e FKs', () => {
+  it('apagar a conta leva as quatro tabelas junto; apagar a transação deixa o item sem lançamento (SET NULL só da coluna)', async () => {
     const owner = await registerUser(app, 'Dona Exclusão');
     const body = await settingsBody(owner);
     expect((await owner.put('/boletos/settings', body)).status).toBe(200);
     const ws = (await owner.get('/auth/me')).body.workspace.id as string;
     const { txId } = await seedBoletos(owner, ws);
-    await expect(admin().execute(sql`delete from transactions where id = ${txId}`)).rejects.toThrow();
+    await admin().execute(sql`delete from transactions where id = ${txId}`);
+    const [kept] = await executeRows<{ workspace_id: string | null; transaction_id: string | null }>(admin(), sql`select workspace_id, transaction_id from boleto_items where workspace_id = ${ws}`);
+    expect(kept).toEqual({ workspace_id: ws, transaction_id: null });
 
     expect((await owner.del('/auth/me', { password: TEST_PASSWORD })).status).toBe(204);
     for (const table of TABLES) {
@@ -495,12 +499,115 @@ describe('lista, pedido de baixa e trava dos lançamentos', () => {
     expect((await c.put(`/transactions/${txId}`, { amount: 12000 })).status).toBe(200);
   });
 
-  it('exclusão em série e honorário com empregados também respeitam o boleto', async () => {
+  /** Puts an existing receivable into a boleto of its own. */
+  async function putInBoleto(ws: string, clientId: string, txId: string, amount: number, nosso: number, status = 'sent') {
+    const [file] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${ws}, 'remessa', ${`P${nosso}.REM`}, 'x', ${`p${nosso}`}) returning id`,
+    );
+    const [b] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boletos (workspace_id, client_id, nosso_numero, due_date, amount, status, remessa_id)
+          values (${ws}, ${clientId}, ${nosso}, '2026-12-05', ${amount}, ${status}, ${file!.id}) returning id`,
+    );
+    await admin().execute(
+      sql`insert into boleto_items (workspace_id, boleto_id, transaction_id, amount, description)
+          values (${ws}, ${b!.id}, ${txId}, ${amount}, 'Parcela')`,
+    );
+    return b!.id;
+  }
+  const seeNumber = (res: { status: number; body: unknown }) => {
+    expect(res.status, JSON.stringify(res.body)).toBe(422);
+    expect(JSON.stringify(res.body)).toContain('boleto 000000');
+  };
+
+  it('série parcelada com uma parcela futura no boleto: editar/excluir com escopo future/all dá 422; só categoria passa', async () => {
     const { c, ws, accountId } = await setup('Dona Série');
-    const { txId } = await boletoWithTx(c, ws, accountId, 'registered', 321);
-    const del = await c.del(`/transactions/${txId}?scope=all`);
-    expect(del.status).toBe(422);
-    expect((await c.del(`/transactions/${txId}`)).status).toBe(422);
+    const client = await billedClient(c);
+    const res = await c.post('/transactions', {
+      type: 'income', description: 'Parcelado', amount: 30000, date: '2026-12-05', accountId, contactId: client.id,
+      recurrenceKind: 'installment', installments: 3,
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const [first, , third] = res.body as any[];
+    await putInBoleto(ws, client.id, third.id, 10000, 140);
+    for (const scope of ['future', 'all']) {
+      seeNumber(await c.put(`/transactions/${first.id}?scope=${scope}`, { amount: 20000 }));
+      seeNumber(await c.del(`/transactions/${first.id}?scope=${scope}`));
+    }
+    // Only this occurrence ("one") does not touch the boleto's.
+    expect((await c.put(`/transactions/${first.id}?scope=one`, { amount: 10001 })).status).toBe(200);
+    const cats = (await c.get('/categories')).body as any[];
+    const cat = cats.find((x) => x.type === 'income');
+    expect((await c.put(`/transactions/${first.id}?scope=all`, { categoryId: cat.id })).status).toBe(200);
+    // Anticipating moves the later unpaid installments' dates.
+    seeNumber(await c.post(`/transactions/${first.id}/anticipate`, { date: '2026-11-20' }));
+  });
+
+  it('honorário: cobrança de empregados no boleto trava o honorário e o "+ Empregados"; categoria passa', async () => {
+    const { c, ws, accountId } = await setup('Dona Honorário');
+    const client = await billedClient(c);
+    const { feeId } = await chargeOctober(c, accountId, client);
+    const [emp] = await executeRows<{ id: string }>(admin(), sql`select id from transactions where fee_of = ${feeId}`);
+    await putInBoleto(ws, client.id, emp!.id, 15000, 150);
+    seeNumber(await c.put(`/transactions/${feeId}`, { amount: 120000 }));
+    seeNumber(await c.put(`/transactions/${feeId}`, { date: '2026-11-12' }));
+    seeNumber(await c.post(`/fee-charges/${feeId}/employees`, { employees: 4 }));
+    seeNumber(await c.post(`/fee-charges/${feeId}/employees`, { employees: 0 }));
+    const cat = ((await c.get('/categories')).body as any[]).find((x) => x.type === 'income');
+    expect((await c.put(`/transactions/${feeId}`, { categoryId: cat.id })).status).toBe(200);
+    // Same headcount while it is in the boleto is still a rewrite of the charge: also blocked.
+    seeNumber(await c.post(`/fee-charges/${feeId}/employees`, { employees: 3 }));
+  });
+
+  it('antecipar pagamento: o restante baixa o valor do boleto, então 422', async () => {
+    const { c, ws, accountId } = await setup('Dona Antecipa');
+    const client = await billedClient(c);
+    const res = await c.post('/transactions', { type: 'income', description: 'Honorários', amount: 100000, date: '2026-12-05', accountId, contactId: client.id });
+    const id = (Array.isArray(res.body) ? res.body[0] : res.body).id as string;
+    await putInBoleto(ws, client.id, id, 100000, 160, 'registered');
+    seeNumber(await c.post(`/transactions/${id}/partial-payment`, { amount: 40000, paidAt: '2026-11-20' }));
+  });
+
+  it('depois da baixa (canceled) o lançamento pode ser excluído: o item guarda descrição e valor, sem lançamento', async () => {
+    const { c, ws, accountId } = await setup('Dona Excluir');
+    const a = await boletoWithTx(c, ws, accountId, 'sent', 170);
+    seeNumber(await c.del(`/transactions/${a.txId}`));
+    await admin().execute(sql`update boletos set status = 'canceled' where id = ${a.boletoId}`);
+    expect((await c.del(`/transactions/${a.txId}`)).status).toBe(204);
+    const [item] = await executeRows<{ transaction_id: string | null; description: string; amount: string }>(
+      admin(), sql`select transaction_id, description, amount from boleto_items where boleto_id = ${a.boletoId}`,
+    );
+    expect(item).toMatchObject({ transaction_id: null, description: 'Serviço' });
+    expect(Number(item!.amount)).toBe(10000);
+    const list = await c.get('/boletos?status=canceled');
+    expect(list.body.items[0].lines).toEqual([{ transactionId: null, description: 'Serviço', amount: 10000 }]);
+  });
+
+  it('cancelar a tarefa cuja cobrança está num boleto ativo dá 422; liberada a baixa, cancela e leva a cobrança', async () => {
+    const { c, ws } = await setup('Dona Tarefa');
+    const expires = addDays(todayIn(TASK_TIME_ZONE), 7);
+    const res = await c.post('/clients', {
+      name: 'Jorvic do Brasil Ltda', document: '11.222.333/0001-81', taxRegime: 'presumed_profit', contractStartDate: '2025-01-01',
+      openedAt: '2020-01-01', zipCode: '01311902', street: 'Avenida Paulista', number: '1000', district: 'Bela Vista',
+      documents: [{ kind: 'digital_certificate', expiresAt: expires, customName: null, note: 'A1' }],
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const clientId = res.body.id as string;
+    await c.post(`/clients/${clientId}/fees`, { amount: 100_000, dueDay: 10 });
+    const cert = ((await c.get('/service-prices')).body.items as any[]).find((i) => i.categoryName === 'Certificado digital');
+    await c.post(`/service-prices/${cert.categoryId}/periods`, { amount: 25_000 });
+    const [task] = await executeRows<{ id: string }>(admin(), sql`select id from tasks where client_id = ${clientId}`);
+    expect((await c.patch(`/tasks/${task!.id}/status`, { status: 'done' })).status).toBe(200);
+    const [charge] = await executeRows<{ id: string }>(admin(), sql`select id from transactions where contact_id = ${clientId} and type = 'income'`);
+    const boletoId = await putInBoleto(ws, clientId, charge!.id, 25000, 180);
+
+    const blocked = await c.patch(`/tasks/${task!.id}/status`, { status: 'canceled', reason: 'Cliente desistiu' });
+    seeNumber(blocked);
+    await admin().execute(sql`update boletos set status = 'canceled' where id = ${boletoId}`);
+    const ok = await c.patch(`/tasks/${task!.id}/status`, { status: 'canceled', reason: 'Cliente desistiu' });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(await executeRows(admin(), sql`select 1 from transactions where id = ${charge!.id}`)).toEqual([]);
   });
 
   it('GET /boletos: filtros, número com DV, linhas e isolamento entre escritórios', async () => {

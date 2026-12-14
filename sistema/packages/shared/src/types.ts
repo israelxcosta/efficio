@@ -2944,7 +2944,8 @@ export interface Boleto {
   reasons: string[];
   paidAt: ISODate | null;
   paidAmount: number | null;
-  lines: { transactionId: string; description: string; amount: number }[];
+  /** `transactionId` is null once the transaction was deleted after the baixa. */
+  lines: { transactionId: string | null; description: string; amount: number }[];
 }
 
 /** GET /boletos. */

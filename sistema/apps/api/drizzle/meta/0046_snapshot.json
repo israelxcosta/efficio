@@ -1,5 +1,5 @@
 {
-  "id": "f8c6f30c-d781-4675-bcf2-0ecf8465fe9d",
+  "id": "f4902a59-3fa7-4e94-aeaa-80a97e2433b4",
   "prevId": "5fcb9f87-ece4-413b-bd76-3d5f8c3a2ae2",
   "version": "7",
   "dialect": "postgresql",
@@ -1270,7 +1270,7 @@
           "name": "transaction_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "amount": {
           "name": "amount",
@@ -1378,7 +1378,7 @@
             "workspace_id",
             "id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

@@ -34,6 +34,7 @@ import { defaultAccountId } from '../accounts/service';
 const MAX_TRANSACTION_AMOUNT = 100_000_000_000;
 import { ensureCategoryPath } from '../categories/service';
 import { getTransactionOrThrow } from '../common/ownership';
+import { assertNotInActiveBoleto } from '../boletos/service';
 import { getTransaction } from '../transactions/service';
 
 type GenerateFeesInput = z.output<typeof generateFeesSchema>;
@@ -259,6 +260,7 @@ export async function setFeeEmployees(
   if (dryRun) return { ...result, transaction: null };
   const own = (rowId: string) => and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, rowId));
 
+  if (current) await assertNotInActiveBoleto(db, workspaceId, [current.id], employees === 0 ? 'delete' : 'edit');
   if (employees === 0) {
     if (current) await db.delete(transactions).where(own(current.id));
     return { ...result, transaction: null };

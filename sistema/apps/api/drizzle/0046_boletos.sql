@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS "boleto_items" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"workspace_id" uuid NOT NULL,
 	"boleto_id" uuid NOT NULL,
-	"transaction_id" uuid NOT NULL,
+	"transaction_id" uuid,
 	"amount" bigint NOT NULL,
 	"description" text NOT NULL,
 	"active" boolean DEFAULT true NOT NULL,
@@ -93,7 +93,7 @@ ALTER TABLE "boleto_items" ADD CONSTRAINT "boleto_items_workspace_id_workspaces_
 ALTER TABLE "boleto_items" DROP CONSTRAINT IF EXISTS "boleto_items_boleto_fk";--> statement-breakpoint
 ALTER TABLE "boleto_items" ADD CONSTRAINT "boleto_items_boleto_fk" FOREIGN KEY ("workspace_id","boleto_id") REFERENCES "public"."boletos"("workspace_id","id") ON DELETE cascade;--> statement-breakpoint
 ALTER TABLE "boleto_items" DROP CONSTRAINT IF EXISTS "boleto_items_transaction_fk";--> statement-breakpoint
-ALTER TABLE "boleto_items" ADD CONSTRAINT "boleto_items_transaction_fk" FOREIGN KEY ("workspace_id","transaction_id") REFERENCES "public"."transactions"("workspace_id","id") ON DELETE restrict;--> statement-breakpoint
+ALTER TABLE "boleto_items" ADD CONSTRAINT "boleto_items_transaction_fk" FOREIGN KEY ("workspace_id","transaction_id") REFERENCES "public"."transactions"("workspace_id","id") ON DELETE SET NULL ("transaction_id");--> statement-breakpoint
 ALTER TABLE "boletos" DROP CONSTRAINT IF EXISTS "boletos_workspace_id_workspaces_id_fk";--> statement-breakpoint
 ALTER TABLE "boletos" ADD CONSTRAINT "boletos_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade;--> statement-breakpoint
 ALTER TABLE "boletos" DROP CONSTRAINT IF EXISTS "boletos_client_fk";--> statement-breakpoint
