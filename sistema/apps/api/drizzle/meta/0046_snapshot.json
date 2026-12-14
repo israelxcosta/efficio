@@ -1,5 +1,5 @@
 {
-  "id": "61a19646-b2e2-4e0e-93b7-ffaa507549cb",
+  "id": "f8c6f30c-d781-4675-bcf2-0ecf8465fe9d",
   "prevId": "5fcb9f87-ece4-413b-bd76-3d5f8c3a2ae2",
   "version": "7",
   "dialect": "postgresql",
@@ -1463,6 +1463,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "cancel_requested_at": {
+          "name": "cancel_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancel_sent_file_id": {
+          "name": "cancel_sent_file_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "reasons": {
           "name": "reasons",
           "type": "text[]",
@@ -1571,6 +1583,21 @@
           "columnsFrom": [
             "workspace_id",
             "remessa_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "boletos_cancel_file_fk": {
+          "name": "boletos_cancel_file_fk",
+          "tableFrom": "boletos",
+          "tableTo": "boleto_files",
+          "columnsFrom": [
+            "workspace_id",
+            "cancel_sent_file_id"
           ],
           "columnsTo": [
             "workspace_id",

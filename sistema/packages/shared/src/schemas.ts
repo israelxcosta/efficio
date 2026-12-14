@@ -2116,9 +2116,9 @@ function checkBoletoPeriod(v: { from: string; to: string }, ctx: z.RefinementCtx
 export const boletoPreviewQuerySchema = z.object(boletoPeriod).superRefine(checkBoletoPeriod);
 export type BoletoPreviewQuery = z.input<typeof boletoPreviewQuerySchema>;
 
-/** POST /boletos/remessa: the groups (`clientId:dueDate`) picked in the preview, for the same period and clients. */
+/** POST /boletos/remessa: the groups (`clientId:dueDate`) picked in the preview, for the same period and clients. `keys` may be empty: a remessa that only carries pending baixas. */
 export const generateRemessaSchema = z
-  .object({ ...boletoPeriod, keys: z.array(z.string().min(1).max(60)).min(1, { message: 'Selecione ao menos um boleto' }).max(5000) })
+  .object({ ...boletoPeriod, keys: z.array(z.string().min(1).max(60)).max(5000).default([]) })
   .superRefine(checkBoletoPeriod)
   .transform((v) => ({ ...v, keys: [...new Set(v.keys)] }));
 export type GenerateRemessaInput = z.input<typeof generateRemessaSchema>;

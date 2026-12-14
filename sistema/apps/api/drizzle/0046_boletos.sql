@@ -69,6 +69,8 @@ CREATE TABLE IF NOT EXISTS "boletos" (
 	"discount" bigint DEFAULT 0 NOT NULL,
 	"status" text NOT NULL,
 	"remessa_id" uuid,
+	"cancel_requested_at" timestamp with time zone,
+	"cancel_sent_file_id" uuid,
 	"reasons" text[],
 	"paid_at" date,
 	"paid_amount" bigint,
@@ -98,6 +100,8 @@ ALTER TABLE "boletos" DROP CONSTRAINT IF EXISTS "boletos_client_fk";--> statemen
 ALTER TABLE "boletos" ADD CONSTRAINT "boletos_client_fk" FOREIGN KEY ("workspace_id","client_id","client_kind") REFERENCES "public"."contacts"("workspace_id","id","kind") ON DELETE restrict;--> statement-breakpoint
 ALTER TABLE "boletos" DROP CONSTRAINT IF EXISTS "boletos_remessa_fk";--> statement-breakpoint
 ALTER TABLE "boletos" ADD CONSTRAINT "boletos_remessa_fk" FOREIGN KEY ("workspace_id","remessa_id") REFERENCES "public"."boleto_files"("workspace_id","id") ON DELETE restrict;--> statement-breakpoint
+ALTER TABLE "boletos" DROP CONSTRAINT IF EXISTS "boletos_cancel_file_fk";--> statement-breakpoint
+ALTER TABLE "boletos" ADD CONSTRAINT "boletos_cancel_file_fk" FOREIGN KEY ("workspace_id","cancel_sent_file_id") REFERENCES "public"."boleto_files"("workspace_id","id") ON DELETE restrict;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "boleto_items_boleto_idx" ON "boleto_items" USING btree ("workspace_id","boleto_id");--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "boleto_items_active_tx_uq" ON "boleto_items" USING btree ("workspace_id","transaction_id") WHERE "boleto_items"."active";--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "boletos_client_idx" ON "boletos" USING btree ("workspace_id","client_id");--> statement-breakpoint

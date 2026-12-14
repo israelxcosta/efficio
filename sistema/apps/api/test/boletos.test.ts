@@ -180,7 +180,7 @@ describe('exclusão do escritório (FKs restrict)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Prévia e remessa (hoje fixo: 2026-10-20)
+// Prévia e remessa (hoje fixo: 2026-10-20; honorário de 10/2026 vence em 10/11)
 // ---------------------------------------------------------------------------
 
 let docSeed = 31_000_000;
@@ -211,13 +211,13 @@ async function seedBilling(c: Client) {
   return accountId;
 }
 
-const PERIOD = { from: '2026-10-01', to: '2026-10-31' };
+const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
 const q = (extra = '') => `/boletos/preview?from=${PERIOD.from}&to=${PERIOD.to}${extra}`;
 
-/** Honorário 09/2026 (due 10/10) + 3 empregados + a service entry the same day. */
-async function chargeSeptember(c: Client, accountId: string, client: { id: string; name: string }) {
+/** Honorário 10/2026 (due 10/11, after today) + 3 empregados + a service entry the same day. */
+async function chargeOctober(c: Client, accountId: string, client: { id: string; name: string }) {
   // Generating twice is harmless: what exists is skipped, so the fee is read from the list.
-  expect((await c.post('/fee-charges/generate', { competence: '2026-09' })).status).toBeLessThan(300);
+  expect((await c.post('/fee-charges/generate', { competence: '2026-10' })).status).toBeLessThan(300);
   const list = (await c.get('/transactions?type=income&pageSize=200')).body.items as any[];
   const found = list.find((t) => t.contactId === client.id && t.feeKind === 'fee');
   const fee = { transactionId: found.id as string, dueDate: found.date as string };
@@ -239,15 +239,15 @@ describe('prévia', () => {
     const c = await registerUser(app, 'Dona Prévia');
     const accountId = await seedBilling(c);
     const client = await billedClient(c);
-    const { dueDate } = await chargeSeptember(c, accountId, client);
-    expect((await c.post('/transactions', { type: 'income', description: 'Avulsa', amount: 7000, date: '2026-10-25', accountId, contactId: client.id })).status).toBe(201);
+    const { dueDate } = await chargeOctober(c, accountId, client);
+    expect((await c.post('/transactions', { type: 'income', description: 'Avulsa', amount: 7000, date: '2026-11-25', accountId, contactId: client.id })).status).toBe(201);
 
     const res = await c.get(q());
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.items).toHaveLength(2);
     const group = res.body.items.find((i: any) => i.dueDate === dueDate);
     expect(group.key).toBe(`${client.id}:${dueDate}`);
-    expect(group.lines.map((l: any) => l.description)).toEqual(['Honorário 09/2026', 'Empregados (3) 09/2026', `Certificado digital - ${client.name}`]);
+    expect(group.lines.map((l: any) => l.description)).toEqual(['Honorário 10/2026', 'Empregados (3) 10/2026', `Certificado digital - ${client.name}`]);
     expect(group.amount).toBe(100000 + 15000 + 20000);
     expect(group.discount).toBe(5000);
     expect(group.problems).toEqual([]);
@@ -259,7 +259,7 @@ describe('prévia', () => {
     const accountId = await seedBilling(c);
     const a = await billedClient(c, {}, { amount: 100000, employeeFee: 5000 } as any);
     const b = await billedClient(c);
-    await chargeSeptember(c, accountId, a);
+    await chargeOctober(c, accountId, a);
     const other = await registerUser(app, 'Outra Dona');
     const foreign = await billedClient(other);
 
@@ -290,7 +290,7 @@ describe('remessa', () => {
   it('cliente sem CEP fica com problema e fora da remessa', async () => {
     const { c, accountId } = await setup('Dona CEP');
     const noZip = await billedClient(c, { zipCode: undefined });
-    await chargeSeptember(c, accountId, noZip);
+    await chargeOctober(c, accountId, noZip);
     const prev = await c.get(q());
     expect(prev.body.items[0].problems).toEqual(['no_zip']);
     const gen = await c.post('/boletos/remessa', { ...PERIOD, keys: [prev.body.items[0].key] });
@@ -301,8 +301,8 @@ describe('remessa', () => {
     const { c, accountId } = await setup('Dona Remessa');
     const one = await billedClient(c);
     const two = await billedClient(c);
-    await chargeSeptember(c, accountId, one);
-    await chargeSeptember(c, accountId, two);
+    await chargeOctober(c, accountId, one);
+    await chargeOctober(c, accountId, two);
     const prev = await c.get(q());
     const keys = prev.body.items.map((i: any) => i.key);
     expect(keys.length).toBeGreaterThanOrEqual(1);
@@ -332,7 +332,7 @@ describe('remessa', () => {
   it('lançamento pago entre a prévia e o gerar não entra', async () => {
     const { c, accountId } = await setup('Dona Pago');
     const client = await billedClient(c);
-    const { feeId } = await chargeSeptember(c, accountId, client);
+    const { feeId } = await chargeOctober(c, accountId, client);
     const prev = await c.get(q());
     const group = prev.body.items[0];
     expect((await c.patch(`/transactions/${feeId}/paid`, { paid: true, paidAt: '2026-10-15' })).status).toBe(200);
@@ -348,5 +348,93 @@ describe('remessa', () => {
     const res = await c.post('/boletos/remessa', { ...PERIOD, keys: ['x:2026-10-10'] });
     expect(res.status).toBe(422);
     expect(res.body.message).toBe('Configure a cobrança em Configurações › Cobrança');
+  });
+});
+
+const lineLengths = (text: string) => text.replace('\x1A', '').split('\r\n').filter((l) => l !== '');
+
+describe('remessa: regras de bloqueio e baixa', () => {
+  async function setup(name: string) {
+    const c = await registerUser(app, name);
+    const accountId = await seedBilling(c);
+    const ws = (await c.get('/auth/me')).body.workspace.id as string;
+    return { c, accountId, ws };
+  }
+
+  /** A registered boleto of `client`, with its baixa requested and not yet sent. */
+  async function pendingBaixa(ws: string, clientId: string, nosso: number) {
+    const [file] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${ws}, 'remessa', ${`OLD${nosso}.REM`}, 'x', ${`h${nosso}`}) returning id`,
+    );
+    const [b] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boletos (workspace_id, client_id, nosso_numero, due_date, amount, status, remessa_id, cancel_requested_at)
+          values (${ws}, ${clientId}, ${nosso}, '2026-11-10', 12345, 'cancel_requested', ${file!.id}, now()) returning id`,
+    );
+    return b!.id;
+  }
+
+  it('remessa só de baixa (keys vazio): cabeçalho, um detalhe 02 e trailer; não repete; pedido de novo é reenviado', async () => {
+    const { c, ws } = await setup('Dona Baixa');
+    const client = await billedClient(c);
+    const id = await pendingBaixa(ws, client.id, 77);
+    const first = await c.post('/boletos/remessa', { ...PERIOD, keys: [] });
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect(first.body).toMatchObject({ boletos: 0, total: 0 });
+    const file = await c.get(`/boletos/files/${first.body.fileId}/download`);
+    const lines = lineLengths(file.raw.body);
+    expect(lines).toHaveLength(3);
+    expect(lines[1]!.slice(108, 110)).toBe('02');
+    expect(lines[1]!.slice(70, 81)).toBe('00000000077');
+    expect((await c.get('/boletos/settings')).body.nextNossoNumero).toBe(1);
+
+    expect((await c.post('/boletos/remessa', { ...PERIOD, keys: [] })).status).toBe(422);
+    // The bank refused the baixa (back to registered) and the user asked again: the request clears the file.
+    await admin().execute(sql`update boletos set cancel_sent_file_id = null, cancel_requested_at = now() where id = ${id}`);
+    const again = await c.post('/boletos/remessa', { ...PERIOD, keys: [] });
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    expect(again.body.name).toBe('CB201002.REM');
+    expect(lineLengths((await c.get(`/boletos/files/${again.body.fileId}/download`)).raw.body)[1]!.slice(108, 110)).toBe('02');
+  });
+
+  it('vencimento anterior a hoje: past_due na prévia e fora da remessa', async () => {
+    const { c, accountId } = await setup('Dona Vencido');
+    const client = await billedClient(c);
+    const post = (date: string) => c.post('/transactions', { type: 'income', description: `Serviço ${date}`, amount: 10000, date, accountId, contactId: client.id });
+    expect((await post('2026-10-10')).status).toBe(201);
+    expect((await post('2026-10-20')).status).toBe(201);
+    expect((await post('2026-11-05')).status).toBe(201);
+    const prev = await c.get('/boletos/preview?from=2026-10-01&to=2026-11-30');
+    const by = Object.fromEntries(prev.body.items.map((i: any) => [i.dueDate, i.problems]));
+    expect(by).toEqual({ '2026-10-10': ['past_due'], '2026-10-20': [], '2026-11-05': [] });
+    const keys = prev.body.items.map((i: any) => i.key);
+    const gen = await c.post('/boletos/remessa', { from: '2026-10-01', to: '2026-11-30', keys });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    expect(gen.body).toMatchObject({ boletos: 2, total: 20000 });
+    const only = await c.post('/boletos/remessa', { from: '2026-10-01', to: '2026-11-30', keys: [`${client.id}:2026-10-10`] });
+    expect(only.status).toBe(422);
+  });
+
+  it('cliente sem CPF/CNPJ: no_document e fora do arquivo; registros de 400 posições e razão social no cabeçalho', async () => {
+    const { c, accountId, ws } = await setup('Dona Documento');
+    await admin().execute(sql`insert into offices (workspace_id, legal_name) values (${ws}, 'Escritório Teste Ltda')`);
+    const noDoc = await billedClient(c);
+    // The registration form requires it, but older/imported clients may lack it.
+    await admin().execute(sql`update contacts set document = null where id = ${noDoc.id}`);
+    const ok = await billedClient(c);
+    for (const client of [noDoc, ok]) {
+      expect((await c.post('/transactions', { type: 'income', description: 'Serviço', amount: 10000, date: '2026-11-05', accountId, contactId: client.id })).status).toBe(201);
+    }
+    const prev = await c.get(q());
+    const problems = Object.fromEntries(prev.body.items.map((i: any) => [i.client.id, i.problems]));
+    expect(problems).toEqual({ [noDoc.id]: ['no_document'], [ok.id]: [] });
+    const gen = await c.post('/boletos/remessa', { ...PERIOD, keys: prev.body.items.map((i: any) => i.key) });
+    expect(gen.status).toBe(201);
+    expect(gen.body.boletos).toBe(1);
+    const lines = lineLengths((await c.get(`/boletos/files/${gen.body.fileId}/download`)).raw.body);
+    expect(lines.every((l) => l.length === 400)).toBe(true);
+    expect(lines[0]!.slice(46, 76)).toBe('ESCRITORIO TESTE LTDA'.padEnd(30, ' '));
+    expect(lines.filter((l) => l[0] === '1')).toHaveLength(1);
   });
 });

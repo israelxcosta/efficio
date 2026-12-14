@@ -164,7 +164,7 @@ async function buildPreview(ctx: BoletoCtx, query: PreviewQuery): Promise<Group[
       amount: lines.reduce((sum, l) => sum + l.amount, 0),
       discount,
       lines,
-      problems: problemsOf(payer),
+      problems: [...problemsOf(payer), ...(first.date < ctx.today ? (['past_due'] as const) : [])],
       reference: fee ? `REF ${monthLabel(fee.feeCompetence)}` : '',
     });
   }
@@ -176,18 +176,14 @@ export async function previewBoletos(ctx: BoletoCtx, query: PreviewQuery): Promi
   return { items, total: items.reduce((sum, i) => sum + i.amount, 0) };
 }
 
-/** Boletos whose baixa was requested and that no remessa carries yet (the file summary lists what it carried). */
+/** Boletos whose baixa was requested and that no remessa carries yet (`cancel_sent_file_id` is set when one does). */
 async function pendingCancellations(ctx: BoletoCtx) {
   return executeRows<{ id: string; client_id: string; nosso_numero: string; due_date: string; amount: string }>(
     ctx.db,
     sql`select b.id, b.client_id, b.nosso_numero, b.due_date::text as due_date, b.amount
         from boletos b
         where b.workspace_id = ${ctx.workspaceId} and b.status = 'cancel_requested'
-          and not exists (
-            select 1 from boleto_files f
-            where f.workspace_id = b.workspace_id and f.kind = 'remessa'
-              and f.summary->'cancelIds' @> to_jsonb(b.id::text)
-          )
+          and b.cancel_sent_file_id is null
         order by b.nosso_numero`,
   );
 }
@@ -294,11 +290,17 @@ export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Prom
       sequence: settings.nextRemessaSeq,
       content,
       sha256: await sha256Hex(content),
-      summary: { date: ctx.today, boletos: groups.length, total, cancelIds: cancellations.map((c) => c.id), from: input.from, to: input.to },
+      summary: { date: ctx.today, boletos: groups.length, total, cancelled: cancellations.length, from: input.from, to: input.to },
       createdByName: ctx.userName,
     })
     .returning({ id: boletoFiles.id });
 
+  for (const chunk of inChunks(cancellations.map((c) => c.id))) {
+    await ctx.db
+      .update(boletos)
+      .set({ cancelSentFileId: file!.id })
+      .where(and(eq(boletos.workspaceId, ctx.workspaceId), inArray(boletos.id, chunk)));
+  }
   for (const [i, g] of groups.entries()) {
     const [boleto] = await ctx.db
       .insert(boletos)

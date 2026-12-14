@@ -2912,7 +2912,7 @@ export interface BillingSettings {
 }
 
 /** Why a client cannot be billed yet (its groups appear in the preview but stay out of the remessa). */
-export type BoletoProblem = 'no_document' | 'no_zip' | 'no_address';
+export type BoletoProblem = 'no_document' | 'no_zip' | 'no_address' | 'past_due';
 
 /** One boleto to be: a client's open receivables of one due date. `key` = `clientId:dueDate`. */
 export interface BoletoPreview {

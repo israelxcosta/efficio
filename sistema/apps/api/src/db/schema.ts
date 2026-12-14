@@ -2454,6 +2454,9 @@ export const boletos = pgTable(
     discount: money().notNull().default(0),
     status: text().$type<BoletoStatus>().notNull(),
     remessaId: uuid(),
+    /** Baixa asked (pending until a remessa carries the occurrence 02: `cancelSentFileId`). Each new request clears the file. */
+    cancelRequestedAt: timestamptz(),
+    cancelSentFileId: uuid(),
     reasons: text().array(),
     paidAt: calendarDate(),
     paidAmount: money(),
@@ -2472,6 +2475,11 @@ export const boletos = pgTable(
     foreignKey({
       name: 'boletos_remessa_fk',
       columns: [t.workspaceId, t.remessaId],
+      foreignColumns: [boletoFiles.workspaceId, boletoFiles.id],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'boletos_cancel_file_fk',
+      columns: [t.workspaceId, t.cancelSentFileId],
       foreignColumns: [boletoFiles.workspaceId, boletoFiles.id],
     }).onDelete('restrict'),
     check('boletos_amount_chk', sql`${t.amount} > 0`),
