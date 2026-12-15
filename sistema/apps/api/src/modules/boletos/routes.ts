@@ -11,7 +11,7 @@ import { runScoped, type ScopedContext } from '../../lib/scoped-context';
 import { inTenant, tenantGuards } from '../../lib/tenant-scope';
 import { idParams } from '../common/params';
 import { importRetorno } from './retorno';
-import { generateRemessa, getBoletoFile, listBoletoFiles, listBoletos, previewBoletos, requestCancel, type BoletoCtx } from './service';
+import { buildTestFile, generateRemessa, getBoletoFile, listBoletoFiles, listBoletos, previewBoletos, requestCancel, type BoletoCtx } from './service';
 import { changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
 
 export const BILLING_SETTINGS_AUDIT_ACTION = 'billing_settings.updated';
@@ -72,6 +72,15 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
       metadata: { boletos: result.boletos, total: result.total },
     });
     return reply.code(201).send(result);
+  });
+
+  // Homologation file (.TST) with fictitious payers: writes nothing and advances no counter.
+  app.post('/test-file', async (req, reply) => {
+    const file = await run(req, (ctx) => buildTestFile(ctx));
+    return reply
+      .header('Content-Type', 'text/plain; charset=us-ascii')
+      .header('Content-Disposition', `attachment; filename="${file.name.replace(/[^A-Za-z0-9 ._-]/g, '_')}"`)
+      .send(file.content);
   });
 
   app.post('/retorno', { bodyLimit: 3 * 1024 * 1024, schema: { body: importRetornoSchema } }, async (req) => {

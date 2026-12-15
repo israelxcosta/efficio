@@ -91,6 +91,12 @@ export async function downloadBoletoFile(id: string, fallbackName: string): Prom
   saveBlob(blob, fileName);
 }
 
+/** The ".TST" homologation file (fictitious payers): nothing is saved on the server. */
+export async function downloadTestFile(): Promise<void> {
+  const { blob, fileName } = await apiDownload('/boletos/test-file', { method: 'POST' }, 'teste.TST');
+  saveBlob(blob, fileName);
+}
+
 /** "Gerar remessa": creates the file and downloads it. The receivables get locked, so the money screens refresh. */
 export function useGenerateRemessa() {
   const qc = useQueryClient();

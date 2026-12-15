@@ -1592,3 +1592,132 @@ describe('auditoria 08/12/2026 — Tabela de serviços, cobrança ao concluir, c
     expect(JSON.stringify(preview)).not.toContain('Pessoa de outro escritório');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Boletos Bradesco (migração 0046): BFLA (chave finance; salvar exige office) e BOLA entre escritórios
+// ---------------------------------------------------------------------------
+
+describe('auditoria 15/12/2026 — /boletos (cobrança Bradesco)', () => {
+  const settingsOf = async (c: Client, over: Record<string, unknown> = {}) => ({
+    agency: '1234', agencyDv: '5', account: '123456', accountDv: '7', carteira: '09', companyCode: '6112620', issuer: 'company',
+    accountId: await createAccount(c), nextNossoNumero: 1, fineBps: 200, interestMonthlyBps: 100, ...over,
+  });
+
+  const retornoFor = (nosso: number, companyCode = '6112620') => {
+    const header = ('02RETORNO01COBRANCA'.padEnd(26) + companyCode.padStart(20, '0')).padEnd(76) + '237BRADESCO'.padEnd(18) + '131226';
+    const a = Array.from({ length: 400 }, () => ' ');
+    const put = (pos: number, v: string) => [...v].forEach((ch, i) => (a[pos - 1 + i] = ch));
+    put(1, '1');
+    put(71, String(nosso).padStart(11, '0'));
+    put(109, '06');
+    put(111, '101126');
+    put(153, String(10000).padStart(13, '0'));
+    put(254, String(10000).padStart(13, '0'));
+    put(296, '101126');
+    return [header, a.join(''), '9'.padEnd(400), '\x1A'].join('\r\n');
+  };
+
+  /** Office A (Ana dono, Bruno editor, Carla colaboradora) with settings, a sent boleto and its remessa file. */
+  async function seeded() {
+    const o = await office(app);
+    ok(await o.ana.put('/boletos/settings', await settingsOf(o.ana)));
+    const ws = await workspaceOf(o.ana);
+    const clientId = await createClient(o.ana, { name: `Padaria ${MARK} Ltda` });
+    const [file] = [...(await admin().execute(
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${ws}, 'remessa', 'CB151201.REM', ${`CONTEUDO ${MARK}`}, 'abc') returning id`,
+    ))] as { id: string }[];
+    const [boleto] = [...(await admin().execute(
+      sql`insert into boletos (workspace_id, client_id, nosso_numero, due_date, amount, status, remessa_id)
+          values (${ws}, ${clientId}, 7, '2026-12-20', 10000, 'sent', ${file!.id}) returning id`,
+    ))] as { id: string }[];
+    return { ...o, ws, clientId, fileId: file!.id, boletoId: boleto!.id };
+  }
+
+  const boletoState = async (id: string) =>
+    [...(await admin().execute(sql`select status, workspace_id, cancel_requested_at, paid_amount::text as paid_amount from boletos where id = ${id}`))][0];
+  const settingsRow = async (ws: string) =>
+    [...(await admin().execute(sql`select agency, next_nosso_numero::text as next, next_remessa_seq, workspace_id from billing_settings where workspace_id = ${ws}`))][0];
+
+  it('BFLA: colaboradora e editor sem finance levam 403 em todas as rotas; o editor com finance lê mas não salva (office)', async () => {
+    const o = await seeded();
+    const q = '/boletos/preview?from=2026-11-01&to=2026-11-30';
+    const probes: Probe[] = [
+      ['GET', '/boletos/settings'],
+      ['PUT', '/boletos/settings', await settingsOf(o.ana)],
+      ['GET', q],
+      ['GET', '/boletos'],
+      ['POST', `/boletos/${o.boletoId}/cancel`],
+      ['POST', '/boletos/remessa', { from: '2026-11-01', to: '2026-11-30', keys: [] }],
+      ['POST', '/boletos/test-file'],
+      ['POST', '/boletos/retorno', { name: 'CB151201.RET', content: retornoFor(7) }],
+      ['GET', '/boletos/files'],
+      ['GET', `/boletos/files/${o.fileId}/download`],
+    ];
+    const before = await boletoState(o.boletoId);
+    const settingsBefore = await settingsRow(o.ws);
+    for (const probe of probes) expect((await call(o.carla, probe)).status, `colaboradora ${probe[0]} ${probe[1]}`).toBe(403);
+    // Editor: sees and operates with finance, but the settings are the owner's (office).
+    expect((await o.bruno.put('/boletos/settings', await settingsOf(o.bruno))).status).toBe(403);
+    expect((await o.bruno.get('/boletos/settings')).status).toBe(200);
+    ok(await o.ana.put(`/workspaces/current/members/${o.bruno.userId}/permissions`, { overrides: { finance: false } }));
+    for (const probe of probes) expect((await call(o.bruno, probe)).status, `editor sem finance ${probe[0]} ${probe[1]}`).toBe(403);
+    expect(await boletoState(o.boletoId)).toEqual(before);
+    expect(await settingsRow(o.ws)).toEqual(settingsBefore);
+  });
+
+  it('BOLA: o escritório B não lê, não gera, não baixa, não cancela nem importa retorno de A', async () => {
+    const a = await seeded();
+    const b = await registerUser(app, 'Dono B');
+    const bWs = await workspaceOf(b);
+    ok(await b.put('/boletos/settings', await settingsOf(b)));
+    const before = await boletoState(a.boletoId);
+    const settingsBefore = await settingsRow(a.ws);
+
+    const leaks = [
+      await b.get('/boletos/settings'),
+      await b.get('/boletos/preview?from=2026-01-01&to=2026-12-31'),
+      await b.get('/boletos'),
+      await b.get('/boletos/files'),
+    ];
+    for (const res of leaks) {
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(res.body)).not.toContain(MARK);
+      expect(JSON.stringify(res.body)).not.toContain(a.boletoId);
+      expect(JSON.stringify(res.body)).not.toContain(a.fileId);
+    }
+    expect((leaks[2]!.body as any).items).toEqual([]);
+    expect((leaks[3]!.body as any).items ?? leaks[3]!.body).toEqual([]);
+
+    const download = await b.get(`/boletos/files/${a.fileId}/download`);
+    expect(download.status).toBe(404);
+    expect(String(download.raw.body)).not.toContain(MARK);
+    expect((await b.post(`/boletos/${a.boletoId}/cancel`)).status).toBe(404);
+
+    // Generating: A's client or keys do nothing for B (nothing to send), and the file is B's own data only.
+    const gen = await b.post('/boletos/remessa', { from: '2026-01-01', to: '2026-12-31', clientIds: [a.clientId], keys: [`${a.clientId}:2026-12-20`], workspaceId: a.ws });
+    expect(gen.status).toBe(422);
+    const test = await b.post('/boletos/test-file', { workspaceId: a.ws });
+    expect(test.status).toBe(200);
+    expect(test.raw.body).not.toContain(MARK);
+    expect(test.raw.body).not.toContain('6112620'.padStart(20, '0') + 'PADARIA');
+
+    // A retorno naming A's nosso número from B's session: A's boleto stays as it was.
+    await b.post('/boletos/retorno', { name: 'CB151201.RET', content: retornoFor(7), workspaceId: a.ws });
+    expect(await boletoState(a.boletoId)).toEqual(before);
+    expect(await settingsRow(a.ws)).toEqual(settingsBefore);
+    const bBoletos = [...(await admin().execute(sql`select 1 from boletos where workspace_id = ${bWs}`))];
+    expect(bBoletos).toEqual([]);
+  });
+
+  it('BOPLA: `workspaceId` no corpo não troca o dono (settings, remessa, retorno)', async () => {
+    const a = await seeded();
+    const b = await registerUser(app, 'Dono B');
+    const bWs = await workspaceOf(b);
+    const body = await settingsOf(b, { agency: '9999', workspaceId: a.ws, id: randomUUID() });
+    const res = await b.put('/boletos/settings', body);
+    expect([200, 400]).toContain(res.status);
+    expect((await settingsRow(a.ws))).toMatchObject({ agency: '1234', workspace_id: a.ws });
+    if (res.status === 200) expect((await settingsRow(bWs))).toMatchObject({ agency: '9999', workspace_id: bWs });
+    expect([...(await admin().execute(sql`select workspace_id from billing_settings where agency = '9999'`))].every((r: any) => r.workspace_id === bWs)).toBe(true);
+  });
+});

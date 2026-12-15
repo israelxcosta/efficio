@@ -3,6 +3,7 @@
 
 import { and, asc, between, desc, eq, gte, inArray, isNull, lte, notExists, sql } from 'drizzle-orm';
 import {
+  addDays,
   boletoListQuerySchema,
   boletoPreviewQuerySchema,
   generateRemessaSchema,
@@ -197,6 +198,65 @@ async function pendingCancellations(ctx: BoletoCtx) {
 async function officeCompanyName(ctx: BoletoCtx): Promise<string> {
   const [row] = await ctx.db.select({ legalName: offices.legalName }).from(offices).where(eq(offices.workspaceId, ctx.workspaceId));
   return row?.legalName?.trim() || ctx.workspaceName;
+}
+
+const TEST_PAYERS = 10;
+
+/** A CPF with valid check digits from nine digits (fictitious payers of the homologation file). */
+function fakeCpf(base: string): string {
+  const check = (digits: string) => {
+    const weight = digits.length + 1;
+    const sum = [...digits].reduce((acc, d, i) => acc + Number(d) * (weight - i), 0);
+    const rest = (sum * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  const d1 = check(base);
+  return `${base}${d1}${check(base + d1)}`;
+}
+
+/**
+ * The ".TST" file for the bank's "Cobrança Teste" homologation: up to 10 fictitious payers built from the
+ * saved settings. Nothing is written and no counter moves (nosso números 1..10 never leave this file).
+ */
+export async function buildTestFile(ctx: BoletoCtx): Promise<{ name: string; content: string }> {
+  const [settings] = await ctx.db.select().from(billingSettings).where(eq(billingSettings.workspaceId, ctx.workspaceId)).limit(1);
+  if (!settings) throw new ValidationError(NOT_CONFIGURED);
+  const dueDate = addDays(ctx.today, 10);
+  const boletosOut: RemessaBoleto[] = Array.from({ length: TEST_PAYERS }, (_, i) => {
+    const n = i + 1;
+    const amount = 10000 + n * 1500;
+    const msg = boletoMessages([{ description: 'Honorários teste', amount }]);
+    return {
+      occurrence: '01',
+      nossoNumero: n,
+      documentNumber: String(n),
+      dueDate,
+      issueDate: ctx.today,
+      amount,
+      discount: 0,
+      payer: {
+        document: fakeCpf(String(111_444_770 + n).padStart(9, '0')),
+        name: `PAGADOR TESTE ${n}`,
+        address: 'RUA TESTE, 100 - CENTRO',
+        zipCode: '01310100',
+      },
+      firstMessage: 'TESTE',
+      summary: msg.summary,
+      messages: msg.lines,
+    };
+  });
+  const content = buildRemessa({
+    company: { code: settings.companyCode, name: await officeCompanyName(ctx) },
+    account: { agency: settings.agency, account: settings.account, accountDv: settings.accountDv, carteira: settings.carteira },
+    issuer: settings.issuer,
+    sequence: settings.nextRemessaSeq,
+    date: ctx.today,
+    fineBps: settings.fineBps,
+    interestMonthlyBps: settings.interestMonthlyBps,
+    test: true,
+    boletos: boletosOut,
+  });
+  return { name: remessaFileName(ctx.today, 1, true), content };
 }
 
 export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Promise<GenerateRemessaResponse> {

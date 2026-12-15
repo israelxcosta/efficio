@@ -2450,3 +2450,40 @@ Empresas ativas: quantas faltam em cada item (sem certificado, certificado venci
 inscrição estadual — isentas não contam —, sem inscrição municipal, sem senha do contador, sem código do
 Simples, sem anexo do Simples), as empresas por regime e a lista de cada empresa com o que falta (só
 presença dos campos cifrados; o CNPJ é decifrado para listar). Substitui o card "Cadastro incompleto".
+
+## Boletos Bradesco (migração 0046)
+
+Cobrança em lote por arquivo CNAB 400 do Bradesco (convênio de cobrança, enviado e recebido pelo Net Empresa).
+Módulo `apps/api/src/modules/boletos`; todas as rotas sob `/api/boletos`, no escritório da sessão (RLS nas
+tabelas `billing_settings`, `boletos`, `boleto_items`, `boleto_files`: ENABLE + FORCE, política por `workspace_id`).
+Corpos com `workspaceId` ou `id` são ignorados: o dono é sempre o escritório da sessão.
+
+**Permissões:** todas as rotas exigem a chave `finance` (dono, sócio e editor; a colaboradora, ou quem teve
+`finance` retirada, leva 403). Salvar a configuração (`PUT /settings`) exige também `office`. Id de outro
+escritório responde 404 e uma remessa/arquivo de teste nunca usa dados de outro escritório.
+
+| Método e rota | Permissão | O que faz |
+|---|---|---|
+| `GET /boletos/settings` | finance | Configuração de cobrança (`configured: false` e padrões se ainda não há). |
+| `PUT /boletos/settings` | finance + office | Grava agência, conta, carteira, código da empresa (convênio), emissão, conta de baixa, próximo nosso número, multa e juros. O contador nunca anda para trás (422 se <= o maior já emitido). Auditoria `billing_settings.updated` (só os nomes dos campos). |
+| `GET /boletos/preview?from&to&clientIds` | finance | Prévia: recebíveis de honorários/serviços em aberto no período, agrupados por cliente e vencimento, com pendências (`no_document`, `no_zip`, `no_address`). Quem já está num boleto ativo não entra de novo. |
+| `GET /boletos` | finance | Lista paginada de boletos (filtros `status`, `from`, `to`, `page`). |
+| `POST /boletos/:id/cancel` | finance | Pede a baixa do boleto (`cancel_requested`); a instrução 02 vai na próxima remessa. 404 se de outro escritório; 422 se não está ativo. Auditoria `boletos.cancel_requested`. |
+| `POST /boletos/remessa` | finance | Gera a remessa `CBDDMMNN.REM` dos grupos escolhidos (`keys`) mais as baixas pendentes, grava os boletos e avança nosso número e sequência sob lock (`SELECT ... FOR UPDATE`). 201 com `fileId`. 422 sem configuração, sem nada a enviar ou acima de 99 arquivos no dia. Auditoria `boletos.remessa_generated`. |
+| `POST /boletos/test-file` | finance | Arquivo de homologação `CBDDMM01.TST` com 10 pagadores fictícios (`PAGADOR TESTE n`, CPFs válidos, vencimento hoje + 10 dias), para o serviço "Cobrança Teste" do Net Empresa. Não grava nada (nenhuma linha em `boletos`, `boleto_items` ou `boleto_files`) e não avança nosso número nem sequência. Devolve o arquivo (`text/plain`, `Content-Disposition` com nome saneado). 422 sem configuração salva. |
+| `POST /boletos/retorno` | finance | Importa o `.RET` (`name`, `content`; até 3 MB) e dá a baixa. Auditoria `boletos.retorno_imported`. |
+| `GET /boletos/files` | finance | Remessas e retornos do escritório (sem o conteúdo). |
+| `GET /boletos/files/:id/download` | finance | Baixa o arquivo como `text/plain`. 404 se de outro escritório. |
+
+**Regras do retorno** (`modules/boletos/retorno.ts`):
+
+- O código da empresa do arquivo precisa ser o da configuração (zeros à esquerda ignorados); senão 422
+  ("retorno de outro convênio"). O mesmo arquivo (SHA-256) importado de novo dá 409.
+- Só mexe em boletos do próprio escritório, achados pelo nosso número; nosso número desconhecido conta em `unknown`.
+- Ocorrência 02 registra (`sent` -> `registered`); 03 e 24 rejeitam e liberam os recebíveis; 09 e 10 dão a baixa
+  (`canceled`) e liberam os recebíveis; 27 (baixa recusada) volta a `registered`.
+- 06, 15, 17 e 66 são liquidação: dão baixa nos recebíveis do boleto como a baixa manual (forma `bank_slip`),
+  na data do pagamento (não do crédito), com desconto e juros/multa do banco. Pago a menos, a mais em dia ou
+  desconto fora do prazo não é lançado: o boleto fica `paid_divergent` e conta em `divergent`.
+  A liquidação 17 de um boleto já baixado também vira `paid_divergent`.
+- Ocorrências repetidas ou fora de ordem não repetem a baixa (idempotente).

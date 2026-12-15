@@ -61,7 +61,8 @@ os sites automaticamente, que mudam de formato sem aviso.
 | Serviços avulsos cobráveis: **Tabela de serviços** (preço por categoria de tarefa; gera o recebível ao concluir, com vencimento junto do honorário) | Pronto (08/12) |
 | Rentabilidade por cliente e por colaborador | Ideia |
 | Leitura de guias em PDF (CNPJ, competência, valor, vencimento) | Ideia |
-| Cobrança com boleto/Pix e baixa automática (banco com API) | Adiado pelo dono |
+| Cobrança com boleto/Pix e baixa automática (banco com API) | Adiado pelo dono (Pix) |
+| **Cobrança com boleto Bradesco em lote** (remessa/retorno CNAB 400 pelo Net Empresa, baixa automática dos recebíveis, arquivo de teste `.TST`; migração 0046) | Pronto |
 
 ## Arquivados
 | Item | Situação |

@@ -3,7 +3,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
-import { addDays, TASK_TIME_ZONE } from '@effinance/shared';
+import { addDays, isValidCPF, TASK_TIME_ZONE } from '@effinance/shared';
 import { todayIn } from '../src/lib/clock';
 import { executeRows } from '../src/lib/sql';
 import { cnpj, createClient } from './task-helpers';
@@ -689,5 +689,62 @@ describe('arquivos (GET /boletos/files)', () => {
     for (const item of res.body.items) expect(Object.keys(item)).not.toContain('content');
     expect(JSON.stringify(res.body)).not.toContain('SEGREDO');
     expect((await stranger.get('/boletos/files')).body.items.map((i: any) => i.name)).toEqual(['OUTRA.REM']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Arquivo de teste (.TST): homologação no "Cobrança Teste" do Net Empresa (hoje fixo: 2026-10-20)
+// ---------------------------------------------------------------------------
+
+describe('POST /boletos/test-file', () => {
+  const counts = (ws: string) =>
+    executeRows<{ boletos: number; items: number; files: number; next_nosso: string; next_seq: number }>(
+      admin(),
+      sql`select (select count(*)::int from boletos where workspace_id = ${ws}) as boletos,
+                 (select count(*)::int from boleto_items where workspace_id = ${ws}) as items,
+                 (select count(*)::int from boleto_files where workspace_id = ${ws}) as files,
+                 (select next_nosso_numero::text from billing_settings where workspace_id = ${ws}) as next_nosso,
+                 (select next_remessa_seq from billing_settings where workspace_id = ${ws}) as next_seq`,
+    );
+
+  it('devolve CBDDMM01.TST com 10 pagadores fictícios, sem gravar nada nem andar o contador', async () => {
+    const owner = await registerUser(app, 'Dona Teste TST');
+    expect((await owner.put('/boletos/settings', await settingsBody(owner, { nextNossoNumero: 500 }))).status).toBe(200);
+    const ws = (await owner.get('/auth/me')).body.workspace.id as string;
+    const before = await counts(ws);
+
+    const res = await owner.post('/boletos/test-file');
+    expect(res.status, String(res.raw.body)).toBe(200);
+    const today = todayIn(TASK_TIME_ZONE);
+    const [, m = '', d = ''] = today.split('-');
+    expect(res.raw.headers['content-type']).toContain('text/plain');
+    expect(res.raw.headers['content-disposition']).toBe(`attachment; filename="CB${d}${m}01.TST"`);
+
+    const lines = res.raw.body.split('\r\n');
+    expect(lines.at(-1)).toBe('\x1A');
+    const records = lines.slice(0, -1);
+    expect(records.every((r) => r.length === 400)).toBe(true);
+    expect(records[0]!.slice(0, 11)).toBe('01REMESSA01');
+    expect(records.at(-1)!.startsWith('9')).toBe(true);
+    const details = records.filter((r) => r.startsWith('1'));
+    expect(details).toHaveLength(10);
+    records.forEach((r, i) => expect(r.slice(394)).toBe(String(i + 1).padStart(6, '0')));
+    records.forEach((r, i) => {
+      if (r.startsWith('1')) expect(records[i + 1]!.startsWith('2')).toBe(true);
+    });
+    expect(details[0]).toContain('PAGADOR TESTE 1');
+    expect(details[0]!.slice(120, 126)).toBe(`${addDays(today, 10).slice(8, 10)}${addDays(today, 10).slice(5, 7)}${addDays(today, 10).slice(2, 4)}`);
+    for (const r of details) expect(isValidCPF(r.slice(220, 234).slice(3))).toBe(true);
+    // The real counter (500) is not used nor advanced.
+    expect(details.map((r) => Number(r.slice(70, 81)))).not.toContain(500);
+
+    expect(await counts(ws)).toEqual(before);
+  });
+
+  it('sem configuração salva dá 422', async () => {
+    const owner = await registerUser(app, 'Dona Sem Config TST');
+    const res = await owner.post('/boletos/test-file');
+    expect(res.status).toBe(422);
+    expect(res.body.message).toContain('Configurações › Cobrança');
   });
 });

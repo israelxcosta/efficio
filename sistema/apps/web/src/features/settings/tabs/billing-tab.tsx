@@ -12,7 +12,7 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { useAccounts } from '@/features/accounts/api';
 import { WriteGate } from '@/features/auth/permissions';
 import { bpsToText, parseBps } from '@/features/boletos/logic';
-import { useBillingSettings, useSaveBillingSettings } from '@/features/boletos/api';
+import { downloadTestFile, useBillingSettings, useSaveBillingSettings } from '@/features/boletos/api';
 import { ApiRequestError } from '@/lib/api';
 import { toastError } from '@/lib/notify';
 
@@ -70,6 +70,18 @@ function BillingForm({ settings }: { settings: BillingSettings }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(settings));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+
+  const [testing, setTesting] = useState(false);
+  async function onTestFile() {
+    setTesting(true);
+    try {
+      await downloadTestFile();
+    } catch (err) {
+      toastError(err);
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -154,6 +166,11 @@ function BillingForm({ settings }: { settings: BillingSettings }) {
           <PercentInput value={draft.interest} onChange={(e) => set('interest', e.target.value)} />
         </Field>
         <div className="flex items-end justify-end md:col-span-2 xl:col-span-4">
+          <WriteGate scope="finance" permission="office">
+            <Button type="button" variant="outline" className="mr-2" loading={testing} onClick={onTestFile}>
+              Arquivo de teste
+            </Button>
+          </WriteGate>
           <WriteGate scope="finance" permission="office">
             <Button type="submit" loading={save.isPending}>
               Salvar
