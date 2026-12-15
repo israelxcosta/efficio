@@ -2141,8 +2141,9 @@ export const importRetornoSchema = z.object({
     .trim()
     .min(1)
     .max(60)
-    .refine((n) => /\.ret$/i.test(n), { message: 'O arquivo de retorno termina em .RET' })
-    .refine((n) => /^[A-Za-z0-9 ._-]{1,60}\.(ret|RET)$/.test(n), { message: 'Nome de arquivo inválido: use só letras, números, espaço, ponto, hífen e sublinhado' }),
+    .refine((n) => /^[A-Za-z0-9 ._-]{1,60}\.(ret|RET)$/.test(n), {
+      message: 'Arquivo inválido: envie o arquivo de retorno .RET (nome só com letras, números, espaço, ponto, hífen e sublinhado)',
+    }),
   content: z.string().min(1).max(2_000_000, { message: 'Arquivo maior que 2 MB' }),
 });
 export type ImportRetornoInput = z.infer<typeof importRetornoSchema>;

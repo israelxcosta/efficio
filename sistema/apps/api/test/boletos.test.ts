@@ -748,3 +748,73 @@ describe('POST /boletos/test-file', () => {
     expect(res.body.message).toContain('Configurações › Cobrança');
   });
 });
+
+describe('POST /boletos/files/:id/reject (remessa recusada pelo banco)', () => {
+  async function setup(name: string) {
+    const c = await registerUser(app, name);
+    const accountId = await seedBilling(c);
+    const ws = (await c.get('/auth/me')).body.workspace.id as string;
+    const one = await billedClient(c);
+    const two = await billedClient(c);
+    const feeOne = await chargeOctober(c, accountId, one);
+    await chargeOctober(c, accountId, two);
+    const prev = await c.get(q());
+    const gen = await c.post('/boletos/remessa', { ...PERIOD, keys: prev.body.items.map((i: any) => i.key) });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    return { c, ws, fileId: gen.body.fileId as string, feeOne, count: gen.body.boletos as number };
+  }
+  const statuses = (ws: string) =>
+    executeRows<{ status: string; active: boolean }>(
+      admin(),
+      sql`select b.status, bool_and(i.active) as active from boletos b join boleto_items i on i.boleto_id = b.id
+          where b.workspace_id = ${ws} group by b.id, b.nosso_numero order by b.nosso_numero`,
+    );
+
+  it('marca os boletos enviados como rejeitados, libera os lançamentos e audita; registrado e pago ficam como estão', async () => {
+    const { c, ws, fileId, feeOne, count } = await setup('Dona Recusa');
+    expect(count).toBe(2);
+    expect((await c.put(`/transactions/${feeOne.feeId}`, { amount: 90000 })).status).toBe(422);
+    const [first] = await executeRows<{ id: string }>(admin(), sql`select id from boletos where workspace_id = ${ws} order by nosso_numero limit 1`);
+    await admin().execute(sql`update boletos set status = 'registered' where id = ${first!.id}`);
+
+    const res = await c.post(`/boletos/files/${fileId}/reject`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toEqual({ rejected: 1 });
+    expect(await statuses(ws)).toEqual([{ status: 'registered', active: true }, { status: 'rejected', active: false }]);
+    const [audit] = await executeRows<{ entity_id: string; metadata: any }>(
+      admin(),
+      sql`select entity_id, metadata from audit_logs where action = 'boletos.remessa_rejected' and user_id = ${c.userId}`,
+    );
+    expect(audit!.entity_id).toBe(fileId);
+    expect(audit!.metadata).toMatchObject({ boletos: 1 });
+    // Again: nothing left in `sent`.
+    expect((await c.post(`/boletos/files/${fileId}/reject`)).body).toEqual({ rejected: 0 });
+  });
+
+  it('o lançamento volta a ser editável quando todos os boletos da remessa são recusados', async () => {
+    const { c, ws, fileId, feeOne } = await setup('Dona Recusa 2');
+    expect((await c.post(`/boletos/files/${fileId}/reject`)).body).toEqual({ rejected: 2 });
+    expect((await statuses(ws)).every((r) => r.status === 'rejected' && !r.active)).toBe(true);
+    expect((await c.put(`/transactions/${feeOne.feeId}`, { amount: 90000 })).status).toBe(200);
+  });
+
+  it('boleto pago do arquivo fica intacto; retorno não é remessa (422); outro escritório 404; sem finance 403', async () => {
+    const { c, ws, fileId } = await setup('Dona Recusa 3');
+    await admin().execute(sql`update boletos set status = 'paid' where workspace_id = ${ws} and nosso_numero = 1`);
+    expect((await c.post(`/boletos/files/${fileId}/reject`)).body).toEqual({ rejected: 1 });
+    expect((await statuses(ws)).map((r) => r.status)).toEqual(['paid', 'rejected']);
+
+    const [ret] = await executeRows<{ id: string }>(
+      admin(),
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${ws}, 'retorno', 'R.RET', 'x', 'r1') returning id`,
+    );
+    expect((await c.post(`/boletos/files/${ret!.id}/reject`)).status).toBe(422);
+
+    const other = await registerUser(app, 'Outra Recusa');
+    expect((await other.post(`/boletos/files/${fileId}/reject`)).status).toBe(404);
+
+    const guest = await editor(c, 'recusa-editor@example.com');
+    expect((await c.put(`/workspaces/current/members/${guest.userId}/permissions`, { overrides: { finance: false } })).status).toBe(200);
+    expect((await guest.post(`/boletos/files/${fileId}/reject`)).status).toBe(403);
+  });
+});

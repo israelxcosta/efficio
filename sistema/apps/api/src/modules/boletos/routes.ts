@@ -11,7 +11,7 @@ import { runScoped, type ScopedContext } from '../../lib/scoped-context';
 import { inTenant, tenantGuards } from '../../lib/tenant-scope';
 import { idParams } from '../common/params';
 import { importRetorno } from './retorno';
-import { buildTestFile, generateRemessa, getBoletoFile, listBoletoFiles, listBoletos, previewBoletos, requestCancel, type BoletoCtx } from './service';
+import { buildTestFile, generateRemessa, getBoletoFile, listBoletoFiles, listBoletos, previewBoletos, rejectRemessa, requestCancel, type BoletoCtx } from './service';
 import { changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
 
 export const BILLING_SETTINGS_AUDIT_ACTION = 'billing_settings.updated';
@@ -84,19 +84,35 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
   });
 
   app.post('/retorno', { bodyLimit: 3 * 1024 * 1024, schema: { body: importRetornoSchema } }, async (req) => {
-    const result = await run(req, (ctx) => importRetorno(ctx, req.body));
+    const { fileId, ...result } = await run(req, (ctx) => importRetorno(ctx, req.body));
     await audit(app.db, {
       ...requestContext(req),
       action: 'boletos.retorno_imported',
       workspaceId: req.workspaceId,
       userId: req.userId,
       entity: 'boleto_file',
-      metadata: { paid: result.paid, divergent: result.divergent, registered: result.registered, rejected: result.rejected.length, canceled: result.canceled },
+      entityId: fileId,
+      metadata: { name: req.body.name, paid: result.paid, divergent: result.divergent, registered: result.registered, rejected: result.rejected.length, canceled: result.canceled },
     });
     return result;
   });
 
   app.get('/files', async (req) => run(req, (ctx) => listBoletoFiles(ctx)));
+
+  // The bank refused the whole remessa (no retorno comes): its boletos still `sent` are rejected and unlocked.
+  app.post('/files/:id/reject', { schema: { params: idParams } }, async (req) => {
+    const { name, rejected } = await run(req, (ctx) => rejectRemessa(ctx, req.params.id));
+    await audit(app.db, {
+      ...requestContext(req),
+      action: 'boletos.remessa_rejected',
+      workspaceId: req.workspaceId,
+      userId: req.userId,
+      entity: 'boleto_file',
+      entityId: req.params.id,
+      metadata: { name, boletos: rejected },
+    });
+    return { rejected };
+  });
 
   app.get('/files/:id/download', { schema: { params: idParams } }, async (req, reply) => {
     const file = await run(req, (ctx) => getBoletoFile(ctx, req.params.id));

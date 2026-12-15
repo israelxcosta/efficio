@@ -484,6 +484,37 @@ export async function listBoletos(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, qu
 }
 
 /**
+ * A remessa the bank refused as a whole (no retorno ever comes): the boletos of that file still `sent`
+ * become `rejected` and their receivables are freed. Registered/paid ones are untouched.
+ */
+export async function rejectRemessa(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, fileId: string): Promise<{ rejected: number; name: string }> {
+  const [file] = await ctx.db
+    .select({ kind: boletoFiles.kind, name: boletoFiles.name })
+    .from(boletoFiles)
+    .where(and(eq(boletoFiles.workspaceId, ctx.workspaceId), eq(boletoFiles.id, fileId)))
+    .limit(1);
+  if (!file) throw new NotFoundError('Arquivo não encontrado');
+  if (file.kind !== 'remessa') throw new ValidationError('Só um arquivo de remessa pode ser marcado como recusado');
+  const sent = await ctx.db
+    .select({ id: boletos.id })
+    .from(boletos)
+    .where(and(eq(boletos.workspaceId, ctx.workspaceId), eq(boletos.remessaId, fileId), eq(boletos.status, 'sent')))
+    .for('update');
+  const ids = sent.map((b) => b.id);
+  for (const chunk of inChunks(ids)) {
+    await ctx.db
+      .update(boletos)
+      .set({ status: 'rejected' })
+      .where(and(eq(boletos.workspaceId, ctx.workspaceId), inArray(boletos.id, chunk), eq(boletos.status, 'sent')));
+    await ctx.db
+      .update(boletoItems)
+      .set({ active: false })
+      .where(and(eq(boletoItems.workspaceId, ctx.workspaceId), inArray(boletoItems.boletoId, chunk)));
+  }
+  return { rejected: ids.length, name: file.name };
+}
+
+/**
  * Pede a baixa de um boleto: a próxima remessa leva a ocorrência 02. Vale para o que o banco já tem
  * (enviado, registrado) e de novo para uma baixa que o banco recusou (volta a registrado).
  */

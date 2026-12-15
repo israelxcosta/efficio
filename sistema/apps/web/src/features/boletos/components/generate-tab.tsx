@@ -224,7 +224,17 @@ export function GenerateTab() {
       ) : preview.isError ? (
         <ErrorState error={preview.error} onRetry={() => preview.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyState icon={<Barcode />} title="Nenhum recebimento em aberto" />
+        <>
+          <EmptyState icon={<Barcode />} title="Nenhum recebimento em aberto" />
+          {/* A remessa with no new boleto still carries the pending baixas: the API answers 422 when there is nothing at all. */}
+          <div className="flex justify-end">
+            <WriteGate scope="finance">
+              <Button onClick={onGenerate} loading={generate.isPending}>
+                <Barcode /> Gerar remessa
+              </Button>
+            </WriteGate>
+          </div>
+        </>
       ) : (
         <Card className="overflow-hidden">
           <PreviewTable

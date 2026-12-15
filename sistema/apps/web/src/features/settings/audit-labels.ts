@@ -43,6 +43,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'boletos.remessa_generated': 'Arquivo de remessa gerado',
   'boletos.retorno_imported': 'Arquivo de retorno importado',
   'boletos.cancel_requested': 'Baixa de boleto pedida',
+  'boletos.remessa_rejected': 'Remessa recusada pelo banco',
   'office.logo_changed': 'Logotipo do escritório alterado',
   'office.logo_removed': 'Logotipo do escritório removido',
   'office.contract_updated': 'Modelo de contrato alterado',

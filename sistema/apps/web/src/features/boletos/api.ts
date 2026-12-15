@@ -113,6 +113,15 @@ export function useGenerateRemessa() {
   });
 }
 
+/** The bank refused the whole remessa: its boletos still `sent` are rejected and the receivables unlock. */
+export function useRejectRemessa() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<{ rejected: number }>(`/boletos/files/${id}/reject`, { method: 'POST' }),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: KEY }), invalidateFinancialData(qc)]),
+  });
+}
+
 export function useImportRetorno() {
   const qc = useQueryClient();
   return useMutation({

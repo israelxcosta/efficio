@@ -17,7 +17,8 @@ const ACTIVE = ['sent', 'registered', 'cancel_requested'] as const;
 const PAID_OCCURRENCES = new Set(['06', '15', '17', '66']);
 const noLeadingZeros = (v: string) => v.replace(/^0+/, '');
 
-export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): Promise<ImportRetornoResponse> {
+/** The summary plus the id of the stored retorno file (the route audits it and answers without it). */
+export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): Promise<ImportRetornoResponse & { fileId: string }> {
   // Locked until COMMIT: two imports of the same file never both settle the boletos.
   const [settings] = await ctx.db
     .select()
@@ -80,7 +81,7 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
     } else if (occ === '02' && isStatus(b, ['sent'])) {
       await setStatus(b, { status: 'registered', reasons: null });
       out.registered++;
-    } else if ((occ === '03' || occ === '24') && isStatus(b, ['sent', 'registered'])) {
+    } else if ((occ === '03' || occ === '24') && isStatus(b, ACTIVE)) {
       await setStatus(b, { status: 'rejected', reasons: item.reasons }, true);
       out.rejected.push({ nossoNumero: nossoNumeroLabel(settings.carteira, b.nossoNumero), client: b.clientName, reasons: item.reasons });
     } else if ((occ === '09' || occ === '10') && isStatus(b, ACTIVE)) {
@@ -89,7 +90,7 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
     } else if (occ === '27' && isStatus(b, ['cancel_requested'])) {
       await setStatus(b, { status: 'registered', reasons: item.reasons });
       out.cancelRejected++;
-    } else if (PAID_OCCURRENCES.has(occ) && (isStatus(b, ACTIVE) || (occ === '17' && isStatus(b, ['canceled'])))) {
+    } else if (PAID_OCCURRENCES.has(occ) && (isStatus(b, ACTIVE) || isStatus(b, ['canceled']))) {
       // Paid at the counter after the baixa: money came in for a boleto that is no longer collectable.
       if (b.status !== 'canceled' && (await settle(ctx, settings.accountId, b, item))) out.paid++;
       else {
@@ -101,26 +102,29 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
     }
   }
 
-  await ctx.db.insert(boletoFiles).values({
-    workspaceId: ctx.workspaceId,
-    kind: 'retorno',
-    name: input.name,
-    content: input.content,
-    sha256,
-    summary: {
-      date: retorno.date,
-      registered: out.registered,
-      rejected: out.rejected.length,
-      paid: out.paid,
-      divergent: out.divergent,
-      canceled: out.canceled,
-      cancelRejected: out.cancelRejected,
-      unknown: out.unknown,
-    },
-    createdBy: ctx.userId,
-    createdByName: ctx.userName,
-  });
-  return out;
+  const [file] = await ctx.db
+    .insert(boletoFiles)
+    .values({
+      workspaceId: ctx.workspaceId,
+      kind: 'retorno',
+      name: input.name,
+      content: input.content,
+      sha256,
+      summary: {
+        date: retorno.date,
+        registered: out.registered,
+        rejected: out.rejected.length,
+        paid: out.paid,
+        divergent: out.divergent,
+        canceled: out.canceled,
+        cancelRejected: out.cancelRejected,
+        unknown: out.unknown,
+      },
+      createdBy: ctx.userId,
+      createdByName: ctx.userName,
+    })
+    .returning({ id: boletoFiles.id });
+  return { ...out, fileId: file!.id };
 }
 
 async function markDivergent(ctx: BoletoCtx, b: BoletoRow, item: RetornoItem, paidAt = item.occurrenceDate || ctx.today): Promise<void> {
@@ -165,6 +169,11 @@ async function settle(ctx: BoletoCtx, accountId: string | null, b: BoletoRow, it
     for (const r of found) rows.set(r.id, r);
   }
   const payable = items.filter((i) => i.transactionId && rows.has(i.transactionId));
+  // A receivable already paid (Pix, manual baixa) or gone: the boleto settles nothing and is not "paid".
+  if (payable.length !== items.length || payable.some((i) => rows.get(i.transactionId!)!.paid)) {
+    await markDivergent(ctx, b, item, paidAt);
+    return false;
+  }
   const biggest = payable.reduce<(typeof payable)[number] | undefined>((m, i) => (!m || i.amount > m.amount ? i : m), undefined);
   const fee = payable.find((i) => rows.get(i.transactionId!)!.feeKind === 'fee') ?? biggest;
   // The item carrying interest/fine goes first: a fee also pays its employee charge, which then is skipped.

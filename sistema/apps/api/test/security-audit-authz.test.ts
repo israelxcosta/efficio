@@ -1652,6 +1652,7 @@ describe('auditoria 15/12/2026 — /boletos (cobrança Bradesco)', () => {
       ['POST', '/boletos/retorno', { name: 'CB151201.RET', content: retornoFor(7) }],
       ['GET', '/boletos/files'],
       ['GET', `/boletos/files/${o.fileId}/download`],
+      ['POST', `/boletos/files/${o.fileId}/reject`],
     ];
     const before = await boletoState(o.boletoId);
     const settingsBefore = await settingsRow(o.ws);
@@ -1686,12 +1687,13 @@ describe('auditoria 15/12/2026 — /boletos (cobrança Bradesco)', () => {
       expect(JSON.stringify(res.body)).not.toContain(a.fileId);
     }
     expect((leaks[2]!.body as any).items).toEqual([]);
-    expect((leaks[3]!.body as any).items ?? leaks[3]!.body).toEqual([]);
+    expect((leaks[3]!.body as any).items).toEqual([]);
 
     const download = await b.get(`/boletos/files/${a.fileId}/download`);
     expect(download.status).toBe(404);
     expect(String(download.raw.body)).not.toContain(MARK);
     expect((await b.post(`/boletos/${a.boletoId}/cancel`)).status).toBe(404);
+    expect((await b.post(`/boletos/files/${a.fileId}/reject`)).status).toBe(404);
 
     // Generating: A's client or keys do nothing for B (nothing to send), and the file is B's own data only.
     const gen = await b.post('/boletos/remessa', { from: '2026-01-01', to: '2026-12-31', clientIds: [a.clientId], keys: [`${a.clientId}:2026-12-20`], workspaceId: a.ws });
@@ -1699,10 +1701,17 @@ describe('auditoria 15/12/2026 — /boletos (cobrança Bradesco)', () => {
     const test = await b.post('/boletos/test-file', { workspaceId: a.ws });
     expect(test.status).toBe(200);
     expect(test.raw.body).not.toContain(MARK);
-    expect(test.raw.body).not.toContain('6112620'.padStart(20, '0') + 'PADARIA');
+    // The file is B's own: fictitious payers, and the header carries B's legal name, never A's.
+    expect(test.raw.body).toContain('PAGADOR TESTE');
+    const header = String(test.raw.body).split('\r\n')[0]!;
+    expect(header.toUpperCase()).toContain(String((await b.get('/auth/me')).body.workspace.name).toUpperCase());
+    expect(header).not.toContain('PADARIA');
 
     // A retorno naming A's nosso número from B's session: A's boleto stays as it was.
-    await b.post('/boletos/retorno', { name: 'CB151201.RET', content: retornoFor(7), workspaceId: a.ws });
+    // (B's companyCode equals A's, so the convênio check passes: the boleto is simply not B's.)
+    const imported = await b.post('/boletos/retorno', { name: 'CB151201.RET', content: retornoFor(7), workspaceId: a.ws });
+    expect(imported.status).toBe(200);
+    expect(imported.body).toMatchObject({ paid: 0, divergent: 0, registered: 0, unknown: 1 });
     expect(await boletoState(a.boletoId)).toEqual(before);
     expect(await settingsRow(a.ws)).toEqual(settingsBefore);
     const bBoletos = [...(await admin().execute(sql`select 1 from boletos where workspace_id = ${bWs}`))];

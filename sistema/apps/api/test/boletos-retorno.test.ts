@@ -165,6 +165,39 @@ describe('importar retorno', () => {
     expect((await txs(ws)).every((r) => !r.paid)).toBe(true);
   });
 
+  it('pago por Pix e marcado recebido, depois o boleto também é pago: paid_divergent, nada liquidado, conta em divergent', async () => {
+    const { c, ws, boletos, made } = await issue('Dona Retorno 3e2');
+    expect((await c.patch(`/transactions/${made[0]!.feeId}/paid`, { paid: true, paidAt: '2026-11-05' })).status).toBe(200);
+    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '06', paid: 135000, discount: 0 }]));
+    expect(res.body).toMatchObject({ divergent: 1, paid: 0 });
+    expect((await c.get('/boletos')).body.items[0]).toMatchObject({ status: 'paid_divergent', paidAmount: 135000, paidAt: '2026-11-10' });
+    const own = (await txs(ws)).filter((r) => !r.late_fee_of && !r.discount_of);
+    // The manual baixa of the fee also paid its employees charge; the boleto's payment touched nothing else.
+    expect(own.filter((r) => !r.paid).map((r) => r.description)).toEqual(['Certificado digital']);
+    expect(own.every((r) => !r.paid || r.paid_at === '2026-11-05')).toBe(true);
+  });
+
+  it('rejeição 03/24 também vale para baixa pedida (cancel_requested): rejeita e libera os lançamentos', async () => {
+    const { c, boletos, made } = await issue('Dona Retorno 5b');
+    await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '02' }]), 'A.RET');
+    expect((await c.post(`/boletos/${boletos[0]!.id}/cancel`)).status).toBe(200);
+    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '24', reasons: '0100' }]), 'B.RET');
+    expect(res.body.rejected).toHaveLength(1);
+    expect((await c.get('/boletos')).body.items[0]).toMatchObject({ status: 'rejected' });
+    expect((await c.put(`/transactions/${made[0]!.feeId}`, { amount: 90000 })).status).toBe(200);
+  });
+
+  it('qualquer ocorrência de pagamento (06, 15, 66) em boleto cancelado vira paid_divergent', async () => {
+    for (const occ of ['06', '15', '66']) {
+      const { c, ws, boletos } = await issue(`Dona Retorno 3e-${occ}`);
+      await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '09' }]), 'A.RET');
+      const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ, paid: 135000, discount: 0 }]), 'B.RET');
+      expect(res.body, occ).toMatchObject({ divergent: 1, paid: 0, unknown: 0 });
+      expect((await c.get('/boletos')).body.items[0]).toMatchObject({ status: 'paid_divergent', paidAmount: 135000 });
+      expect((await txs(ws)).every((r) => !r.paid)).toBe(true);
+    }
+  });
+
   it('linhas seguintes no mesmo arquivo veem o status novo: 06+06, 06+02, 06+09', async () => {
     const { c, boletos } = await issue('Dona Retorno 3f', 3);
     const pay = (n: number) => ({ nosso: n, occ: '06', paid: 135000, discount: 0 });
@@ -203,6 +236,26 @@ describe('importar retorno', () => {
     await y.c.post(`/boletos/${y.boletos[0]!.id}/cancel`);
     const r27 = await send(y.c, retorno([{ nosso: y.boletos[0]!.nosso, occ: '27', reasons: '1500' }]), 'B.RET');
     expect(r27.body).toMatchObject({ cancelRejected: 1, canceled: 0, unknown: 0 });
+  });
+
+  it('extensão: só .ret/.RET; ".Ret" dá 400 com uma única mensagem', async () => {
+    const { c } = await issue('Dona Retorno 3i2');
+    const res = await send(c, 'x', 'CB131226.Ret');
+    expect(res.status).toBe(400);
+    expect(res.body.details).toHaveLength(1);
+    expect(JSON.stringify(res.body)).not.toContain('termina em');
+  });
+
+  it('retorno importado: auditoria com o id e o nome do arquivo', async () => {
+    const { c, boletos } = await issue('Dona Retorno 3i3');
+    expect((await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '02' }]), 'AUD.RET')).status).toBe(200);
+    const [row] = await executeRows<{ entity_id: string; name: string; id: string }>(
+      admin(),
+      sql`select a.entity_id, a.metadata->>'name' as name, f.id from audit_logs a join boleto_files f on f.id::text = a.entity_id::text
+          where a.action = 'boletos.retorno_imported' and a.user_id = ${c.userId}`,
+    );
+    expect(row).toMatchObject({ name: 'AUD.RET' });
+    expect(row!.entity_id).toBe(row!.id);
   });
 
   it('nome do arquivo com aspas dá 400', async () => {

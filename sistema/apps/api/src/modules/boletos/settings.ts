@@ -57,6 +57,8 @@ export async function saveBillingSettings(db: DbExecutor, workspaceId: string, i
     .where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.id, data.accountId)))
     .limit(1);
   if (!account) throw new NotFoundError('Conta não encontrada');
+  // Locked until COMMIT (like a remessa generation): a concurrent generation cannot be rewound by this save.
+  await db.select({ id: billingSettings.workspaceId }).from(billingSettings).where(eq(billingSettings.workspaceId, workspaceId)).for('update');
   // The counter never goes back: a stale form or a race would reissue a nosso número already sent to the bank.
   const [maxRow] = await db.select({ highest: max(boletos.nossoNumero) }).from(boletos).where(eq(boletos.workspaceId, workspaceId));
   const highest = maxRow?.highest ?? null;

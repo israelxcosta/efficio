@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatBRL, type BoletoPreview } from '@effinance/shared';
 import { FINANCE_NAV_ITEMS, GESTAO_NAV_ITEMS } from '@/components/layout/nav';
 import { settingsTabsFor } from '@/features/settings/pages/settings';
+import { AUDIT_LABELS } from '@/features/settings/audit-labels';
 import { fetchBoletoPreview, fetchClientOptions } from './api';
 import { PreviewTable } from './components/generate-tab';
 
@@ -115,5 +116,11 @@ describe('empresas do seletor', () => {
     await fetchClientOptions('');
     const url = new URL(fetchMock.mock.calls[0]![0], 'https://efficio.test');
     expect(url.searchParams.has('search')).toBe(false);
+  });
+});
+
+describe('remessa recusada', () => {
+  it('a ação de auditoria tem rótulo em pt-BR', () => {
+    expect(AUDIT_LABELS['boletos.remessa_rejected']).toBe('Remessa recusada pelo banco');
   });
 });

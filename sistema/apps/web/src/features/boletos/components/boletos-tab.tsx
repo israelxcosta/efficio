@@ -16,7 +16,7 @@ import { toastError } from '@/lib/notify';
 import { useBoletos, useRequestCancel } from '../api';
 
 const PAGE_SIZE = 50;
-const CANCELABLE: readonly BoletoStatus[] = ['sent', 'registered'];
+const CANCELABLE: readonly BoletoStatus[] = ['sent', 'registered', 'cancel_requested'];
 
 const STATUS_TONES: Record<BoletoStatus, NonNullable<BadgeProps['tone']>> = {
   sent: 'neutral',

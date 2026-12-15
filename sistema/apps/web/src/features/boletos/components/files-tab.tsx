@@ -1,17 +1,19 @@
 import { useRef, useState } from 'react';
-import { Download, FileUp, FolderOpen } from 'lucide-react';
+import { Ban, Download, Ellipsis, FileUp, FolderOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import type { BoletoFile, ImportRetornoResponse } from '@effinance/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/misc';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { WriteGate } from '@/features/auth/permissions';
 import { formatDateTime } from '@/lib/datetime';
 import { toastError } from '@/lib/notify';
-import { downloadBoletoFile, useBoletoFiles, useImportRetorno } from '../api';
+import { downloadBoletoFile, useBoletoFiles, useImportRetorno, useRejectRemessa } from '../api';
 import { fileSummaryText } from '../logic';
 
 const KIND_LABELS: Record<BoletoFile['kind'], string> = { remessa: 'Remessa', retorno: 'Retorno' };
@@ -47,6 +49,46 @@ function DownloadButton({ file }: { file: BoletoFile }) {
     <Button variant="outline" size="sm" onClick={download} loading={busy} aria-label={`Baixar ${file.name}`}>
       <Download /> Baixar
     </Button>
+  );
+}
+
+function RejectMenu({ file }: { file: BoletoFile }) {
+  const [open, setOpen] = useState(false);
+  const reject = useRejectRemessa();
+  if (file.kind !== 'remessa') return null;
+  return (
+    <WriteGate scope="finance">
+      <div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={`Ações de ${file.name}`}>
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem icon={<Ban />} onSelect={() => setOpen(true)}>
+              Marcar como recusada
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <ConfirmDialog
+          open={open}
+          onOpenChange={setOpen}
+          title={`Marcar ${file.name} como recusada pelo banco?`}
+          confirmLabel="Marcar como recusada"
+          loading={reject.isPending}
+          onConfirm={async () => {
+            try {
+              const { rejected } = await reject.mutateAsync(file.id);
+              toast.success(rejected === 1 ? '1 boleto rejeitado' : `${rejected} boletos rejeitados`);
+              setOpen(false);
+            } catch (error) {
+              toastError(error);
+            }
+          }}
+        />
+      </div>
+    </WriteGate>
   );
 }
 
@@ -122,7 +164,7 @@ export function FilesTab() {
                   <th className="px-3 py-2.5">Data</th>
                   <th className="px-3 py-2.5">Quem</th>
                   <th className="px-3 py-2.5">Resumo</th>
-                  <th className="w-28 py-2.5 pr-4" />
+                  <th className="w-36 py-2.5 pr-4" />
                 </tr>
               </thead>
               <tbody>
@@ -138,7 +180,10 @@ export function FilesTab() {
                     <td className="px-3 py-3">{f.createdByName ?? '—'}</td>
                     <td className="px-3 py-3 text-muted">{fileSummaryText(f) || '—'}</td>
                     <td className="py-2 pr-4 text-right">
-                      <DownloadButton file={f} />
+                      <div className="flex items-center justify-end gap-1">
+                        <DownloadButton file={f} />
+                        <RejectMenu file={f} />
+                      </div>
                     </td>
                   </tr>
                 ))}

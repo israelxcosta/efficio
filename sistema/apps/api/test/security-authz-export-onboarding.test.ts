@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ONBOARDING_DEFAULT_PARAMS } from '@effinance/shared';
 import type { App } from '../src/app';
-import { createTestApp, registerUser, resetDb, saveOnboardingParams } from './helpers';
+import { sql } from 'drizzle-orm';
+import { admin, createAccount, createTestApp, registerUser, resetDb, saveOnboardingParams } from './helpers';
 import { createClient } from './task-helpers';
 
 let app: App;
@@ -77,5 +78,43 @@ describe('LGPD export: client onboarding', () => {
     expect(text).not.toContain(token);
     expect(text).not.toMatch(/token_?hash/i);
     expect(text).not.toContain('alheio@x.com');
+  });
+});
+
+describe('LGPD export: boletos', () => {
+  it('exports billing_settings, boletos, boleto_items and boleto_files, never the CNAB content', async () => {
+    const owner = await registerUser(app, 'Dona Boletos');
+    const accountId = await createAccount(owner);
+    const clientId = await createClient(owner, { name: 'Padaria Export Ltda' });
+    expect(
+      (
+        await owner.put('/boletos/settings', {
+          agency: '1234', agencyDv: '5', account: '123456', accountDv: '7', carteira: '09', companyCode: '6112620',
+          issuer: 'company', accountId, nextNossoNumero: 1, fineBps: 200, interestMonthlyBps: 100,
+        })
+      ).status,
+    ).toBe(200);
+    const ws = (await owner.get('/auth/me')).body.workspace.id as string;
+    const SECRET = 'CONTEUDO-CNAB-SECRETO-XYZ';
+    const [file] = [...(await admin().execute(
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${ws}, 'remessa', 'CB151201.REM', ${SECRET}, 'h1') returning id`,
+    ))] as { id: string }[];
+    const [boleto] = [...(await admin().execute(
+      sql`insert into boletos (workspace_id, client_id, nosso_numero, due_date, amount, status, remessa_id)
+          values (${ws}, ${clientId}, 7, '2026-12-20', 10000, 'sent', ${file!.id}) returning id`,
+    ))] as { id: string }[];
+    await admin().execute(
+      sql`insert into boleto_items (workspace_id, boleto_id, amount, description) values (${ws}, ${boleto!.id}, 10000, 'Honorário')`,
+    );
+
+    const exported = await owner.get('/workspaces/current/export');
+    expect(exported.status).toBe(200);
+    const body = exported.body;
+    expect(body.billingSettings).toHaveLength(1);
+    expect(body.boletos).toEqual([expect.objectContaining({ id: boleto!.id, nossoNumero: 7 })]);
+    expect(body.boletoItems).toEqual([expect.objectContaining({ boletoId: boleto!.id, description: 'Honorário' })]);
+    expect(body.boletoFiles).toEqual([expect.objectContaining({ id: file!.id, name: 'CB151201.REM' })]);
+    expect(body.boletoFiles[0].content).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain(SECRET);
   });
 });

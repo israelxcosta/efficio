@@ -14,7 +14,7 @@ targetRules = ["generic-api-key"]
 regexTarget = "match"
 regexes = [
   # as an object property (`password: 'senha-forte-123'`), a constant (`NEW_PASSWORD = '...'`) or an
-  # argument (`reset(token, 'outra-senha-2026')`): lowercase words with "senha", never a real secret
+  # argument (`reset(token, 'outra-senha-2026')`): values containing "senha" (case-insensitive: Senha/senha), never a real secret
   '''['"][A-Za-z0-9-]*[Ss]enha[A-Za-z0-9-]*['"]''',
 ]
 
