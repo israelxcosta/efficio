@@ -10,6 +10,7 @@ import { requestContext } from '../../lib/request-context';
 import { runScoped, type ScopedContext } from '../../lib/scoped-context';
 import { inTenant, tenantGuards } from '../../lib/tenant-scope';
 import { idParams } from '../common/params';
+import { boletosPdf } from './pdf-service';
 import { importRetorno } from './retorno';
 import { buildTestFile, generateRemessa, getBoletoFile, listBoletoFiles, listBoletos, previewBoletos, rejectRemessa, requestCancel, type BoletoCtx } from './service';
 import { changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
@@ -113,6 +114,16 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
     });
     return { rejected };
   });
+
+  const sendPdf = (reply: { header: (k: string, v: string) => typeof reply; send: (b: Buffer) => unknown }, file: { name: string; pdf: Uint8Array }) =>
+    reply
+      .header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `attachment; filename="${file.name.replace(/[^A-Za-z0-9 ._-]/g, '_')}"`)
+      .send(Buffer.from(file.pdf));
+
+  // Boleto em PDF (empresa emite): one boleto, or every open boleto of a remessa.
+  app.get('/:id/pdf', { schema: { params: idParams } }, async (req, reply) => sendPdf(reply, await run(req, (ctx) => boletosPdf(ctx, { boletoId: req.params.id }))));
+  app.get('/files/:id/pdf', { schema: { params: idParams } }, async (req, reply) => sendPdf(reply, await run(req, (ctx) => boletosPdf(ctx, { fileId: req.params.id }))));
 
   app.get('/files/:id/download', { schema: { params: idParams } }, async (req, reply) => {
     const file = await run(req, (ctx) => getBoletoFile(ctx, req.params.id));

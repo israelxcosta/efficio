@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ban, Barcode, ChevronLeft, ChevronRight, Ellipsis } from 'lucide-react';
+import { Ban, Barcode, ChevronLeft, ChevronRight, Ellipsis, FileDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { BOLETO_STATUSES, BOLETO_STATUS_LABELS, formatBRL, formatDateBR, type Boleto, type BoletoStatus } from '@effinance/shared';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
@@ -13,10 +13,11 @@ import { Select } from '@/components/ui/select';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { WriteGate } from '@/features/auth/permissions';
 import { toastError } from '@/lib/notify';
-import { useBoletos, useRequestCancel } from '../api';
+import { downloadBoletoPdf, useBoletos, useRequestCancel } from '../api';
 
 const PAGE_SIZE = 50;
 const CANCELABLE: readonly BoletoStatus[] = ['sent', 'registered', 'cancel_requested'];
+const PRINTABLE: readonly BoletoStatus[] = ['sent', 'registered'];
 
 const STATUS_TONES: Record<BoletoStatus, NonNullable<BadgeProps['tone']>> = {
   sent: 'neutral',
@@ -34,7 +35,9 @@ export function BoletoStatusBadge({ status }: { status: BoletoStatus }) {
 
 function RowMenu({ boleto }: { boleto: Boleto }) {
   const cancel = useRequestCancel();
-  if (!CANCELABLE.includes(boleto.status)) return null;
+  const printable = PRINTABLE.includes(boleto.status);
+  const cancelable = CANCELABLE.includes(boleto.status);
+  if (!printable && !cancelable) return null;
   async function ask() {
     try {
       await cancel.mutateAsync(boleto.id);
@@ -43,21 +46,35 @@ function RowMenu({ boleto }: { boleto: Boleto }) {
       toastError(error);
     }
   }
+  async function pdf() {
+    try {
+      await downloadBoletoPdf(boleto.id, boleto.nossoNumero);
+    } catch (error) {
+      toastError(error);
+    }
+  }
   return (
-    <WriteGate scope="finance">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={`Ações do boleto ${boleto.nossoNumero}`} disabled={cancel.isPending}>
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem icon={<Ban />} onSelect={() => void ask()}>
-            Pedir baixa
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={`Ações do boleto ${boleto.nossoNumero}`} disabled={cancel.isPending}>
+          <Ellipsis />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        {printable ? (
+          <DropdownMenuItem icon={<FileDown />} onSelect={() => void pdf()}>
+            Baixar PDF
           </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </WriteGate>
+        ) : null}
+        {cancelable ? (
+          <WriteGate scope="finance">
+            <DropdownMenuItem icon={<Ban />} onSelect={() => void ask()}>
+              Pedir baixa
+            </DropdownMenuItem>
+          </WriteGate>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

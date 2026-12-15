@@ -1,6 +1,7 @@
 // Boletos Bradesco em lote: o banco (0046) e a configuração de cobrança.
 
 import { sql } from 'drizzle-orm';
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { App } from '../src/app';
 import { addDays, isValidCPF, TASK_TIME_ZONE } from '@effinance/shared';
@@ -331,6 +332,37 @@ describe('remessa', () => {
 
     const other = await registerUser(app, 'Outra Dona Remessa');
     expect((await other.get(`/boletos/files/${gen.body.fileId}/download`)).status).toBe(404);
+  });
+
+  it('PDF do boleto (empresa emite): um por boleto e o da remessa inteira; outro escritório 404; baixado não sai', async () => {
+    const { c, accountId } = await setup('Dona PDF');
+    const one = await billedClient(c);
+    const two = await billedClient(c);
+    await chargeOctober(c, accountId, one);
+    await chargeOctober(c, accountId, two);
+    const keys = (await c.get(q())).body.items.map((i: any) => i.key);
+    const gen = await c.post('/boletos/remessa', { ...PERIOD, keys });
+    expect(gen.status, JSON.stringify(gen.body)).toBe(201);
+    const list = (await c.get('/boletos')).body.items;
+    expect(list).toHaveLength(keys.length);
+
+    const single = await c.get(`/boletos/${list[0].id}/pdf`);
+    expect(single.status).toBe(200);
+    expect(single.raw.headers['content-type']).toBe('application/pdf');
+    expect(single.raw.headers['content-disposition']).toMatch(/^attachment; filename="boleto-\d+\.pdf"$/);
+    expect((await PDFDocument.load(single.raw.rawPayload)).getPageCount()).toBe(1);
+
+    const all = await c.get(`/boletos/files/${gen.body.fileId}/pdf`);
+    expect(all.status).toBe(200);
+    expect(all.raw.headers['content-disposition']).toBe('attachment; filename="boletos-CB201001.pdf"');
+    expect((await PDFDocument.load(all.raw.rawPayload)).getPageCount()).toBe(keys.length);
+
+    const stranger = await registerUser(app, 'Outra PDF');
+    expect((await stranger.get(`/boletos/${list[0].id}/pdf`)).status).toBe(404);
+    expect((await stranger.get(`/boletos/files/${gen.body.fileId}/pdf`)).status).toBe(404);
+
+    await admin().execute(sql`update boletos set status = 'canceled' where id = ${list[0].id}`);
+    expect((await c.get(`/boletos/${list[0].id}/pdf`)).status).toBe(422);
   });
 
   it('lançamento pago entre a prévia e o gerar não entra', async () => {

@@ -1653,6 +1653,8 @@ describe('auditoria 15/12/2026 — /boletos (cobrança Bradesco)', () => {
       ['GET', '/boletos/files'],
       ['GET', `/boletos/files/${o.fileId}/download`],
       ['POST', `/boletos/files/${o.fileId}/reject`],
+      ['GET', `/boletos/${o.boletoId}/pdf`],
+      ['GET', `/boletos/files/${o.fileId}/pdf`],
     ];
     const before = await boletoState(o.boletoId);
     const settingsBefore = await settingsRow(o.ws);

@@ -64,7 +64,7 @@ function problemsOf(payer: Payer): BoletoProblem[] {
 }
 
 /** The payers (clients of this office only) with their contact data decrypted like clients/service › toClient. */
-async function loadPayers(ctx: BoletoCtx, clientIds: string[]): Promise<Map<string, Payer>> {
+export async function loadPayers(ctx: BoletoCtx, clientIds: string[]): Promise<Map<string, Payer>> {
   const out = new Map<string, Payer>();
   for (const chunk of inChunks(clientIds)) {
     const rows = await ctx.db

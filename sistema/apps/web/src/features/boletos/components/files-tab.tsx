@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Ban, Download, Ellipsis, FileUp, FolderOpen } from 'lucide-react';
+import { Ban, Download, Ellipsis, FileDown, FileUp, FolderOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import type { BoletoFile, ImportRetornoResponse } from '@effinance/shared';
 import { Badge } from '@/components/ui/badge';
@@ -13,7 +13,7 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { WriteGate } from '@/features/auth/permissions';
 import { formatDateTime } from '@/lib/datetime';
 import { toastError } from '@/lib/notify';
-import { downloadBoletoFile, useBoletoFiles, useImportRetorno, useRejectRemessa } from '../api';
+import { downloadBoletoFile, downloadRemessaPdf, useBoletoFiles, useImportRetorno, useRejectRemessa } from '../api';
 import { fileSummaryText } from '../logic';
 
 const KIND_LABELS: Record<BoletoFile['kind'], string> = { remessa: 'Remessa', retorno: 'Retorno' };
@@ -48,6 +48,26 @@ function DownloadButton({ file }: { file: BoletoFile }) {
   return (
     <Button variant="outline" size="sm" onClick={download} loading={busy} aria-label={`Baixar ${file.name}`}>
       <Download /> Baixar
+    </Button>
+  );
+}
+
+function PdfButton({ file }: { file: BoletoFile }) {
+  const [busy, setBusy] = useState(false);
+  if (file.kind !== 'remessa') return null;
+  async function download() {
+    setBusy(true);
+    try {
+      await downloadRemessaPdf(file.id, file.name);
+    } catch (error) {
+      toastError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button variant="outline" size="sm" onClick={download} loading={busy} aria-label={`Boletos de ${file.name} em PDF`}>
+      <FileDown /> PDF
     </Button>
   );
 }
@@ -181,6 +201,7 @@ export function FilesTab() {
                     <td className="px-3 py-3 text-muted">{fileSummaryText(f) || '—'}</td>
                     <td className="py-2 pr-4 text-right">
                       <div className="flex items-center justify-end gap-1">
+                        <PdfButton file={f} />
                         <DownloadButton file={f} />
                         <RejectMenu file={f} />
                       </div>
