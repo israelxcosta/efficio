@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Plus, Receipt, Search, HandCoins, SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { mergeEmployeeCharges, type MergedRow } from '../merge-employees';
-import { formatBRL, todayISO, TRANSACTION_ORIGIN_LABELS, TRANSACTION_ORIGINS, type Transaction, type TransactionListResponse, type TransactionStatus } from '@effinance/shared';
+import { formatBRL, todayISO, type Transaction, type TransactionListResponse } from '@effinance/shared';
 import { api, saveBlob } from '@/lib/api';
 import { toastError } from '@/lib/notify';
 import { transactionsCsv } from '../transactions-csv';
@@ -32,7 +32,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { DensityToggle } from '@/components/ui/density-toggle';
 import { useListDensity } from '@/lib/list-density';
 import { WriteGate } from '@/features/auth/permissions';
-import { ORIGIN_PARAM, originFromParam } from '../origin';
+import { BILLS_ORIGIN, listViewOf, queryStatusOf } from '../list-status';
+import { Switch } from '@/components/ui/switch';
 
 const PAGE_SIZE = 50;
 /** Rows in one CSV export (the filters narrow it down). */
@@ -60,12 +61,12 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
   const [density] = useListDensity();
   const isExpense = type === 'expense';
 
-  const status = (params.get('status') as TransactionStatus) || 'all';
+  const { view, showPaid } = listViewOf(params);
+  const status = queryStatusOf(view, showPaid);
   const categoryId = params.get('categoria') ?? '';
   const contactId = params.get('contato') ?? '';
-  // `origem` (older) is the account/card; how the row was created (manual, file, Open Finance) is `entrada`.
+  // `origem` (older) is the account/card.
   const source = params.get('origem') ?? '';
-  const origin = originFromParam(params.get(ORIGIN_PARAM));
   const page = Number(params.get('pagina') ?? '1') || 1;
   // Ordem da lista (14/12/2026): ?ordem=description_asc etc.; padrão, vencimento crescente.
   const sort: ListSort = (['description_asc', 'description_desc', 'date_asc', 'date_desc', 'amount_asc', 'amount_desc'] as const).find((v) => v === params.get('ordem')) ?? 'date_asc';
@@ -107,14 +108,16 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
       accountId: sourceKind === 'account' ? sourceId : undefined,
       creditCardId: sourceKind === 'card' ? sourceId : undefined,
       search: search || undefined,
-      origin: origin || undefined,
+      origin: BILLS_ORIGIN,
       page,
       pageSize: PAGE_SIZE,
       sort,
     }),
-    [type, status, range.from, range.to, categoryId, contactId, sourceKind, sourceId, search, origin, page, sort],
+    [type, status, range.from, range.to, categoryId, contactId, sourceKind, sourceId, search, page, sort],
   );
   const list = useTransactions(query);
+  // The totals of the period (paid included) stay on the cards while the list shows only what is open.
+  const periodTotals = useTransactions({ ...query, status: 'all', page: 1, pageSize: 1, sort: 'date_asc' }, { enabled: status === 'pending' });
   const [exporting, setExporting] = useState(false);
   // Bulk selection ("Selecionar"): only rows a settlement can take; cleared when the list changes.
   const [selecting, setSelecting] = useState(false);
@@ -156,19 +159,19 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
   const accounts = useAccounts();
   const cards = useCards();
 
-  const summary = list.data?.summary;
-  const hasFilters = Boolean(categoryId || contactId || source || search || origin);
+  const summary = status === 'pending' ? periodTotals.data?.summary : list.data?.summary;
+  const hasFilters = Boolean(categoryId || contactId || source || search);
   // Phones: the selects live in the "Filtros" panel; the button counts the ones in use.
-  const panelCount = [categoryId, contactId, source, origin].filter(Boolean).length;
+  const panelCount = [categoryId, contactId, source].filter(Boolean).length;
   const clearFilters = () => {
     setSearchInput('');
-    update({ categoria: null, contato: null, origem: null, [ORIGIN_PARAM]: null, busca: null });
+    update({ categoria: null, contato: null, origem: null, busca: null });
   };
   const totalPages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
 
   const labels = isExpense
-    ? { title: 'Contas a pagar', paid: 'Pago', pending: 'A pagar', new: 'Nova despesa', empty: 'Nenhuma conta a pagar neste período' }
-    : { title: 'Contas a receber', paid: 'Recebido', pending: 'A receber', new: 'Nova receita', empty: 'Nenhuma conta a receber neste período' };
+    ? { title: 'Contas a pagar', paid: 'Pago', paidPlural: 'Pagos', pending: 'A pagar', new: 'Nova despesa', empty: 'Nenhuma conta a pagar neste período' }
+    : { title: 'Contas a receber', paid: 'Recebido', paidPlural: 'Recebidos', pending: 'A receber', new: 'Nova receita', empty: 'Nenhuma conta a receber neste período' };
 
   // The same selects inline (from `sm` up) and in the phone panel; `sm` = the compact inline size.
   const categorySelect = (sm: boolean) => (
@@ -213,17 +216,6 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
       ) : null}
     </Select>
   );
-  const originSelect = (sm: boolean) => (
-    <Select size_={sm ? 'sm' : 'md'} value={origin} onChange={(e) => update({ [ORIGIN_PARAM]: e.target.value })} aria-label={sm ? 'Origem' : undefined}>
-      <option value="">Todas as origens</option>
-      {TRANSACTION_ORIGINS.map((o) => (
-        <option key={o} value={o}>
-          {TRANSACTION_ORIGIN_LABELS[o]}
-        </option>
-      ))}
-    </Select>
-  );
-
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -276,20 +268,26 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
               modesClassName="max-sm:hidden"
             />
           )}
+          <div className="flex items-center gap-3 max-sm:w-full">
           <SegmentedControl
             ariaLabel="Status"
-            value={status}
-            onChange={(s) => update({ status: s === 'all' ? null : s })}
+            value={view}
+            onChange={(v) => update({ status: v === 'overdue' ? 'overdue' : null })}
             className="max-sm:flex max-sm:w-full max-sm:overflow-x-auto max-sm:[scrollbar-width:none] max-sm:[&>button]:h-10 max-sm:[&>button]:flex-[1_0_auto] max-sm:[&>button]:px-2.5"
             options={[
-              { value: 'all', label: 'Todos' },
-              { value: 'pending', label: labels.pending },
-              { value: 'paid', label: labels.paid },
+              { value: 'open', label: 'Em aberto' },
               { value: 'overdue', label: 'Vencidos' },
             ]}
           />
+          {view === 'open' ? (
+            <label className="flex shrink-0 items-center gap-2 text-caption font-medium text-muted">
+              <Switch checked={showPaid} onCheckedChange={(on) => update({ pagos: on ? '1' : null, status: null })} aria-label={`Mostrar ${labels.paidPlural.toLowerCase()}`} />
+              {labels.paidPlural}
+            </label>
+          ) : null}
+          </div>
         </div>
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))_auto]">
+        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))_auto]">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
             <Input
@@ -304,7 +302,6 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
             {categorySelect(true)}
             {contactSelect(true)}
             {sourceSelect(true)}
-            {originSelect(true)}
           </div>
           <Button
             variant="outline"
@@ -357,7 +354,6 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
           <Field label="Categoria">{categorySelect(false)}</Field>
           <Field label={type === 'income' ? 'Cliente' : 'Fornecedor'}>{contactSelect(false)}</Field>
           <Field label="Conta ou cartão">{sourceSelect(false)}</Field>
-          <Field label="Origem">{originSelect(false)}</Field>
         </div>
       </Sheet>
 
