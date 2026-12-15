@@ -9,3 +9,5 @@ sistema/apps/web/e2e/** export-ignore
 sistema/.claude/** export-ignore
 sistema/.agents/** export-ignore
 sistema/docs/security/** export-ignore
+sistema/.claude/skills/impeccable export-ignore
+sistema/.claude/skills/hallmark export-ignore
