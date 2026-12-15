@@ -86,7 +86,7 @@ interface Ctx {
   page: PDFPage;
   font: PDFFont;
   bold: PDFFont;
-  brand?: { color: RGB; tint: RGB; rule: RGB; logo: PDFImage | null; phone: string | null; email: string | null };
+  brand?: { color: RGB; tint: RGB; rule: RGB; logo: PDFImage | null; phone: string | null; email: string | null; instagram: string | null };
 }
 
 /**
@@ -102,6 +102,8 @@ export interface BoletoBrand {
   color?: string | null;
   phone?: string | null;
   email?: string | null;
+  /** Instagram handle, with or without @. */
+  instagram?: string | null;
 }
 
 // --- Ficha de Compensação (bank model: black on white, thin rules, small labels) ------------------
@@ -179,10 +181,16 @@ export async function buildBoletosPdf(boletos: BoletoPdfData[], brand?: BoletoBr
       logo = null; // a damaged image prints the name instead
     }
     const color = hexColor(brand.color) ?? NAVY;
-    brandCtx = { color, tint: mix(color, 0.06), rule: mix(color, 0.22), logo, phone: brand.phone?.trim() || null, email: brand.email?.trim() || null };
+    brandCtx = { color, tint: mix(color, 0.06), rule: mix(color, 0.22), logo, phone: brand.phone?.trim() || null, email: brand.email?.trim() || null, instagram: instagramHandle(brand.instagram) };
   }
   for (const d of boletos) drawBoleto({ page: doc.addPage([PAGE_W, PAGE_H]), font, bold, brand: brandCtx }, d);
   return doc.save();
+}
+
+/** "efficio.contabilidade", "@efficio.contabilidade" or a profile URL → "@efficio.contabilidade". */
+export function instagramHandle(v: string | null | undefined): string | null {
+  const h = (v ?? '').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/[/?#].*$/, '').replace(/^@/, '');
+  return /^[A-Za-z0-9._]{1,30}$/.test(h) ? `@${h}` : null;
 }
 
 /** The Ficha de Compensação ends just above the barcode (its middle 12 mm from the end of the sheet). */
@@ -222,6 +230,7 @@ const WHITE = rgb(1, 1, 1);
 // WhatsApp glyph: Simple Icons (CC0); envelope: Material Icons "mail_outline" (Apache 2.0). 24 × 24 viewBox.
 const ICON_WHATSAPP =
   'M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z';
+const ICON_INSTAGRAM_FRAME = 'M7 2.5h10a4.5 4.5 0 0 1 4.5 4.5v10a4.5 4.5 0 0 1-4.5 4.5H7A4.5 4.5 0 0 1 2.5 17V7A4.5 4.5 0 0 1 7 2.5z';
 const ICON_MAIL =
   'M22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6zm-2 0l-8 5-8-5h16zm0 12H4V8l8 5 8-5v10z';
 
@@ -263,7 +272,6 @@ function drawInvoice(c: Ctx, d: BoletoPdfData, nn: string, agency: string) {
   }
   eyebrow(c, 'Fatura de serviços', RIGHT, top0 - 8, b.color, 'right');
   textRight(c, `Nº ${d.documentNumber}`, RIGHT, top0 - 27, 18, c.bold, TEXT);
-  if (comp) textRight(c, `Competência ${comp}`, RIGHT, top0 - 39, 8.5, c.font, MUTED);
   let top = top0 - logoH - 6 * MM;
   hline(c, top, HAIRLINE, 0.6);
 
@@ -304,11 +312,10 @@ function drawInvoice(c: Ctx, d: BoletoPdfData, nn: string, agency: string) {
   // columns take their natural width and share the rest; the amount sits on the ficha's right column.
   c.page.drawRectangle({ x: LEFT, y: top - panelH, width: WIDTH, height: panelH, color: b.tint });
   c.page.drawRectangle({ x: LEFT, y: top - panelH, width: 1.6, height: panelH, color: b.color });
+  // Owner (15/12): nosso número, carteira and agência stay only in the ficha below.
   const cols = [
+    ...(comp ? [{ label: 'Competência', value: comp, size: 12.5 }] : []),
     { label: 'Vencimento', value: formatDateBR(d.dueDate), size: 12.5 },
-    { label: 'Nosso número', value: nn, size: 10 },
-    { label: 'Carteira', value: carteiraOf(d), size: 10 },
-    { label: 'Agência/Código do beneficiário', value: agency, size: 10 },
   ].map((col) => ({ ...col, w: Math.max(c.bold.widthOfTextAtSize(col.label.toUpperCase(), 6.3) + 0.9 * col.label.length, c.bold.widthOfTextAtSize(safe(col.value), col.size)) }));
   const pad = 6 * MM;
   const gutter = Math.max(4 * MM, (rx - LEFT - pad - cols.reduce((s, col) => s + col.w, 0)) / cols.length);
@@ -353,23 +360,35 @@ function drawInvoice(c: Ctx, d: BoletoPdfData, nn: string, agency: string) {
     });
   }
 
-  // Footer band closing the invoice, right above the cut line: contacts left, the office right.
+  // Footer band closing the invoice, right above the cut line: the contacts, centred.
   const bandH = 9 * MM;
   const bandY = CUT_Y + 5 * MM;
   c.page.drawRectangle({ x: LEFT, y: bandY, width: WIDTH, height: bandH, color: b.tint });
   hline(c, bandY + bandH, b.color, 1.2);
   const mid = bandY + bandH / 2;
-  let cx = LEFT + 4 * MM;
-  const contact = (icon: string, text: string, scale: number) => {
-    c.page.drawSvgPath(icon, { x: cx, y: mid + 12 * scale, scale, color: b.color });
-    const t = safe(text);
-    c.page.drawText(t, { x: cx + 24 * scale + 5, y: mid - 3.2, size: 9, font: c.font, color: TEXT });
-    cx += 24 * scale + 5 + c.font.widthOfTextAtSize(t, 9) + 8 * MM;
-  };
-  if (b.phone) contact(ICON_WHATSAPP, formatPhone(b.phone), 0.46);
-  if (b.email) contact(ICON_MAIL, b.email, 0.5);
-  const office = `${d.beneficiary.name} · CNPJ ${formatDocument(d.beneficiary.document)}`;
-  tracked(c, office, RIGHT - 4 * MM, mid - 2.3, { size: 6.5, font: c.font, color: MUTED, tracking: 0.3, align: 'right' });
+  const ICON = 11; // icon box, pt
+  const contacts = [
+    ...(b.phone ? [{ icon: 'whatsapp' as const, text: formatPhone(b.phone) }] : []),
+    ...(b.email ? [{ icon: 'mail' as const, text: b.email }] : []),
+    ...(b.instagram ? [{ icon: 'instagram' as const, text: b.instagram }] : []),
+  ].map((k) => ({ ...k, text: safe(k.text), w: ICON + 5 + c.font.widthOfTextAtSize(safe(k.text), 9) }));
+  const spacing = 10 * MM;
+  const total = contacts.reduce((sum, k) => sum + k.w, 0) + spacing * Math.max(0, contacts.length - 1);
+  let cx = LEFT + (WIDTH - total) / 2;
+  for (const k of contacts) {
+    const s = ICON / 24;
+    const iy = mid + ICON / 2;
+    if (k.icon === 'whatsapp') c.page.drawSvgPath(ICON_WHATSAPP, { x: cx, y: iy, scale: s, color: b.color });
+    else if (k.icon === 'mail') c.page.drawSvgPath(ICON_MAIL, { x: cx, y: iy, scale: s, color: b.color });
+    else {
+      // Instagram: rounded square, lens and flash, drawn in the brand colour.
+      c.page.drawSvgPath(ICON_INSTAGRAM_FRAME, { x: cx, y: iy, scale: s, borderColor: b.color, borderWidth: 1.1 });
+      c.page.drawCircle({ x: cx + 12 * s, y: iy - 12 * s, size: 4.8 * s, borderColor: b.color, borderWidth: 1.1 });
+      c.page.drawCircle({ x: cx + 17.6 * s, y: iy - 6.4 * s, size: 1.5 * s, color: b.color });
+    }
+    c.page.drawText(k.text, { x: cx + ICON + 5, y: mid - 3.2, size: 9, font: c.font, color: TEXT });
+    cx += k.w + spacing;
+  }
 }
 
 function drawRecibo(
