@@ -1649,6 +1649,7 @@ describe('auditoria 15/12/2026 — /boletos (cobrança Bradesco)', () => {
       ['POST', `/boletos/${o.boletoId}/cancel`],
       ['POST', '/boletos/remessa', { from: '2026-11-01', to: '2026-11-30', keys: [] }],
       ['POST', '/boletos/test-file'],
+      ['POST', '/boletos/test-file/pdf'],
       ['POST', '/boletos/retorno', { name: 'CB151201.RET', content: retornoFor(7) }],
       ['GET', '/boletos/files'],
       ['GET', `/boletos/files/${o.fileId}/download`],

@@ -773,11 +773,26 @@ describe('POST /boletos/test-file', () => {
     expect(await counts(ws)).toEqual(before);
   });
 
+  it('PDF de teste: os mesmos 10 boletos do .TST, uma página cada, sem gravar nada', async () => {
+    const owner = await registerUser(app, 'Dona PDF Teste');
+    expect((await owner.put('/boletos/settings', await settingsBody(owner, { nextNossoNumero: 500 }))).status).toBe(200);
+    const ws = (await owner.get('/auth/me')).body.workspace.id as string;
+    const before = await counts(ws);
+    const res = await owner.post('/boletos/test-file/pdf');
+    expect(res.status, String(res.raw.body).slice(0, 200)).toBe(200);
+    const [, m = '', d = ''] = todayIn(TASK_TIME_ZONE).split('-');
+    expect(res.raw.headers['content-type']).toBe('application/pdf');
+    expect(res.raw.headers['content-disposition']).toBe(`attachment; filename="boletos-teste-CB${d}${m}01.pdf"`);
+    expect((await PDFDocument.load(res.raw.rawPayload)).getPageCount()).toBe(10);
+    expect(await counts(ws)).toEqual(before);
+  });
+
   it('sem configuração salva dá 422', async () => {
     const owner = await registerUser(app, 'Dona Sem Config TST');
     const res = await owner.post('/boletos/test-file');
     expect(res.status).toBe(422);
     expect(res.body.message).toContain('Configurações › Cobrança');
+    expect((await owner.post('/boletos/test-file/pdf')).status).toBe(422);
   });
 });
 

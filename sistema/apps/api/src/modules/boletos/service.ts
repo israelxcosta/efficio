@@ -195,7 +195,7 @@ async function pendingCancellations(ctx: BoletoCtx) {
   );
 }
 
-async function officeCompanyName(ctx: BoletoCtx): Promise<string> {
+export async function officeCompanyName(ctx: BoletoCtx): Promise<string> {
   const [row] = await ctx.db.select({ legalName: offices.legalName }).from(offices).where(eq(offices.workspaceId, ctx.workspaceId));
   return row?.legalName?.trim() || ctx.workspaceName;
 }
@@ -218,11 +218,10 @@ function fakeCpf(base: string): string {
  * The ".TST" file for the bank's "Cobrança Teste" homologation: up to 10 fictitious payers built from the
  * saved settings. Nothing is written and no counter moves (nosso números 1..10 never leave this file).
  */
-export async function buildTestFile(ctx: BoletoCtx): Promise<{ name: string; content: string }> {
-  const [settings] = await ctx.db.select().from(billingSettings).where(eq(billingSettings.workspaceId, ctx.workspaceId)).limit(1);
-  if (!settings) throw new ValidationError(NOT_CONFIGURED);
-  const dueDate = addDays(ctx.today, 10);
-  const boletosOut: RemessaBoleto[] = Array.from({ length: TEST_PAYERS }, (_, i) => {
+/** The fictitious payers of the homologation file (also printed by the test PDF): nosso número 1..10, due today + 10. */
+export function testBoletos(today: string): RemessaBoleto[] {
+  const dueDate = addDays(today, 10);
+  return Array.from({ length: TEST_PAYERS }, (_, i) => {
     const n = i + 1;
     const amount = 10000 + n * 1500;
     const msg = boletoMessages([{ description: 'Honorários teste', amount }]);
@@ -231,7 +230,7 @@ export async function buildTestFile(ctx: BoletoCtx): Promise<{ name: string; con
       nossoNumero: n,
       documentNumber: String(n),
       dueDate,
-      issueDate: ctx.today,
+      issueDate: today,
       amount,
       discount: 0,
       payer: {
@@ -245,6 +244,12 @@ export async function buildTestFile(ctx: BoletoCtx): Promise<{ name: string; con
       messages: msg.lines,
     };
   });
+}
+
+export async function buildTestFile(ctx: BoletoCtx): Promise<{ name: string; content: string }> {
+  const [settings] = await ctx.db.select().from(billingSettings).where(eq(billingSettings.workspaceId, ctx.workspaceId)).limit(1);
+  if (!settings) throw new ValidationError(NOT_CONFIGURED);
+  const boletosOut = testBoletos(ctx.today);
   const content = buildRemessa({
     company: { code: settings.companyCode, name: await officeCompanyName(ctx) },
     account: { agency: settings.agency, account: settings.account, accountDv: settings.accountDv, carteira: settings.carteira },

@@ -7,7 +7,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { boletoFiles, boletoItems, boletos, billingSettings, offices } from '../../db/schema';
 import { NotFoundError, ValidationError } from '../../lib/errors';
 import { buildBoletosPdf, type BoletoPdfData } from './boleto-pdf';
-import { loadPayers, type BoletoCtx } from './service';
+import { loadPayers, officeCompanyName, testBoletos, type BoletoCtx } from './service';
 
 const OPEN = ['sent', 'registered'] as const;
 const safeName = (v: string) => v.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -77,4 +77,33 @@ export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | 
     };
   });
   return { name, pdf: await buildBoletosPdf(data) };
+}
+
+/** The PDF of the homologation file (.TST): the same 10 fictitious boletos, nothing saved. */
+export async function buildTestPdf(ctx: BoletoCtx): Promise<{ name: string; pdf: Uint8Array }> {
+  const [settings] = await ctx.db.select().from(billingSettings).where(eq(billingSettings.workspaceId, ctx.workspaceId)).limit(1);
+  if (!settings) throw new ValidationError('Configure a cobrança em Configurações › Cobrança');
+  const [office] = await ctx.db.select({ document: offices.document }).from(offices).where(eq(offices.workspaceId, ctx.workspaceId));
+  const name = await officeCompanyName(ctx);
+  const data: BoletoPdfData[] = testBoletos(ctx.today).map((b) => ({
+    beneficiary: { name, document: office?.document ?? '' },
+    agency: settings.agency,
+    agencyDv: settings.agencyDv,
+    account: settings.account,
+    accountDv: settings.accountDv,
+    carteira: settings.carteira,
+    nossoNumero: b.nossoNumero,
+    documentNumber: b.documentNumber,
+    issueDate: b.issueDate,
+    dueDate: b.dueDate,
+    amount: b.amount,
+    discount: null,
+    fineBps: settings.fineBps,
+    interestMonthlyBps: settings.interestMonthlyBps,
+    payer: { name: b.payer.name, document: b.payer.document, address: b.payer.address, zipCode: b.payer.zipCode },
+    items: [{ description: 'Honorários teste', amount: b.amount }],
+    reference: 'TESTE',
+  }));
+  const [, m = '', d = ''] = ctx.today.split('-');
+  return { name: `boletos-teste-CB${d}${m}01.pdf`, pdf: await buildBoletosPdf(data) };
 }

@@ -10,7 +10,7 @@ import { requestContext } from '../../lib/request-context';
 import { runScoped, type ScopedContext } from '../../lib/scoped-context';
 import { inTenant, tenantGuards } from '../../lib/tenant-scope';
 import { idParams } from '../common/params';
-import { boletosPdf } from './pdf-service';
+import { boletosPdf, buildTestPdf } from './pdf-service';
 import { importRetorno } from './retorno';
 import { buildTestFile, generateRemessa, getBoletoFile, listBoletoFiles, listBoletos, previewBoletos, rejectRemessa, requestCancel, type BoletoCtx } from './service';
 import { changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
@@ -122,6 +122,8 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
       .send(Buffer.from(file.pdf));
 
   // Boleto em PDF (empresa emite): one boleto, or every open boleto of a remessa.
+  // PDF of the homologation file (the same 10 fictitious boletos as the .TST): nothing saved.
+  app.post('/test-file/pdf', async (req, reply) => sendPdf(reply, await run(req, (ctx) => buildTestPdf(ctx))));
   app.get('/:id/pdf', { schema: { params: idParams } }, async (req, reply) => sendPdf(reply, await run(req, (ctx) => boletosPdf(ctx, { boletoId: req.params.id }))));
   app.get('/files/:id/pdf', { schema: { params: idParams } }, async (req, reply) => sendPdf(reply, await run(req, (ctx) => boletosPdf(ctx, { fileId: req.params.id }))));
 
