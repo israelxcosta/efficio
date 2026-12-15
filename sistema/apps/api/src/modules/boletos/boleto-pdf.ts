@@ -139,12 +139,12 @@ function bankHeader(c: Ctx, top: number, right: string) {
 }
 
 /** Interleaved 2 of 5, 103 mm × 13 mm, left edge on the ficha's left edge, middle 12 mm from the end of the sheet. */
-function drawBarcode(c: Ctx, digits: string) {
+function drawBarcode(c: Ctx, digits: string, middle = 12 * MM) {
   const pattern = interleaved2of5(digits);
   const units = [...pattern].reduce((s, e) => s + (e === 'w' ? 3 : 1), 0);
   const narrow = (103 * MM) / units;
   const height = 13 * MM;
-  const y = 12 * MM - height / 2;
+  const y = middle - height / 2;
   let x = LEFT;
   [...pattern].forEach((e, i) => {
     const w = e === 'w' ? narrow * 3 : narrow;
@@ -421,10 +421,18 @@ function drawContacts(c: Ctx, mid: number, color: RGB, x0 = LEFT, w = WIDTH) {
  * Option A, "fichas": the client on the left and, beside it, three rounded tiles sized to their
  * content (competência, vencimento, and the valor in solid brand colour). No full-width band.
  */
-function drawInvoice(c: Ctx, d: BoletoPdfData, _nn: string, _agency: string) {
+/**
+ * Compact flow (owner, 15/12/2026): fixed gaps, each block right after the previous one; the cut
+ * line, the ficha and the barcode follow the invoice, and what is left stays as the bottom margin.
+ * The service rows tighten (26 → 13 pt) only when a long invoice would not fit.
+ */
+const FLOW = { top: 26 * MM, afterHeader: 8 * MM, afterTiles: 16.5 * MM, afterServices: 6 * MM, afterNotes: 4 * MM, band: 9 * MM, toCut: 5 * MM, toFicha: 8 * MM, toBarcode: 7 * MM, bottom: 8 * MM };
+const BARCODE_H = 13 * MM;
+
+function drawInvoice(c: Ctx, d: BoletoPdfData, _nn: string, _agency: string): number {
   const b = c.brand!;
   const comp = competenceOf(d.reference);
-  const top0 = PAGE_H - 12 * MM;
+  const top0 = PAGE_H - FLOW.top;
   const radius = 2.4 * MM;
 
   // Header: logo left; document type, number and issue date right.
@@ -437,10 +445,14 @@ function drawInvoice(c: Ctx, d: BoletoPdfData, _nn: string, _agency: string) {
 
   const lines = notesOf(c, d);
   const items = d.items.slice(0, 10);
-  const footerTop = CUT_Y + 5 * MM + 9 * MM;
   const tileH = 52;
-  const fixed = tileH + SERVICES_FIXED - 6 + SERVICES_HEAD_STRIP + notesHeight(lines);
-  const { rowH, gaps } = rhythm(top - footerTop, fixed, items.length, [7 * MM, 9 * MM, lines.length ? 9 * MM : 0, 7 * MM], 26, 16 * MM);
+  const notesH = notesHeight(lines);
+  const gaps = [FLOW.afterHeader, FLOW.afterTiles, lines.length ? FLOW.afterServices : 0, FLOW.afterNotes];
+  // Everything below the service rows, down to the bottom margin of the sheet.
+  const below =
+    tileH + SERVICES_FIXED - 6 + SERVICES_HEAD_STRIP + notesH + gaps.reduce((s, g) => s + g, 0) +
+    FLOW.band + FLOW.toCut + FLOW.toFicha + FICHA_H + FLOW.toBarcode + BARCODE_H + FLOW.bottom;
+  const rowH = Math.max(13, Math.min(26, (top - below) / Math.max(1, items.length)));
 
   // Tiles, right-aligned; their top meets the cap height of "Faturado para".
   top -= gaps[0]!;
@@ -469,11 +481,13 @@ function drawInvoice(c: Ctx, d: BoletoPdfData, _nn: string, _agency: string) {
   top -= drawServices(c, d, top, rowH, RIGHT - RIGHT_COL, true) + gaps[2]!;
   drawNotes(c, lines, top);
 
-  // Footer: a rounded tint band with the contacts, right above the cut line.
-  const bandH = 9 * MM;
-  const bandY = CUT_Y + 5 * MM;
+  // Footer: a rounded tint band with the contacts, right after the observations.
+  top -= notesH + gaps[3]!;
+  const bandH = FLOW.band;
+  const bandY = top - bandH;
   roundRect(c, LEFT, bandY, WIDTH, bandH, radius, { color: b.tint });
   drawContacts(c, bandY + bandH / 2, b.color);
+  return bandY;
 }
 
 function drawRecibo(
@@ -526,11 +540,14 @@ function drawBoleto(c: Ctx, d: BoletoPdfData) {
   const leftW = WIDTH - RIGHT_COL;
   const rx = LEFT + leftW;
 
-  if (c.brand) drawInvoice(c, d, nn, agencyCode(d));
-  else drawRecibo(c, d, { line, nn, beneficiary, species, leftW, rx });
+  let cut = CUT_Y;
+  let fichaTop = FICHA_TOP;
+  if (c.brand) {
+    cut = drawInvoice(c, d, nn, agencyCode(d)) - FLOW.toCut;
+    fichaTop = cut - FLOW.toFicha;
+  } else drawRecibo(c, d, { line, nn, beneficiary, species, leftW, rx });
 
   // --- corte -----------------------------------------------------------------------------------
-  const cut = CUT_Y;
   const lineStart = c.brand ? LEFT + 16 : LEFT;
   if (c.brand) c.page.drawSvgPath(ICON_CUT, { x: LEFT, y: cut + 6, scale: 0.5, color: INK });
   c.page.drawLine({ start: { x: lineStart, y: cut }, end: { x: RIGHT, y: cut }, thickness: 0.6, color: INK, dashArray: [3, 3] });
@@ -538,7 +555,7 @@ function drawBoleto(c: Ctx, d: BoletoPdfData) {
   c.page.drawText(cutText, { x: RIGHT - c.font.widthOfTextAtSize(cutText, 6), y: cut + 3, size: 6, font: c.font, color: INK });
 
   // --- Ficha de Compensação ---------------------------------------------------------------------
-  let top = bankHeader(c, FICHA_TOP, line);
+  let top = bankHeader(c, fichaTop, line);
   const h = 22;
   cell(c, LEFT, top, leftW, h, 'Local de Pagamento', LOCAL);
   cell(c, rx, top, RIGHT_COL, h, 'Vencimento', formatDateBR(d.dueDate), { align: 'right', bold: true, shade: true });
@@ -603,5 +620,6 @@ function drawBoleto(c: Ctx, d: BoletoPdfData) {
   const ficha = 'Autenticação Mecânica - Ficha de Compensação';
   c.page.drawText(ficha, { x: RIGHT - c.font.widthOfTextAtSize(ficha, 7), y: top - 9, size: 7, font: c.font, color: INK });
 
-  drawBarcode(c, barcode);
+  // Right below the ficha in the office model; 12 mm from the end of the sheet in the plain one.
+  drawBarcode(c, barcode, c.brand ? fichaTop - FICHA_H - FLOW.toBarcode - BARCODE_H / 2 : 12 * MM);
 }
