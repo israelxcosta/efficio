@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
+import type { z } from 'zod';
 import { BOLETO_ISSUERS, billingSettingsInputSchema, type BillingSettings, type BoletoIssuer } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -65,9 +66,9 @@ export function BillingTab() {
 function BillingForm({ settings }: { settings: BillingSettings }) {
   const save = useSaveBillingSettings();
   const accounts = useAccounts();
+  // Starts from the first load only: a refetch (same data, new identity) must not overwrite what is being typed.
   const [draft, setDraft] = useState<Draft>(() => draftOf(settings));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  useEffect(() => setDraft(draftOf(settings)), [settings]);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
   async function onSubmit(e: React.FormEvent) {
@@ -94,7 +95,8 @@ function BillingForm({ settings }: { settings: BillingSettings }) {
     setErrors(next);
     if (!parsed.success || Object.keys(next).length) return;
     try {
-      await save.mutateAsync(parsed.data as never);
+      const saved = await save.mutateAsync(parsed.data);
+      setDraft(draftOf(saved));
       toast.success('Cobrança salva.');
     } catch (error) {
       if (error instanceof ApiRequestError && Object.keys(error.fieldErrors()).length) setErrors(error.fieldErrors());

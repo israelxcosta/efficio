@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BillingSettings,
-  BillingSettingsInput,
+  Client,
+  ClientListResponse,
   Boleto,
   BoletoFileListResponse,
   BoletoStatus,
@@ -10,11 +11,16 @@ import type {
   GenerateRemessaResponse,
   ImportRetornoResponse,
 } from '@effinance/shared';
+import type { billingSettingsInputSchema } from '@effinance/shared';
+import type { z } from 'zod';
 import { api, apiDownload, saveBlob } from '@/lib/api';
 import { invalidateFinancialData } from '@/lib/query-keys';
 
 // Boletos Bradesco em lote (CNAB 400): settings, preview, remessa, boletos and files. Filters go as
 // `query`: the API client refuses a path with "?".
+
+/** What PUT /boletos/settings takes once the schema parsed the form (company code padded, DV null or text). */
+export type BillingSettingsBody = z.output<typeof billingSettingsInputSchema>;
 
 const KEY = ['boletos'] as const;
 
@@ -25,7 +31,7 @@ export function useBillingSettings() {
 export function useSaveBillingSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: BillingSettingsInput) => api<BillingSettings>('/boletos/settings', { method: 'PUT', body: input }),
+    mutationFn: (input: BillingSettingsBody) => api<BillingSettings>('/boletos/settings', { method: 'PUT', body: input }),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }
@@ -107,4 +113,10 @@ export function useImportRetorno() {
     mutationFn: (input: { name: string; content: string }) => api<ImportRetornoResponse>('/boletos/retorno', { method: 'POST', body: input }),
     onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: KEY }), invalidateFinancialData(qc)]),
   });
+}
+
+/** The companies of the picker: the server searches (name, trade name, CNPJ) as the person types. */
+export async function fetchClientOptions(search: string): Promise<Client[]> {
+  const res = await api<ClientListResponse>('/clients', { query: { status: 'active', pageSize: 30, search: search || undefined } });
+  return res.items;
 }

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Barcode, ChevronDown, Eye, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatBRL, formatDateBR, todayISO, type BoletoPreview } from '@effinance/shared';
@@ -12,10 +13,9 @@ import { ErrorState } from '@/components/ui/misc';
 import { SearchSelect } from '@/components/ui/search-select';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { WriteGate } from '@/features/auth/permissions';
-import { useClients } from '@/features/clients/api';
 import { toastError } from '@/lib/notify';
 import { cn, pluralize } from '@/lib/utils';
-import { useBoletoPreview, useGenerateRemessa, type PreviewParams } from '../api';
+import { fetchClientOptions, useBoletoPreview, useGenerateRemessa, type PreviewParams } from '../api';
 import { isSelectable, nextMonthPeriod, PROBLEM_LABELS, selectionTotals } from '../logic';
 
 interface PreviewTableProps {
@@ -115,16 +115,28 @@ function PreviewRow({ item, checked, open, onToggle, onExpand }: { item: BoletoP
 
 /** Companies picker: several, with search while typing; "none" means every client. */
 function ClientsPicker({ value, onChange }: { value: string[]; onChange: (ids: string[]) => void }) {
-  const clients = useClients({ status: 'active', pageSize: 200 });
-  const all = clients.data?.items ?? [];
-  const names = useMemo(() => new Map(all.map((c) => [c.id, c.tradeName || c.name])), [all]);
+  const [term, setTerm] = useState('');
+  const [debounced, setDebounced] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(term.trim()), 250);
+    return () => clearTimeout(t);
+  }, [term]);
+  const found = useQuery({ queryKey: ['boletos', 'clients', debounced], queryFn: () => fetchClientOptions(debounced), placeholderData: keepPreviousData });
+  // The chips keep the names of what was picked, whatever the search shows next.
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const options = useMemo(
-    () => all.filter((c) => !value.includes(c.id)).map((c) => ({ value: c.id, label: c.tradeName || c.name, hint: c.tradeName ? c.name : undefined, keywords: c.document })),
-    [all, value],
+    () => (found.data ?? []).filter((c) => !value.includes(c.id)).map((c) => ({ value: c.id, label: c.tradeName || c.name, hint: c.tradeName ? c.name : undefined })),
+    [found.data, value],
   );
+  function pick(id: string) {
+    if (!id) return;
+    const c = found.data?.find((x) => x.id === id);
+    if (c) setNames((m) => new Map(m).set(id, c.tradeName || c.name));
+    onChange([...value, id]);
+  }
   return (
     <div className="flex flex-col gap-2">
-      <SearchSelect value="" onChange={(id) => id && onChange([...value, id])} options={options} placeholder="Todas as empresas" searchPlaceholder="Buscar empresa" emptyText="Nenhuma empresa" aria-label="Empresas" />
+      <SearchSelect value="" onChange={pick} onSearchChange={setTerm} options={options} placeholder="Todas as empresas" searchPlaceholder="Buscar empresa" emptyText="Nenhuma empresa" aria-label="Empresas" />
       {value.length ? (
         <ul className="flex flex-wrap gap-1.5">
           {value.map((id) => (
@@ -163,7 +175,7 @@ export function GenerateTab() {
     return next;
   };
 
-  async function show() {
+  function show() {
     setParams({ from, to, clientIds });
     setSelected(new Set());
     setExpanded(new Set());

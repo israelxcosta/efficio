@@ -92,8 +92,8 @@ export function FilesTab() {
               </tr>
             </thead>
             <tbody>
-              {rejected.map((r) => (
-                <tr key={r.nossoNumero} className="border-b border-border/60 last:border-0">
+              {rejected.map((r, i) => (
+                <tr key={`${i}-${r.nossoNumero}`} className="border-b border-border/60 last:border-0">
                   <td className="tabular py-3 pl-4 whitespace-nowrap">{r.nossoNumero}</td>
                   <td className="px-3 py-3 font-medium text-fg">{r.client}</td>
                   <td className="py-3 pr-4 pl-3 text-danger">{r.reasons.join(' · ')}</td>

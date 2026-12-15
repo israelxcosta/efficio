@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatBRL, type BoletoPreview } from '@effinance/shared';
 import { FINANCE_NAV_ITEMS, GESTAO_NAV_ITEMS } from '@/components/layout/nav';
 import { settingsTabsFor } from '@/features/settings/pages/settings';
-import { fetchBoletoPreview } from './api';
+import { fetchBoletoPreview, fetchClientOptions } from './api';
 import { PreviewTable } from './components/generate-tab';
 
 const item = (patch: Partial<BoletoPreview> & Pick<BoletoPreview, 'key'>): BoletoPreview => ({
@@ -92,5 +92,28 @@ describe('fetchBoletoPreview', () => {
     await fetchBoletoPreview({ from: '2027-01-01', to: '2027-01-31', clientIds: [] });
     const url = new URL(fetchMock.mock.calls[0]![0], 'https://efficio.test');
     expect(Object.fromEntries(url.searchParams)).toEqual({ from: '2027-01-01', to: '2027-01-31' });
+  });
+});
+
+describe('empresas do seletor', () => {
+  const fetchMock = vi.fn<(input: string, init: RequestInit) => Promise<Response>>();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ items: [{ id: 'c1', name: 'Padaria' }], total: 1, page: 1, pageSize: 30 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('manda o texto digitado como search para a API', async () => {
+    await expect(fetchClientOptions('pão')).resolves.toEqual([{ id: 'c1', name: 'Padaria' }]);
+    const url = new URL(fetchMock.mock.calls[0]![0], 'https://efficio.test');
+    expect(url.pathname).toBe('/api/clients');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ status: 'active', pageSize: '30', search: 'pão' });
+  });
+
+  it('sem texto não manda search', async () => {
+    await fetchClientOptions('');
+    const url = new URL(fetchMock.mock.calls[0]![0], 'https://efficio.test');
+    expect(url.searchParams.has('search')).toBe(false);
   });
 });

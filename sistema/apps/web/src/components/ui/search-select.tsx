@@ -31,6 +31,8 @@ interface SearchSelectProps {
   trigger?: ReactElement;
   align?: 'start' | 'end';
   onOpenChange?: (open: boolean) => void;
+  /** The text of the search field ("" when it closes): for lists that the server searches (the options then come already filtered). */
+  onSearchChange?: (query: string) => void;
   // Injected by <Field>
   id?: string;
   'aria-invalid'?: boolean;
@@ -61,6 +63,7 @@ export function SearchSelect({
   trigger,
   align = 'start',
   onOpenChange,
+  onSearchChange,
   id,
   'aria-invalid': ariaInvalid,
   'aria-describedby': ariaDescribedBy,
@@ -75,13 +78,14 @@ export function SearchSelect({
 
   const filtered = useMemo(() => {
     const q = normalize(query.trim());
-    if (!q) return options;
+    if (!q || onSearchChange) return options;
     return options.filter((o) => normalize(`${o.label} ${o.hint ?? ''} ${o.keywords ?? ''}`).includes(q));
-  }, [options, query]);
+  }, [options, query, onSearchChange]);
   const selected = options.find((o) => o.value === value);
 
   function setOpenState(o: boolean, seed = '') {
     setOpen(o);
+    onSearchChange?.(o ? seed : '');
     onOpenChange?.(o);
     if (o) {
       setQuery(seed);
@@ -166,6 +170,7 @@ export function SearchSelect({
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
+                onSearchChange?.(e.target.value);
                 setActive(0);
               }}
               onKeyDown={onKeyDown}
