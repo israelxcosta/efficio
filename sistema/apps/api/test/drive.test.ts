@@ -25,6 +25,8 @@ beforeEach(async () => {
   await resetDb(app);
   fake.folders.clear();
   fake.files.clear();
+  fake.trashed.clear();
+  fake.latencyMs = 0;
   fake.failUploads = false;
   fake.grantRevoked = false;
 });
@@ -120,6 +122,46 @@ describe('Google Drive', () => {
     await ana.post(`/tasks/${taskId}/attachments`, { fileName: 'guia.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
     await settleOpenFinanceJobs();
     expect(fake.folders.size).toBe(5);
+    expect((await ana.get('/drive')).body.pending).toBe(0);
+  });
+
+  it('5 attachments sent at once share one folder tree (owner, 15/12/2026: 5 files made 5 client folders)', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    await connect(ana);
+    const taskId = await clientTask(ana);
+    fake.latencyMs = 3; // Google answers the search and the creation in separate requests
+    try {
+      const sent = await Promise.all(
+        [1, 2, 3, 4, 5].map((n) => ana.post(`/tasks/${taskId}/attachments`, { fileName: `guia-${n}.pdf`, contentType: 'application/pdf', content: PDF_BASE64 })),
+      );
+      expect(sent.map((r) => r.status)).toEqual([201, 201, 201, 201, 201]);
+      await settleOpenFinanceJobs();
+    } finally {
+      fake.latencyMs = 0;
+    }
+    expect(fake.files.size).toBe(5);
+    expect(fake.folders.size).toBe(5);
+    const paths = new Set([...fake.files.keys()].map((id) => fake.pathOf(id).replace(/\/[^/]+$/, '')));
+    expect([...paths]).toEqual(['EFFICIO CONTABILIDADE/Padaria Aurora Ltda/Geral/2026/10 - OUTUBRO']);
+  });
+
+  it('a cached folder deleted in the Drive is found again by name or created, never used from the trash', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    await connect(ana);
+    const taskId = await clientTask(ana);
+    await ana.post(`/tasks/${taskId}/attachments`, { fileName: 'um.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    await settleOpenFinanceJobs();
+    // The owner tidies up: the client folder (cached) goes to the trash, a twin with the same name stays.
+    const clientFolder = [...fake.folders].find(([, f]) => f.name === 'Padaria Aurora Ltda')![0];
+    const office = fake.folders.get(clientFolder)!.parentId;
+    fake.trash(clientFolder);
+    const twin = await fake.ensureFolder('t', 'Padaria Aurora Ltda', office);
+    expect(twin).not.toBe(clientFolder);
+    await ana.post(`/tasks/${taskId}/attachments`, { fileName: 'dois.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    await settleOpenFinanceJobs();
+    const second = [...fake.files].find(([, f]) => f.name === 'dois.pdf')![0];
+    expect(fake.isTrashed(second)).toBe(false);
+    expect(fake.pathOf(second)).toBe('EFFICIO CONTABILIDADE/Padaria Aurora Ltda/Geral/2026/10 - OUTUBRO/dois.pdf');
     expect((await ana.get('/drive')).body.pending).toBe(0);
   });
 

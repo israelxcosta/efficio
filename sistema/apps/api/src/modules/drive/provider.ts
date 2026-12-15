@@ -18,6 +18,8 @@ export interface DriveProvider {
   accessToken(refreshToken: string): Promise<string>;
   /** Folder `name` under `parentId` (null = the Drive's root): the existing one or a new one. */
   ensureFolder(accessToken: string, name: string, parentId: string | null): Promise<string>;
+  /** False when the folder was deleted or is in the trash (itself or through a parent). */
+  folderUsable(accessToken: string, folderId: string): Promise<boolean>;
   /** Uploads a file under `parentId`; returns its id. */
   upload(accessToken: string, file: { name: string; mimeType: string; bytes: Uint8Array; parentId: string }): Promise<string>;
   /** Best effort: revokes the grant on disconnect. */
@@ -116,6 +118,17 @@ export class GoogleDriveProvider implements DriveProvider {
     return created.id;
   }
 
+  async folderUsable(accessToken: string, folderId: string): Promise<boolean> {
+    const res = await this.http(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?fields=trashed`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    if (res.status === 401) throw new DriveAuthError('O acesso ao Google Drive expirou ou foi revogado. Conecte de novo.');
+    if (res.status === 404) return false;
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) throw new Error(`Google Drive respondeu ${res.status}`);
+    return data.trashed !== true;
+  }
+
   async upload(accessToken: string, file: { name: string; mimeType: string; bytes: Uint8Array; parentId: string }): Promise<string> {
     const boundary = `efficio${crypto.randomUUID().replace(/-/g, '')}`;
     const head = new TextEncoder().encode(
@@ -150,7 +163,26 @@ export class FakeDriveProvider implements DriveProvider {
   failUploads = false;
   /** Tests: the grant is gone (revoked in the Google account). */
   grantRevoked = false;
+  /** Tests: folders in the trash (deleted by the owner in the Drive). */
+  readonly trashed = new Set<string>();
+  /** Tests: milliseconds each request takes, so concurrent copies interleave as with Google. */
+  latencyMs = 0;
   private seq = 0;
+  private wait(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, this.latencyMs));
+  }
+  trash(id: string): void {
+    this.trashed.add(id);
+  }
+  /** In the trash itself or through a parent folder (as the Drive reports `trashed`). */
+  isTrashed(id: string): boolean {
+    let current: string | null | undefined = this.files.get(id)?.parentId ?? id;
+    while (current) {
+      if (this.trashed.has(current)) return true;
+      current = this.folders.get(current)?.parentId;
+    }
+    return false;
+  }
 
   authUrl(state: string, redirectUri: string): string {
     return `https://accounts.example/consent?${new URLSearchParams({ state, redirect_uri: redirectUri })}`;
@@ -164,12 +196,19 @@ export class FakeDriveProvider implements DriveProvider {
     return `access-${refreshToken}`;
   }
   async ensureFolder(_token: string, name: string, parentId: string | null): Promise<string> {
-    for (const [id, f] of this.folders) if (f.name === name && f.parentId === parentId) return id;
+    await this.wait(); // search request
+    for (const [id, f] of this.folders) if (f.name === name && f.parentId === parentId && !this.isTrashed(id)) return id;
+    await this.wait(); // creation request
     const id = `folder-${++this.seq}`;
     this.folders.set(id, { name, parentId });
     return id;
   }
+  async folderUsable(_token: string, folderId: string): Promise<boolean> {
+    await this.wait();
+    return this.folders.has(folderId) && !this.isTrashed(folderId);
+  }
   async upload(_token: string, file: { name: string; mimeType: string; bytes: Uint8Array; parentId: string }): Promise<string> {
+    await this.wait();
     if (this.failUploads) throw new Error('Google Drive respondeu 503');
     const id = `file-${++this.seq}`;
     this.files.set(id, file);

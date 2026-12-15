@@ -5,7 +5,7 @@
 // the Drive is the office's archive. Network calls happen outside the tenant transactions; failures are
 // recorded on the attachment and retried by the daily job.
 
-import { and, asc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { MONTH_NAMES, type MonthKey } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
 import { contacts, driveConnections, driveFolders, offices, taskAttachments, taskDepartments, tasks, users, workspaceMembers } from '../../db/schema';
@@ -288,8 +288,35 @@ async function loadJob(db: DbExecutor, workspaceId: string, attachmentId: string
 
 const shortError = (error: unknown) => (error instanceof Error ? error.message : 'Falha ao enviar ao Google Drive').slice(0, 300);
 
+/**
+ * One copy at a time per workspace (owner, 15/12/2026: 5 files attached at once made 5 client folders).
+ * Each copy reads the folder cache saved by the previous one, so a folder is searched/created once.
+ * In-process: the API runs as one process.
+ */
+const queues = new Map<string, Promise<unknown>>();
+function inQueue<T>(workspaceId: string, work: () => Promise<T>): Promise<T> {
+  const previous = queues.get(workspaceId) ?? Promise.resolve();
+  const next = previous.then(work, work);
+  const settled = next.catch(() => undefined);
+  queues.set(workspaceId, settled);
+  void settled.then(() => {
+    if (queues.get(workspaceId) === settled) queues.delete(workspaceId);
+  });
+  return next;
+}
+
 /** Copies one attachment to the Drive. Returns the outcome; never throws (failures are recorded). */
-export async function syncAttachment(
+export function syncAttachment(
+  db: DbExecutor,
+  setup: DriveSetup,
+  workspaceId: string,
+  attachmentId: string,
+  log?: { warn: (obj: object, msg: string) => void },
+): Promise<'uploaded' | 'skipped' | 'failed'> {
+  return inQueue(workspaceId, () => copyAttachment(db, setup, workspaceId, attachmentId, log));
+}
+
+async function copyAttachment(
   db: DbExecutor,
   setup: DriveSetup,
   workspaceId: string,
@@ -306,10 +333,19 @@ export async function syncAttachment(
   if (!job) return 'skipped';
   try {
     const token = await setup.provider.accessToken(job.refreshToken);
+    const keys = job.path.map((_, i) => job.path.slice(0, i + 1).join('/'));
+    // A cached folder the owner deleted (or put in the trash) in the Drive is never used: the
+    // path is searched again by name (a twin left behind is reused) or created.
+    const leaf = job.cached.get(keys[keys.length - 1]!);
+    let stale = false;
+    if (leaf && !(await setup.provider.folderUsable(token, leaf))) {
+      stale = true;
+      for (const key of keys) job.cached.delete(key);
+    }
     let parent: string | null = null;
     const created: { path: string; folderId: string }[] = [];
     for (let i = 0; i < job.path.length; i++) {
-      const key = job.path.slice(0, i + 1).join('/');
+      const key = keys[i]!;
       let id = job.cached.get(key);
       if (!id) {
         id = await setup.provider.ensureFolder(token, job.path[i]!, parent);
@@ -319,6 +355,7 @@ export async function syncAttachment(
     }
     const fileId = await setup.provider.upload(token, { ...job.file, parentId: parent! });
     await inTenant(db, workspaceId, async (tx) => {
+      if (stale) await tx.delete(driveFolders).where(and(eq(driveFolders.workspaceId, workspaceId), inArray(driveFolders.path, keys)));
       if (created.length) await tx.insert(driveFolders).values(created.map((c) => ({ workspaceId, ...c }))).onConflictDoNothing();
       await tx
         .update(taskAttachments)
