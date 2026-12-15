@@ -7,6 +7,7 @@
 import { formatBRL, formatDateBR, formatDocument, type ISODate } from '@effinance/shared';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { barcodeDigits, bradescoAgencyDv, digitableLine, interleaved2of5, printedNossoNumero } from './boleto-barcode';
+import { dailyInterest } from './cnab400-bradesco';
 
 export interface BoletoPdfData {
   beneficiary: { name: string; document: string; address?: string | null };
@@ -55,7 +56,7 @@ const pct = (bps: number) => (bps / 100).toFixed(2).replace('.', ',');
 export function boletoInstructions(d: Pick<BoletoPdfData, 'amount' | 'fineBps' | 'interestMonthlyBps' | 'discount'>): string[] {
   const lines: string[] = [];
   if (d.discount && d.discount.amount > 0) lines.push(`Até ${formatDateBR(d.discount.until)}, conceder desconto de ${formatBRL(d.discount.amount)}.`);
-  const perDay = Math.floor((d.amount * d.interestMonthlyBps) / 10000 / 30);
+  const perDay = dailyInterest(d.amount, d.interestMonthlyBps); // the same value the remessa sends
   const after: string[] = [];
   if (d.fineBps > 0) after.push(`multa de ${pct(d.fineBps)}%`);
   if (d.interestMonthlyBps > 0) after.push(`juros de ${pct(d.interestMonthlyBps)}% ao mês (${formatBRL(perDay)} por dia)`);
@@ -177,13 +178,15 @@ function drawBoleto(c: Ctx, d: BoletoPdfData) {
   c.page.drawText(auth, { x: LEFT + WIDTH - c.font.widthOfTextAtSize(auth, 7), y: top - 12, size: 7, font: c.font, color: INK });
 
   // --- corte -----------------------------------------------------------------------------------
-  const cut = 150 * MM;
+  const fichaH = 24 + 4 * 22 + 4 * 24 + 30 + 14;
+  const fichaTop = 27 * MM + fichaH; // ends just above the barcode (its middle 12 mm from the end of the sheet)
+  const cut = fichaTop + 8 * MM;
   c.page.drawLine({ start: { x: LEFT, y: cut }, end: { x: LEFT + WIDTH, y: cut }, thickness: 0.6, color: INK, dashArray: [3, 3] });
   const cutText = 'Corte na linha pontilhada';
   c.page.drawText(cutText, { x: LEFT + WIDTH - c.font.widthOfTextAtSize(cutText, 6), y: cut + 3, size: 6, font: c.font, color: INK });
 
   // --- Ficha de Compensação ---------------------------------------------------------------------
-  top = cut - 8 * MM;
+  top = fichaTop;
   top = bankHeader(c, top, line, true);
   const h = 22;
   cell(c, LEFT, top, leftW, h, 'Local de Pagamento', LOCAL);

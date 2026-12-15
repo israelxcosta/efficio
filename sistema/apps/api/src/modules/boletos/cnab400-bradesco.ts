@@ -162,6 +162,11 @@ export function remessaFileName(date: ISODate, daySequence: number, test?: boole
   return `CB${d}${m}${cnabNumber(daySequence, 2)}.${test ? 'TST' : 'REM'}`;
 }
 
+/** Juros de mora por dia (posições 161–173): the monthly rate over 30 days, rounded to the cent. The PDF prints the same value. */
+export function dailyInterest(amount: number, interestMonthlyBps: number): number {
+  return Math.round((amount * interestMonthlyBps) / 10000 / 30);
+}
+
 export function buildRemessa(input: RemessaInput): string {
   if (input.test && input.boletos.length > MAX_TEST_BOLETOS) {
     throw new Error(`Arquivo de teste aceita no maximo ${MAX_TEST_BOLETOS} boletos.`);
@@ -188,7 +193,7 @@ export function buildRemessa(input: RemessaInput): string {
       ' '.repeat(277),
   );
 
-  const interestPerDay = (amount: number) => Math.round((amount * input.interestMonthlyBps) / 10000 / 30);
+  const interestPerDay = (amount: number) => dailyInterest(amount, input.interestMonthlyBps);
 
   for (const b of input.boletos) {
     const nn = cnabNumber(b.nossoNumero, 11);
