@@ -57,6 +57,13 @@ describe('Boleto Bradesco em PDF', () => {
     }
   });
 
+  it('modelo da Efficio com muitos serviços, nomes longos e sem competência continua em uma página', async () => {
+    const items = Array.from({ length: 14 }, (_, i) => ({ description: `Serviço extraordinário número ${i + 1} — ${'x'.repeat(80)}`, amount: 12345 }));
+    const payer = { ...boleto.payer, name: 'C'.repeat(120), address: 'A'.repeat(200), city: 'Campinas', state: 'SP' };
+    const bytes = await buildBoletosPdf([{ ...boleto, items, payer, reference: null }], { color: 'inválida', phone: '1934567890', email: 'contato@efficio.com.br' });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+  });
+
   it('telefone no formato brasileiro', () => {
     expect(formatPhone('19996859637')).toBe('(19) 99685-9637');
     expect(formatPhone('+55 19 99685-9637')).toBe('(19) 99685-9637');
