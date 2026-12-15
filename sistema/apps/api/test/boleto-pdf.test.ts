@@ -1,6 +1,6 @@
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { boletoInstructions, buildBoletosPdf, type BoletoPdfData } from '../src/modules/boletos/boleto-pdf';
+import { boletoInstructions, buildBoletosPdf, formatPhone, type BoletoPdfData } from '../src/modules/boletos/boleto-pdf';
 import { dailyInterest } from '../src/modules/boletos/cnab400-bradesco';
 
 const boleto: BoletoPdfData = {
@@ -47,5 +47,19 @@ describe('Boleto Bradesco em PDF', () => {
   it('nomes com caracteres fora da fonte padrão não quebram o PDF', async () => {
     const bytes = await buildBoletosPdf([{ ...boleto, payer: { ...boleto.payer, name: 'CAFÉ 😀 LTDA — 中文' } }]);
     expect(bytes.length).toBeGreaterThan(1000);
+  });
+
+  it('modelo da Efficio (fatura + ficha): logo PNG, contatos; imagem inválida ou WebP cai para o nome', async () => {
+    const png = await (await PDFDocument.create()).save(); // not a PNG: must not break the PDF
+    for (const logo of [{ bytes: png, type: 'image/png' }, { bytes: png, type: 'image/webp' }, null]) {
+      const bytes = await buildBoletosPdf([{ ...boleto, reference: 'REF 12/2026' }], { logo, color: '#004AAD', phone: '19996859637', email: 'contato@efficio.com.br' });
+      expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+    }
+  });
+
+  it('telefone no formato brasileiro', () => {
+    expect(formatPhone('19996859637')).toBe('(19) 99685-9637');
+    expect(formatPhone('+55 19 99685-9637')).toBe('(19) 99685-9637');
+    expect(formatPhone('1934567890')).toBe('(19) 3456-7890');
   });
 });

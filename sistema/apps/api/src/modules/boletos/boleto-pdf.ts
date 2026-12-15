@@ -5,7 +5,7 @@
  * pdf-lib is pure JS (no Node-only imports): the demo can run this module in the browser.
  */
 import { formatBRL, formatDateBR, formatDocument, type ISODate } from '@effinance/shared';
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib';
 import { barcodeDigits, bradescoAgencyDv, digitableLine, interleaved2of5, printedNossoNumero } from './boleto-barcode';
 import { dailyInterest } from './cnab400-bradesco';
 
@@ -68,6 +68,22 @@ interface Ctx {
   page: PDFPage;
   font: PDFFont;
   bold: PDFFont;
+  brand?: { color: RGB; logo: PDFImage | null; phone: string | null; email: string | null };
+}
+
+/**
+ * The office's own invoice ("Fatura de serviços") printed above the Ficha de Compensação, in place of
+ * the plain Recibo do Pagador: logo, client, invoice data, services, observations and contacts. It
+ * still carries what the manual asks of the recibo (vencimento, valor, nosso número, carteira,
+ * agência/código do beneficiário). The remessa does not change.
+ */
+export interface BoletoBrand {
+  /** PNG or JPEG bytes (the logo saved in Parâmetros); other formats print the name instead. */
+  logo?: { bytes: Uint8Array; type: string } | null;
+  /** Brand colour as #RRGGBB (default navy). */
+  color?: string | null;
+  phone?: string | null;
+  email?: string | null;
 }
 
 /** A labelled cell: thin border, 6 pt label at the top-left, value below (right-aligned when asked). */
@@ -122,26 +138,188 @@ const payerAddress = (d: BoletoPdfData) => {
 };
 
 /** Builds the PDF (one A4 page per boleto). */
-export async function buildBoletosPdf(boletos: BoletoPdfData[]): Promise<Uint8Array> {
+export async function buildBoletosPdf(boletos: BoletoPdfData[], brand?: BoletoBrand | null): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle('Boleto Bradesco');
   doc.setProducer('Efficio');
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  for (const d of boletos) drawBoleto({ page: doc.addPage([PAGE_W, PAGE_H]), font, bold }, d);
+  let brandCtx: Ctx['brand'];
+  if (brand) {
+    let logo: PDFImage | null = null;
+    try {
+      if (brand.logo?.type === 'image/png') logo = await doc.embedPng(brand.logo.bytes);
+      else if (brand.logo?.type === 'image/jpeg') logo = await doc.embedJpg(brand.logo.bytes);
+    } catch {
+      logo = null; // a damaged image prints the name instead
+    }
+    brandCtx = { color: hexColor(brand.color) ?? NAVY, logo, phone: brand.phone?.trim() || null, email: brand.email?.trim() || null };
+  }
+  for (const d of boletos) drawBoleto({ page: doc.addPage([PAGE_W, PAGE_H]), font, bold, brand: brandCtx }, d);
   return doc.save();
 }
 
-function drawBoleto(c: Ctx, d: BoletoPdfData) {
-  const barcode = barcodeDigits({ agency: d.agency, carteira: d.carteira, nossoNumero: d.nossoNumero, account: d.account, dueDate: d.dueDate, amount: d.amount });
-  const line = digitableLine(barcode);
-  const nn = printedNossoNumero(d.carteira, d.nossoNumero);
-  const beneficiary = `${d.beneficiary.name} — CNPJ ${formatDocument(d.beneficiary.document)}${d.beneficiary.address ? ` — ${d.beneficiary.address}` : ''}`;
-  const species = d.species ?? 'DS';
-  const leftW = WIDTH - RIGHT_COL;
-  const rx = LEFT + leftW;
+/** The Ficha de Compensação ends just above the barcode (its middle 12 mm from the end of the sheet). */
+const FICHA_H = 24 + 4 * 22 + 4 * 24 + 30 + 14;
+const FICHA_TOP = 27 * MM + FICHA_H;
+const CUT_Y = FICHA_TOP + 8 * MM;
+const ICON_CUT =
+  'M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm0 12c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm6-7.5c-.28 0-.5-.22-.5-.5s.22-.5.5-.5.5.22.5.5-.22.5-.5.5zM19 3l-6 6 2 2 7-7V3h-3z';
 
-  // --- Recibo do Pagador (top half) -------------------------------------------------------------
+const NAVY = rgb(0x15 / 255, 0x2b / 255, 0x61 / 255);
+function hexColor(v: string | null | undefined): RGB | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(v?.trim() ?? '');
+  if (!m) return null;
+  const n = parseInt(m[1]!, 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+/** (19) 99685-9637 / (19) 3456-7890 */
+export function formatPhone(v: string): string {
+  const d = v.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return v.trim();
+}
+
+/** "REF 12/2026" or "12/2026" → "12/2026". */
+const competenceOf = (reference: string | null | undefined) => /(\d{2}\/\d{4})/.exec(reference ?? '')?.[1] ?? null;
+
+const SOFT = rgb(0.95, 0.96, 0.97);
+const LINE = rgb(0.85, 0.87, 0.9);
+const MUTED = rgb(0.35, 0.38, 0.43);
+const WHITE = rgb(1, 1, 1);
+const WHATSAPP = rgb(0x25 / 255, 0xd3 / 255, 0x66 / 255);
+// Material icons (Apache 2.0), 24 × 24 viewBox.
+const ICON_PHONE =
+  'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z';
+const ICON_MAIL =
+  'M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z';
+
+/** A filled tab with the section title, as the office invoice shows it. */
+function sectionTab(c: Ctx, x: number, top: number, label: string, color: RGB, width?: number) {
+  const w = width ?? c.bold.widthOfTextAtSize(label, 8) + 18;
+  c.page.drawRectangle({ x, y: top - 15, width: w, height: 15, color });
+  c.page.drawText(label, { x: x + 9, y: top - 10.6, size: 8, font: c.bold, color: WHITE });
+}
+
+function drawInvoice(c: Ctx, d: BoletoPdfData, nn: string, agency: string) {
+  const b = c.brand!;
+  const top0 = PAGE_H - 10 * MM;
+  // Header: logo (or the name) on the left, the invoice title on the right.
+  const logoH = 15 * MM;
+  if (b.logo) {
+    const w = Math.min((b.logo.width / b.logo.height) * logoH, 70 * MM);
+    c.page.drawImage(b.logo, { x: LEFT, y: top0 - logoH, width: w, height: (w / b.logo.width) * b.logo.height });
+  } else {
+    c.page.drawText(fit(d.beneficiary.name, c.bold, 15, 85 * MM), { x: LEFT, y: top0 - 11 * MM, size: 15, font: c.bold, color: b.color });
+  }
+  const title = 'FATURA DE SERVIÇOS';
+  const tx = LEFT + WIDTH - c.bold.widthOfTextAtSize(title, 17);
+  c.page.drawText(title, { x: tx, y: top0 - 6 * MM, size: 17, font: c.bold, color: b.color });
+  const num = `Nº ${d.documentNumber}`;
+  c.page.drawText(num, { x: tx, y: top0 - 12.5 * MM, size: 11, font: c.bold, color: INK });
+  const comp = competenceOf(d.reference);
+  if (comp) {
+    const label = `Competência: ${comp}`;
+    const w = c.bold.widthOfTextAtSize(label, 8.5) + 16;
+    c.page.drawRectangle({ x: LEFT + WIDTH - w, y: top0 - 14.5 * MM, width: w, height: 15, color: b.color });
+    c.page.drawText(label, { x: LEFT + WIDTH - w + 8, y: top0 - 14.5 * MM + 4.6, size: 8.5, font: c.bold, color: WHITE });
+  }
+  c.page.drawLine({ start: { x: LEFT, y: top0 - 19 * MM }, end: { x: LEFT + WIDTH, y: top0 - 19 * MM }, thickness: 1, color: b.color });
+
+  // Client and invoice data, side by side.
+  let top = top0 - 23 * MM;
+  const gap = 4 * MM;
+  const leftW = WIDTH * 0.58;
+  const rightW = WIDTH - leftW - gap;
+  const boxH = 64;
+  sectionTab(c, LEFT, top, 'DADOS DO CLIENTE', b.color);
+  sectionTab(c, LEFT + leftW + gap, top, 'DADOS DA FATURA', b.color);
+  const boxTop = top - 15;
+  c.page.drawRectangle({ x: LEFT, y: boxTop - boxH, width: leftW, height: boxH, borderColor: LINE, borderWidth: 0.7 });
+  c.page.drawRectangle({ x: LEFT + leftW + gap, y: boxTop - boxH, width: rightW, height: boxH, borderColor: LINE, borderWidth: 0.7 });
+  c.page.drawText(fit(d.payer.name, c.bold, 10, leftW - 14), { x: LEFT + 7, y: boxTop - 15, size: 10, font: c.bold, color: INK });
+  c.page.drawText(safe(`${formatDocument(d.payer.document).length > 14 ? 'CNPJ' : 'CPF'}: ${formatDocument(d.payer.document)}`), { x: LEFT + 7, y: boxTop - 30, size: 8.5, font: c.font, color: INK });
+  c.page.drawText(fit(payerAddress(d), c.font, 8.5, leftW - 14), { x: LEFT + 7, y: boxTop - 44, size: 8.5, font: c.font, color: INK });
+  const rows: [string, string][] = [
+    ['Data de emissão', formatDateBR(d.issueDate)],
+    ['Vencimento', formatDateBR(d.dueDate)],
+    ['Nosso número', nn],
+    ['Agência/Código', agency],
+  ];
+  const rx = LEFT + leftW + gap;
+  rows.forEach(([l, v], i) => {
+    const y = boxTop - 13 - i * 13;
+    c.page.drawText(l, { x: rx + 7, y, size: 8, font: c.font, color: MUTED });
+    const tv = safe(v);
+    c.page.drawText(tv, { x: rx + rightW - 7 - c.bold.widthOfTextAtSize(tv, 8.5), y, size: 8.5, font: c.bold, color: INK });
+  });
+
+  // Services.
+  top = boxTop - boxH - 4 * MM;
+  c.page.drawRectangle({ x: LEFT, y: top - 16, width: WIDTH, height: 16, color: b.color });
+  c.page.drawText('DESCRIÇÃO DOS SERVIÇOS', { x: LEFT + 9, y: top - 11, size: 8, font: c.bold, color: WHITE });
+  top -= 16;
+  c.page.drawRectangle({ x: LEFT, y: top - 15, width: WIDTH, height: 15, color: SOFT });
+  c.page.drawText('DISCRIMINAÇÃO', { x: LEFT + 9, y: top - 10.5, size: 7.5, font: c.bold, color: INK });
+  const vh = 'VALOR (R$)';
+  c.page.drawText(vh, { x: LEFT + WIDTH - 9 - c.bold.widthOfTextAtSize(vh, 7.5), y: top - 10.5, size: 7.5, font: c.bold, color: INK });
+  top -= 15;
+  const rowH = 16;
+  const items = d.items.slice(0, 10);
+  for (const it of items) {
+    c.page.drawText(fit(it.description, c.font, 9, WIDTH - 110), { x: LEFT + 9, y: top - 11.5, size: 9, font: c.font, color: INK });
+    const v = safe(formatBRL(it.amount));
+    c.page.drawText(v, { x: LEFT + WIDTH - 9 - c.font.widthOfTextAtSize(v, 9), y: top - 11.5, size: 9, font: c.font, color: INK });
+    c.page.drawLine({ start: { x: LEFT, y: top - rowH }, end: { x: LEFT + WIDTH, y: top - rowH }, thickness: 0.5, color: LINE });
+    top -= rowH;
+  }
+  const totalH = 22;
+  c.page.drawRectangle({ x: LEFT, y: top - totalH, width: WIDTH, height: totalH, color: rgb(0.91, 0.94, 0.98) });
+  c.page.drawText('TOTAL A PAGAR', { x: LEFT + 9, y: top - 14.5, size: 9.5, font: c.bold, color: INK });
+  const total = safe(formatBRL(d.amount));
+  c.page.drawText(total, { x: LEFT + WIDTH - 9 - c.bold.widthOfTextAtSize(total, 13), y: top - 15.5, size: 13, font: c.bold, color: INK });
+  top -= totalH + 4 * MM;
+
+  // Observations and contacts.
+  const notes = [
+    ...(comp ? [`Fatura referente aos serviços contábeis de ${comp}.`] : []),
+    ...boletoInstructions(d),
+  ];
+  const obsH = 18 + notes.length * 11;
+  c.page.drawRectangle({ x: LEFT, y: top - obsH, width: WIDTH, height: obsH, color: SOFT });
+  c.page.drawText('OBSERVAÇÕES', { x: LEFT + 9, y: top - 12, size: 8, font: c.bold, color: INK });
+  notes.forEach((n, i) => {
+    const y = top - 24 - i * 11;
+    c.page.drawCircle({ x: LEFT + 12, y: y + 2.6, size: 1.3, color: INK });
+    c.page.drawText(fit(n, c.font, 8.3, WIDTH - 30), { x: LEFT + 18, y, size: 8.3, font: c.font, color: INK });
+  });
+  // Contacts close the invoice, right above the cut line (or below the observations if they run long).
+  top = Math.min(top - obsH - 4 * MM, CUT_Y + 12 * MM);
+  c.page.drawLine({ start: { x: LEFT, y: top + 5 }, end: { x: LEFT + WIDTH, y: top + 5 }, thickness: 0.5, color: LINE });
+  top -= 2;
+  let cx = LEFT + 2;
+  if (b.phone) {
+    c.page.drawCircle({ x: cx + 7, y: top - 7, size: 7.5, color: WHATSAPP });
+    c.page.drawSvgPath(ICON_PHONE, { x: cx + 1.6, y: top - 1.6, scale: 0.45, color: WHITE });
+    const t = formatPhone(b.phone);
+    c.page.drawText(t, { x: cx + 19, y: top - 10, size: 9.5, font: c.font, color: INK });
+    cx += 19 + c.font.widthOfTextAtSize(t, 9.5) + 22;
+  }
+  if (b.email) {
+    c.page.drawCircle({ x: cx + 7, y: top - 7, size: 7.5, color: b.color });
+    c.page.drawSvgPath(ICON_MAIL, { x: cx + 1.9, y: top - 1.8, scale: 0.43, color: WHITE });
+    c.page.drawText(safe(b.email), { x: cx + 19, y: top - 10, size: 9.5, font: c.font, color: INK });
+  }
+}
+
+
+function drawRecibo(
+  c: Ctx,
+  d: BoletoPdfData,
+  { line, nn, beneficiary, species, leftW, rx }: { line: string; nn: string; beneficiary: string; species: string; leftW: number; rx: number },
+) {
   let top = PAGE_H - 12 * MM;
   top = bankHeader(c, top, 'Recibo do Pagador', true);
   const r = 22;
@@ -177,17 +355,31 @@ function drawBoleto(c: Ctx, d: BoletoPdfData) {
   const auth = 'Autenticação Mecânica';
   c.page.drawText(auth, { x: LEFT + WIDTH - c.font.widthOfTextAtSize(auth, 7), y: top - 12, size: 7, font: c.font, color: INK });
 
+}
+
+function drawBoleto(c: Ctx, d: BoletoPdfData) {
+  const barcode = barcodeDigits({ agency: d.agency, carteira: d.carteira, nossoNumero: d.nossoNumero, account: d.account, dueDate: d.dueDate, amount: d.amount });
+  const line = digitableLine(barcode);
+  const nn = printedNossoNumero(d.carteira, d.nossoNumero);
+  const beneficiary = `${d.beneficiary.name} — CNPJ ${formatDocument(d.beneficiary.document)}${d.beneficiary.address ? ` — ${d.beneficiary.address}` : ''}`;
+  const species = d.species ?? 'DS';
+  const leftW = WIDTH - RIGHT_COL;
+  const rx = LEFT + leftW;
+
+  if (c.brand) drawInvoice(c, d, nn, agencyCode(d));
+  else drawRecibo(c, d, { line, nn, beneficiary, species, leftW, rx });
+
   // --- corte -----------------------------------------------------------------------------------
-  const fichaH = 24 + 4 * 22 + 4 * 24 + 30 + 14;
-  const fichaTop = 27 * MM + fichaH; // ends just above the barcode (its middle 12 mm from the end of the sheet)
-  const cut = fichaTop + 8 * MM;
-  c.page.drawLine({ start: { x: LEFT, y: cut }, end: { x: LEFT + WIDTH, y: cut }, thickness: 0.6, color: INK, dashArray: [3, 3] });
+  const fichaTop = FICHA_TOP;
+  const cut = CUT_Y;
+  const lineStart = c.brand ? LEFT + 16 : LEFT;
+  if (c.brand) c.page.drawSvgPath(ICON_CUT, { x: LEFT, y: cut + 6, scale: 0.5, color: INK });
+  c.page.drawLine({ start: { x: lineStart, y: cut }, end: { x: LEFT + WIDTH, y: cut }, thickness: 0.6, color: INK, dashArray: [3, 3] });
   const cutText = 'Corte na linha pontilhada';
   c.page.drawText(cutText, { x: LEFT + WIDTH - c.font.widthOfTextAtSize(cutText, 6), y: cut + 3, size: 6, font: c.font, color: INK });
 
   // --- Ficha de Compensação ---------------------------------------------------------------------
-  top = fichaTop;
-  top = bankHeader(c, top, line, true);
+  let top = bankHeader(c, fichaTop, line, true);
   const h = 22;
   cell(c, LEFT, top, leftW, h, 'Local de Pagamento', LOCAL);
   cell(c, rx, top, RIGHT_COL, h, 'Vencimento', formatDateBR(d.dueDate), { align: 'right', bold: true });
