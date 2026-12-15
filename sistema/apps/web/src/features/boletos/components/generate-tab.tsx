@@ -125,13 +125,13 @@ function ClientsPicker({ value, onChange }: { value: string[]; onChange: (ids: s
   // The chips keep the names of what was picked, whatever the search shows next.
   const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
   const options = useMemo(
-    () => (found.data ?? []).filter((c) => !value.includes(c.id)).map((c) => ({ value: c.id, label: c.tradeName || c.name, hint: c.tradeName ? c.name : undefined })),
+    () => (found.data ?? []).filter((c) => !value.includes(c.id)).map((c) => ({ value: c.id, label: c.name, hint: c.tradeName || undefined })),
     [found.data, value],
   );
   function pick(id: string) {
     if (!id) return;
     const c = found.data?.find((x) => x.id === id);
-    if (c) setNames((m) => new Map(m).set(id, c.tradeName || c.name));
+    if (c) setNames((m) => new Map(m).set(id, c.name)); // razão social, as in every internal use
     onChange([...value, id]);
   }
   return (
