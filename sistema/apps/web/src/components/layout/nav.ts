@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  Barcode,
   Building2,
   ChartColumn,
   ChartLine,
@@ -126,6 +127,7 @@ export const FINANCE_NAV_ITEMS: NavItem[] = [
   { to: '/extrato', label: 'Extrato', icon: ScrollText, keywords: 'lancamentos movimentacoes saldo' },
   { to: '/contas-a-pagar', label: 'Contas a pagar', icon: Receipt, keywords: 'despesas boletos vencimentos' },
   { to: '/contas-a-receber', label: 'Contas a receber', short: 'Receber', icon: HandCoins, mobile: true, keywords: 'receitas entradas honorarios' },
+  { to: '/boletos', label: 'Boletos', icon: Barcode, keywords: 'bradesco remessa retorno cnab cobranca' },
   { to: '/transferencias', label: 'Transferências e investimentos', icon: ArrowLeftRight, keywords: 'investir aplicar resgatar mover' },
   { to: '/contas', label: 'Contas e carteiras', icon: Landmark, keywords: 'bancos carteira poupanca' },
   { to: '/cartoes', label: 'Cartões de crédito', icon: CreditCard, keywords: 'fatura limite' },

@@ -7,6 +7,7 @@ import {
   boletoPreviewQuerySchema,
   generateRemessaSchema,
   type Boleto,
+  type BoletoFile,
   type BoletoListResponse,
   type BoletoPreview,
   type BoletoPreviewResponse,
@@ -333,6 +334,25 @@ export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Prom
     );
   }
   return { fileId: file!.id, name, boletos: groups.length, total };
+}
+
+/** The remessa and retorno files, newest first. Never selects `content` (it is only served by the download). */
+export async function listBoletoFiles(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>): Promise<{ items: BoletoFile[] }> {
+  const rows = await ctx.db
+    .select({
+      id: boletoFiles.id,
+      kind: boletoFiles.kind,
+      name: boletoFiles.name,
+      sequence: boletoFiles.sequence,
+      summary: boletoFiles.summary,
+      createdByName: boletoFiles.createdByName,
+      createdAt: boletoFiles.createdAt,
+    })
+    .from(boletoFiles)
+    .where(eq(boletoFiles.workspaceId, ctx.workspaceId))
+    .orderBy(desc(boletoFiles.createdAt), desc(boletoFiles.id))
+    .limit(200);
+  return { items: rows.map((r) => ({ ...r, createdAt: new Date(r.createdAt).toISOString() })) };
 }
 
 export async function getBoletoFile(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, id: string): Promise<{ name: string; content: string }> {

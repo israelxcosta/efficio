@@ -661,3 +661,33 @@ describe('lista, pedido de baixa e trava dos lançamentos', () => {
     expect(again!.sent).toBeNull();
   });
 });
+
+describe('arquivos (GET /boletos/files)', () => {
+  it('lista remessas e retornos, do mais novo ao mais antigo, sem o conteúdo e só do escritório', async () => {
+    const c = await registerUser(app, 'Dona Arquivos');
+    await seedBilling(c);
+    const ws = (await c.get('/auth/me')).body.workspace.id as string;
+    await admin().execute(
+      sql`insert into boleto_files (workspace_id, kind, name, sequence, content, sha256, summary, created_by_name, created_at)
+          values (${ws}, 'remessa', 'CB121201.REM', 1, 'SEGREDO-REM', 'h1', '{"boletos":2,"total":20000}'::jsonb, 'Dona Arquivos', '2026-12-12T10:00:00Z')`,
+    );
+    await admin().execute(
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256, summary, created_by_name, created_at)
+          values (${ws}, 'retorno', 'CB131226.RET', 'SEGREDO-RET', 'h2', '{"paid":1}'::jsonb, 'Dona Arquivos', '2026-12-13T10:00:00Z')`,
+    );
+    const stranger = await registerUser(app, 'Outra Dona Arquivos');
+    await seedBilling(stranger);
+    const otherWs = (await stranger.get('/auth/me')).body.workspace.id as string;
+    await admin().execute(
+      sql`insert into boleto_files (workspace_id, kind, name, content, sha256) values (${otherWs}, 'remessa', 'OUTRA.REM', 'x', 'h3')`,
+    );
+
+    const res = await c.get('/boletos/files');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.items.map((i: any) => [i.kind, i.name])).toEqual([['retorno', 'CB131226.RET'], ['remessa', 'CB121201.REM']]);
+    expect(res.body.items[1]).toMatchObject({ sequence: 1, summary: { boletos: 2, total: 20000 }, createdByName: 'Dona Arquivos' });
+    for (const item of res.body.items) expect(Object.keys(item)).not.toContain('content');
+    expect(JSON.stringify(res.body)).not.toContain('SEGREDO');
+    expect((await stranger.get('/boletos/files')).body.items.map((i: any) => i.name)).toEqual(['OUTRA.REM']);
+  });
+});

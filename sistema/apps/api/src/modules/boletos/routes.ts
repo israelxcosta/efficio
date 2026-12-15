@@ -11,7 +11,7 @@ import { runScoped, type ScopedContext } from '../../lib/scoped-context';
 import { inTenant, tenantGuards } from '../../lib/tenant-scope';
 import { idParams } from '../common/params';
 import { importRetorno } from './retorno';
-import { generateRemessa, getBoletoFile, listBoletos, previewBoletos, requestCancel, type BoletoCtx } from './service';
+import { generateRemessa, getBoletoFile, listBoletoFiles, listBoletos, previewBoletos, requestCancel, type BoletoCtx } from './service';
 import { changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
 
 export const BILLING_SETTINGS_AUDIT_ACTION = 'billing_settings.updated';
@@ -86,6 +86,8 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
     });
     return result;
   });
+
+  app.get('/files', async (req) => run(req, (ctx) => listBoletoFiles(ctx)));
 
   app.get('/files/:id/download', { schema: { params: idParams } }, async (req, reply) => {
     const file = await run(req, (ctx) => getBoletoFile(ctx, req.params.id));

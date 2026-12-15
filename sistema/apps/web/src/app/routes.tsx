@@ -22,6 +22,7 @@ const DashboardPage = lazy(() => import('@/features/dashboard/pages/dashboard'))
 const StatementPage = lazy(() => import('@/features/statement/pages/statement'));
 const PayablesPage = lazy(() => import('@/features/transactions/pages/payables'));
 const ReceivablesPage = lazy(() => import('@/features/transactions/pages/receivables'));
+const BoletosPage = lazy(() => import('@/features/boletos/pages/boletos'));
 const TransfersPage = lazy(() => import('@/features/transfers/pages/transfers'));
 const AccountsPage = lazy(() => import('@/features/accounts/pages/accounts'));
 const CardsPage = lazy(() => import('@/features/cards/pages/cards'));
@@ -142,6 +143,7 @@ const appRoutes: RouteObject[] = [
           { path: 'extrato', element: <StatementPage /> },
           { path: 'contas-a-pagar', element: <PayablesPage /> },
           { path: 'contas-a-receber', element: <ReceivablesPage /> },
+          { path: 'boletos', element: <BoletosPage /> },
           { path: 'transferencias', element: <TransfersPage /> },
           { path: 'contas', element: <AccountsPage /> },
           { path: 'cartoes', element: <CardsPage /> },

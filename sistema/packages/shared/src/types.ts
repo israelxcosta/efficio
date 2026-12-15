@@ -2954,6 +2954,22 @@ export interface BoletoListResponse {
   total: number;
 }
 
+/** A remessa or retorno file kept for download. `summary` = the counts the file carried (never its content). */
+export interface BoletoFile {
+  id: string;
+  kind: 'remessa' | 'retorno';
+  name: string;
+  sequence: number | null;
+  summary: Record<string, unknown> | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+/** GET /boletos/files (newest first). */
+export interface BoletoFileListResponse {
+  items: BoletoFile[];
+}
+
 /** POST /boletos/remessa (the file itself comes from GET /boletos/files/:id/download). */
 export interface GenerateRemessaResponse {
   fileId: string;

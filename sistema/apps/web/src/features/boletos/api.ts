@@ -1,0 +1,110 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  BillingSettings,
+  BillingSettingsInput,
+  Boleto,
+  BoletoFileListResponse,
+  BoletoStatus,
+  BoletoListResponse,
+  BoletoPreviewResponse,
+  GenerateRemessaResponse,
+  ImportRetornoResponse,
+} from '@effinance/shared';
+import { api, apiDownload, saveBlob } from '@/lib/api';
+import { invalidateFinancialData } from '@/lib/query-keys';
+
+// Boletos Bradesco em lote (CNAB 400): settings, preview, remessa, boletos and files. Filters go as
+// `query`: the API client refuses a path with "?".
+
+const KEY = ['boletos'] as const;
+
+export function useBillingSettings() {
+  return useQuery({ queryKey: [...KEY, 'settings'], queryFn: () => api<BillingSettings>('/boletos/settings') });
+}
+
+export function useSaveBillingSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BillingSettingsInput) => api<BillingSettings>('/boletos/settings', { method: 'PUT', body: input }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
+export interface PreviewParams {
+  from: string;
+  to: string;
+  /** Empty = every client. */
+  clientIds: string[];
+}
+
+export function fetchBoletoPreview({ from, to, clientIds }: PreviewParams): Promise<BoletoPreviewResponse> {
+  return api<BoletoPreviewResponse>('/boletos/preview', { query: { from, to, clientIds: clientIds.length ? clientIds.join(',') : undefined } });
+}
+
+/** Runs only once "Ver prévia" set the params. */
+export function useBoletoPreview(params: PreviewParams | null) {
+  return useQuery({
+    queryKey: [...KEY, 'preview', params],
+    queryFn: () => fetchBoletoPreview(params!),
+    enabled: params !== null,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export interface BoletosQuery {
+  status?: BoletoStatus;
+  from?: string;
+  to?: string;
+  page: number;
+}
+
+export function useBoletos(query: BoletosQuery) {
+  return useQuery({
+    queryKey: [...KEY, 'list', query],
+    queryFn: () => api<BoletoListResponse>('/boletos', { query: { ...query } }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRequestCancel() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<Boleto>(`/boletos/${id}/cancel`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
+export function useBoletoFiles() {
+  return useQuery({ queryKey: [...KEY, 'files'], queryFn: () => api<BoletoFileListResponse>('/boletos/files') });
+}
+
+/** The file as the server keeps it (.REM / .RET), handed to the browser as a download. */
+export async function downloadBoletoFile(id: string, fallbackName: string): Promise<void> {
+  const { blob, fileName } = await apiDownload(`/boletos/files/${id}/download`, {}, fallbackName);
+  saveBlob(blob, fileName);
+}
+
+/** "Gerar remessa": creates the file and downloads it. The receivables get locked, so the money screens refresh. */
+export function useGenerateRemessa() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { from: string; to: string; clientIds: string[]; keys: string[] }) => {
+      const result = await api<GenerateRemessaResponse>('/boletos/remessa', {
+        method: 'POST',
+        body: { from: input.from, to: input.to, keys: input.keys, ...(input.clientIds.length ? { clientIds: input.clientIds } : {}) },
+      });
+      await downloadBoletoFile(result.fileId, result.name);
+      return result;
+    },
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: KEY }), invalidateFinancialData(qc)]),
+  });
+}
+
+export function useImportRetorno() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { name: string; content: string }) => api<ImportRetornoResponse>('/boletos/retorno', { method: 'POST', body: input }),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: KEY }), invalidateFinancialData(qc)]),
+  });
+}
