@@ -234,20 +234,53 @@ const ICON_INSTAGRAM_FRAME = 'M7 2.5h10a4.5 4.5 0 0 1 4.5 4.5v10a4.5 4.5 0 0 1-4
 const ICON_MAIL =
   'M22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6zm-2 0l-8 5-8-5h16zm0 12H4V8l8 5 8-5v10z';
 
-/** Text with letter-spacing (small caps labels); returns its width. */
-function tracked(c: Ctx, text: string, x: number, y: number, o: { size: number; font: PDFFont; color: RGB; tracking?: number; align?: 'right' }) {
+// --- Shared invoice primitives (design options) -------------------------------------------------
+
+/** Rounded rectangle via an SVG path with arcs (pdf-lib 1.17 has no borderRadius). x, y = bottom-left. */
+function roundRect(
+  c: Ctx,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number | [number, number, number, number],
+  o: { color?: RGB; borderColor?: RGB; borderWidth?: number },
+) {
+  const clamp = (v: number) => Math.max(0, Math.min(v, w / 2, h / 2));
+  const [tl, tr, br, bl] = Array.isArray(r) ? [clamp(r[0]), clamp(r[1]), clamp(r[2]), clamp(r[3])] : [clamp(r), clamp(r), clamp(r), clamp(r)];
+  const arc = (rad: number, ex: number, ey: number) => (rad > 0 ? `A ${rad} ${rad} 0 0 1 ${ex} ${ey}` : `L ${ex} ${ey}`);
+  const p = [
+    `M ${tl} 0`,
+    `H ${w - tr}`,
+    arc(tr, w, tr),
+    `V ${h - br}`,
+    arc(br, w - br, h),
+    `H ${bl}`,
+    arc(bl, 0, h - bl),
+    `V ${tl}`,
+    arc(tl, tl, 0),
+    'Z',
+  ].join(' ');
+  c.page.drawSvgPath(p, { x, y: y + h, color: o.color, borderColor: o.borderColor, borderWidth: o.borderWidth });
+}
+
+/** Field label: the body face a step smaller, sentence case, untracked. */
+function label(c: Ctx, text: string, x: number, y: number, color: RGB, align?: 'right' | 'center', size = 7.5) {
   const t = safe(text);
-  const tr = o.tracking ?? 0.7;
-  const w = o.font.widthOfTextAtSize(t, o.size) + tr * Math.max(0, t.length - 1);
-  c.page.pushOperators(setCharacterSpacing(tr));
-  c.page.drawText(t, { x: o.align === 'right' ? x - w : x, y, size: o.size, font: o.font, color: o.color });
-  c.page.pushOperators(setCharacterSpacing(0));
+  const w = c.font.widthOfTextAtSize(t, size);
+  const tx = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x;
+  c.page.drawText(t, { x: tx, y, size, font: c.font, color });
   return w;
 }
 
-/** Small uppercase label (the invoice's only "caps" role). */
-const eyebrow = (c: Ctx, text: string, x: number, y: number, color: RGB, align?: 'right') =>
-  tracked(c, text.toUpperCase(), x, y, { size: 6.3, font: c.bold, color, tracking: 0.9, align });
+/** Section head: bold, brand colour, sentence case. */
+function section(c: Ctx, text: string, x: number, y: number, color: RGB, align?: 'right') {
+  const t = safe(text);
+  const size = 8.5;
+  const w = c.bold.widthOfTextAtSize(t, size);
+  c.page.drawText(t, { x: align === 'right' ? x - w : x, y, size, font: c.bold, color });
+  return w;
+}
 
 function textRight(c: Ctx, text: string, right: number, y: number, size: number, font: PDFFont, color: RGB) {
   const t = safe(text);
@@ -257,138 +290,190 @@ function textRight(c: Ctx, text: string, right: number, y: number, size: number,
 const hline = (c: Ctx, y: number, color: RGB, thickness: number, x0 = LEFT, x1 = RIGHT) =>
   c.page.drawLine({ start: { x: x0, y }, end: { x: x1, y }, thickness, color });
 
-function drawInvoice(c: Ctx, d: BoletoPdfData, nn: string, agency: string) {
+/** Logo (or the name) at the top-left; returns its height. */
+function drawLogo(c: Ctx, d: BoletoPdfData, top: number, h = 13 * MM) {
   const b = c.brand!;
-  const comp = competenceOf(d.reference);
-  const top0 = PAGE_H - 12 * MM;
-
-  // Header: logo (or the name) on the left; document type and number on the right.
-  const logoH = 13 * MM;
   if (b.logo) {
-    const w = Math.min((b.logo.width / b.logo.height) * logoH, 70 * MM);
-    c.page.drawImage(b.logo, { x: LEFT, y: top0 - logoH, width: w, height: (w / b.logo.width) * b.logo.height });
+    const w = Math.min((b.logo.width / b.logo.height) * h, 70 * MM);
+    c.page.drawImage(b.logo, { x: LEFT, y: top - h, width: w, height: (w / b.logo.width) * b.logo.height });
   } else {
-    c.page.drawText(fit(d.beneficiary.name, c.bold, 15, 95 * MM), { x: LEFT, y: top0 - 9 * MM, size: 15, font: c.bold, color: b.color });
+    c.page.drawText(fit(d.beneficiary.name, c.bold, 15, 95 * MM), { x: LEFT, y: top - 9 * MM, size: 15, font: c.bold, color: b.color });
   }
-  eyebrow(c, 'Fatura de serviços', RIGHT, top0 - 8, b.color, 'right');
-  textRight(c, `Nº ${d.documentNumber}`, RIGHT, top0 - 27, 18, c.bold, TEXT);
-  let top = top0 - logoH - 6 * MM;
-  hline(c, top, HAIRLINE, 0.6);
+  return h;
+}
 
-  // Vertical rhythm: the blocks keep their size and the space above the footer is shared among the
-  // gaps (up to 4 mm more each), so a short invoice breathes instead of leaving a hole; a long one
-  // tightens the rows first, then the gaps.
-  const notes = [...(comp ? [`Fatura referente aos serviços contábeis de ${comp}.`] : []), ...boletoInstructions(d)];
-  const noteLines = notes.flatMap((n) => wrap(n, c.font, 8.3, WIDTH));
-  const footerTop = CUT_Y + 5 * MM + 9 * MM;
-  const items = d.items.slice(0, 10);
-  const n = Math.max(1, items.length);
-  const panelH = 15 * MM;
-  const clientH = 40.5;
-  const notesH = noteLines.length ? 14 + (noteLines.length - 1) * 11.5 : 0;
-  const avail = top - footerTop - clientH - panelH - (6 + 26) - notesH;
-  const base = [7 * MM, 8 * MM, 9 * MM, noteLines.length ? 8 * MM : 0, 7 * MM];
-  const baseSum = base.reduce((s, g) => s + g, 0);
-  const rowH = Math.max(13, Math.min(19, (avail - baseSum) / n));
-  const spare = avail - baseSum - rowH * n;
-  const extra = Math.max(0, Math.min(4 * MM, spare / 3.5));
-  const squeeze = spare < 0 ? Math.max(0.3, (avail - rowH * n) / baseSum) : 1;
-  const gap = base.map((g, i) => g * squeeze + (!g ? 0 : i === 0 ? extra / 2 : i <= 3 ? extra : 0));
-
-  // Client on the left; issue date on the right edge, like the number above and the values below.
-  const rx = RIGHT - RIGHT_COL;
-  top -= gap[0]!;
-  const clientW = rx - LEFT - 20 * MM;
-  eyebrow(c, 'Faturado para', LEFT, top, b.color);
-  c.page.drawText(fit(d.payer.name, c.bold, 11.5, clientW), { x: LEFT, y: top - 16, size: 11.5, font: c.bold, color: TEXT });
+/** Client block ("Faturado para"); returns its height measured from the label baseline. */
+function drawClient(c: Ctx, d: BoletoPdfData, x: number, top: number, w: number) {
+  const b = c.brand!;
+  section(c, 'Faturado para', x, top, b.color);
+  c.page.drawText(fit(d.payer.name, c.bold, 12, w), { x, y: top - 17, size: 12, font: c.bold, color: TEXT });
   const doc = formatDocument(d.payer.document);
-  c.page.drawText(safe(`${doc.length > 14 ? 'CNPJ' : 'CPF'} ${doc}`), { x: LEFT, y: top - 29, size: 8.5, font: c.font, color: MUTED });
-  c.page.drawText(fit(payerAddress(d), c.font, 8.5, clientW), { x: LEFT, y: top - 40.5, size: 8.5, font: c.font, color: MUTED });
-  eyebrow(c, 'Data de emissão', RIGHT, top, MUTED, 'right');
-  textRight(c, formatDateBR(d.issueDate), RIGHT, top - 16, 11.5, c.bold, TEXT);
-  top -= clientH + gap[1]!;
+  c.page.drawText(safe(`${doc.length > 14 ? 'CNPJ' : 'CPF'} ${doc}`), { x, y: top - 30.5, size: 8.8, font: c.font, color: MUTED });
+  c.page.drawText(fit(payerAddress(d), c.font, 8.8, w), { x, y: top - 42.5, size: 8.8, font: c.font, color: MUTED });
+  return 42.5;
+}
 
-  // Payment summary: a flat tint panel with the fields the manual asks of the recibo do pagador. The
-  // columns take their natural width and share the rest; the amount sits on the ficha's right column.
-  c.page.drawRectangle({ x: LEFT, y: top - panelH, width: WIDTH, height: panelH, color: b.tint });
-  c.page.drawRectangle({ x: LEFT, y: top - panelH, width: 1.6, height: panelH, color: b.color });
-  // Owner (15/12): nosso número, carteira and agência stay only in the ficha below.
-  const cols = [
-    ...(comp ? [{ label: 'Competência', value: comp, size: 12.5 }] : []),
-    { label: 'Vencimento', value: formatDateBR(d.dueDate), size: 12.5 },
-  ].map((col) => ({ ...col, w: Math.max(c.bold.widthOfTextAtSize(col.label.toUpperCase(), 6.3) + 0.9 * col.label.length, c.bold.widthOfTextAtSize(safe(col.value), col.size)) }));
-  const pad = 6 * MM;
-  const gutter = Math.max(4 * MM, (rx - LEFT - pad - cols.reduce((s, col) => s + col.w, 0)) / cols.length);
-  const valueY = top - panelH + 4.2 * MM;
-  const divider = (x: number) => c.page.drawLine({ start: { x, y: top - 3 * MM }, end: { x, y: top - panelH + 3 * MM }, thickness: 0.6, color: b.rule });
-  let x = LEFT + pad;
-  cols.forEach((col, i) => {
-    if (i > 0) divider(x - gutter / 2);
-    eyebrow(c, col.label, x, top - 5.2 * MM, MUTED);
-    c.page.drawText(fit(col.value, c.bold, col.size, col.w), { x, y: valueY, size: col.size, font: c.bold, color: TEXT });
-    x += col.w + gutter;
-  });
-  divider(rx);
-  eyebrow(c, 'Valor do documento', RIGHT - 4 * MM, top - 5.2 * MM, MUTED, 'right');
-  textRight(c, formatBRL(d.amount), RIGHT - 4 * MM, valueY, 17, c.bold, b.color);
-  top -= panelH + gap[2]!;
-
-  // Services: header, hairline rows, total. Rows tighten when the list is long.
-  eyebrow(c, 'Descrição dos serviços', LEFT, top, b.color);
-  eyebrow(c, 'Valor', RIGHT, top, b.color, 'right');
-  top -= 6;
-  hline(c, top, TEXT, 0.8);
+/** Services table with total; `strip` puts the column heads in a rounded tint strip. Returns the height used. */
+function drawServices(c: Ctx, d: BoletoPdfData, top: number, rowH: number, totalX: number, strip = false) {
+  const b = c.brand!;
+  const start = top;
+  const items = d.items.slice(0, 10);
+  if (strip) {
+    const h = SERVICES_HEAD_STRIP;
+    roundRect(c, LEFT, top - h, WIDTH, h, 2.4 * MM, { color: b.tint });
+    const y = top - h / 2 - 3;
+    const pad = 3.6 * MM;
+    section(c, 'Descrição dos serviços', LEFT + pad, y, b.color);
+    section(c, 'Valor', RIGHT - pad, y, b.color, 'right');
+    top -= h;
+  } else {
+    section(c, 'Descrição dos serviços', LEFT, top, b.color);
+    section(c, 'Valor', RIGHT, top, b.color, 'right');
+    top -= 6;
+    hline(c, top, TEXT, 0.8);
+  }
+  const inset = strip ? 3.6 * MM : 0;
   items.forEach((it, i) => {
-    const y = top - rowH / 2 - 3.2;
-    c.page.drawText(fit(it.description, c.font, 9.5, rx - LEFT - 6 * MM), { x: LEFT, y, size: 9.5, font: c.font, color: TEXT });
-    textRight(c, formatBRL(it.amount), RIGHT, y, 9.5, c.font, TEXT);
+    const y = top - rowH / 2 - 3.4;
+    c.page.drawText(fit(it.description, c.font, 10, totalX - LEFT - 6 * MM), { x: LEFT + inset, y, size: 10, font: c.font, color: TEXT });
+    textRight(c, formatBRL(it.amount), RIGHT - inset, y, 10, c.font, TEXT);
     top -= rowH;
     if (i < items.length - 1) hline(c, top, HAIRLINE, 0.5);
   });
-  hline(c, top, TEXT, 0.8, rx, RIGHT);
-  c.page.drawText('Total', { x: rx, y: top - 17, size: 9.5, font: c.bold, color: TEXT });
-  textRight(c, formatBRL(d.amount), RIGHT, top - 17.5, 12.5, c.bold, TEXT);
-  top -= 26 + gap[3]!;
+  hline(c, top, TEXT, 0.8, totalX, RIGHT);
+  c.page.drawText('Total', { x: totalX + inset, y: top - 17.5, size: 10, font: c.bold, color: TEXT });
+  textRight(c, formatBRL(d.amount), RIGHT - inset, top - 18, 13, c.bold, TEXT);
+  top -= 25;
+  return start - top;
+}
+const SERVICES_HEAD_STRIP = 7.5 * MM;
+const SERVICES_FIXED = 6 + 25;
 
-  // Observations.
-  if (noteLines.length) {
-    eyebrow(c, 'Observações', LEFT, top, b.color);
-    top -= 14;
-    noteLines.forEach((n) => {
-      c.page.drawText(n, { x: LEFT, y: top, size: 8.3, font: c.font, color: TEXT });
-      top -= 11.5;
-    });
+function notesOf(c: Ctx, d: BoletoPdfData) {
+  const comp = competenceOf(d.reference);
+  const notes = [...(comp ? [`Fatura referente aos serviços contábeis de ${comp}.`] : []), ...boletoInstructions(d)];
+  return notes.flatMap((n) => wrap(n, c.font, 8.8, WIDTH));
+}
+const notesHeight = (lines: string[]) => (lines.length ? 15 + (lines.length - 1) * 12.5 : 0);
+
+function drawNotes(c: Ctx, lines: string[], top: number) {
+  if (!lines.length) return;
+  section(c, 'Observações', LEFT, top, c.brand!.color);
+  top -= 15;
+  for (const n of lines) {
+    c.page.drawText(n, { x: LEFT, y: top, size: 8.8, font: c.font, color: TEXT });
+    top -= 12.5;
   }
+}
 
-  // Footer band closing the invoice, right above the cut line: the contacts, centred.
-  const bandH = 9 * MM;
-  const bandY = CUT_Y + 5 * MM;
-  c.page.drawRectangle({ x: LEFT, y: bandY, width: WIDTH, height: bandH, color: b.tint });
-  hline(c, bandY + bandH, b.color, 1.2);
-  const mid = bandY + bandH / 2;
-  const ICON = 11; // icon box, pt
-  const contacts = [
-    ...(b.phone ? [{ icon: 'whatsapp' as const, text: formatPhone(b.phone) }] : []),
-    ...(b.email ? [{ icon: 'mail' as const, text: b.email }] : []),
-    ...(b.instagram ? [{ icon: 'instagram' as const, text: b.instagram }] : []),
-  ].map((k) => ({ ...k, text: safe(k.text), w: ICON + 5 + c.font.widthOfTextAtSize(safe(k.text), 9) }));
+/**
+ * Vertical rhythm: fixed blocks, `n` service rows and gaps. Rows grow from 15 to `maxRow` pt first,
+ * then the gaps share what is left (each up to `maxGap`); a long invoice squeezes rows then gaps.
+ */
+function rhythm(avail: number, fixed: number, n: number, base: number[], maxRow: number, maxGap: number) {
+  const baseSum = base.reduce((s, g) => s + g, 0);
+  const rowH = Math.max(13, Math.min(maxRow, (avail - fixed - baseSum) / Math.max(1, n)));
+  const spare = avail - fixed - baseSum - rowH * n;
+  const live = base.filter((g) => g > 0).length || 1;
+  const extra = spare > 0 ? Math.min(maxGap, spare / live) : 0;
+  const squeeze = spare < 0 ? Math.max(0.3, (avail - fixed - rowH * n) / baseSum) : 1;
+  return { rowH, gaps: base.map((g) => (g ? g * squeeze + extra : 0)) };
+}
+
+type ContactIcon = 'whatsapp' | 'mail' | 'instagram';
+function contactsOf(c: Ctx, size: number, icon: number) {
+  const b = c.brand!;
+  return [
+    ...(b.phone ? [{ icon: 'whatsapp' as ContactIcon, text: formatPhone(b.phone) }] : []),
+    ...(b.email ? [{ icon: 'mail' as ContactIcon, text: b.email }] : []),
+    ...(b.instagram ? [{ icon: 'instagram' as ContactIcon, text: b.instagram }] : []),
+  ].map((k) => ({ ...k, text: safe(k.text), w: icon + 5 + c.font.widthOfTextAtSize(safe(k.text), size) }));
+}
+
+function drawContactIcon(c: Ctx, kind: ContactIcon, x: number, mid: number, icon: number, color: RGB) {
+  const s = icon / 24;
+  const iy = mid + icon / 2;
+  if (kind === 'whatsapp') c.page.drawSvgPath(ICON_WHATSAPP, { x, y: iy, scale: s, color });
+  else if (kind === 'mail') c.page.drawSvgPath(ICON_MAIL, { x, y: iy, scale: s, color });
+  else {
+    c.page.drawSvgPath(ICON_INSTAGRAM_FRAME, { x, y: iy, scale: s, borderColor: color, borderWidth: 1.1 });
+    c.page.drawCircle({ x: x + 12 * s, y: iy - 12 * s, size: 4.8 * s, borderColor: color, borderWidth: 1.1 });
+    c.page.drawCircle({ x: x + 17.6 * s, y: iy - 6.4 * s, size: 1.5 * s, color });
+  }
+}
+
+/** Contacts centred on `mid` across the content width. */
+function drawContacts(c: Ctx, mid: number, color: RGB, x0 = LEFT, w = WIDTH) {
+  const ICON = 11;
+  const size = 9;
+  const items = contactsOf(c, size, ICON);
   const spacing = 10 * MM;
-  const total = contacts.reduce((sum, k) => sum + k.w, 0) + spacing * Math.max(0, contacts.length - 1);
-  let cx = LEFT + (WIDTH - total) / 2;
-  for (const k of contacts) {
-    const s = ICON / 24;
-    const iy = mid + ICON / 2;
-    if (k.icon === 'whatsapp') c.page.drawSvgPath(ICON_WHATSAPP, { x: cx, y: iy, scale: s, color: b.color });
-    else if (k.icon === 'mail') c.page.drawSvgPath(ICON_MAIL, { x: cx, y: iy, scale: s, color: b.color });
-    else {
-      // Instagram: rounded square, lens and flash, drawn in the brand colour.
-      c.page.drawSvgPath(ICON_INSTAGRAM_FRAME, { x: cx, y: iy, scale: s, borderColor: b.color, borderWidth: 1.1 });
-      c.page.drawCircle({ x: cx + 12 * s, y: iy - 12 * s, size: 4.8 * s, borderColor: b.color, borderWidth: 1.1 });
-      c.page.drawCircle({ x: cx + 17.6 * s, y: iy - 6.4 * s, size: 1.5 * s, color: b.color });
-    }
-    c.page.drawText(k.text, { x: cx + ICON + 5, y: mid - 3.2, size: 9, font: c.font, color: TEXT });
+  const total = items.reduce((s, k) => s + k.w, 0) + spacing * Math.max(0, items.length - 1);
+  let cx = x0 + (w - total) / 2;
+  for (const k of items) {
+    drawContactIcon(c, k.icon, cx, mid, ICON, color);
+    c.page.drawText(k.text, { x: cx + ICON + 5, y: mid - 3.2, size, font: c.font, color: TEXT });
     cx += k.w + spacing;
   }
+}
+
+/**
+ * Option A, "fichas": the client on the left and, beside it, three rounded tiles sized to their
+ * content (competência, vencimento, and the valor in solid brand colour). No full-width band.
+ */
+function drawInvoice(c: Ctx, d: BoletoPdfData, _nn: string, _agency: string) {
+  const b = c.brand!;
+  const comp = competenceOf(d.reference);
+  const top0 = PAGE_H - 12 * MM;
+  const radius = 2.4 * MM;
+
+  // Header: logo left; document type, number and issue date right.
+  const logoH = drawLogo(c, d, top0);
+  section(c, 'Fatura de serviços', RIGHT, top0 - 8, b.color, 'right');
+  textRight(c, `Nº ${d.documentNumber}`, RIGHT, top0 - 27, 18, c.bold, TEXT);
+  label(c, `Emitida em ${formatDateBR(d.issueDate)}`, RIGHT, top0 - 38.5, MUTED, 'right', 8.5);
+  let top = top0 - logoH - 6 * MM;
+  hline(c, top, HAIRLINE, 0.6);
+
+  const lines = notesOf(c, d);
+  const items = d.items.slice(0, 10);
+  const footerTop = CUT_Y + 5 * MM + 9 * MM;
+  const tileH = 52;
+  const fixed = tileH + SERVICES_FIXED - 6 + SERVICES_HEAD_STRIP + notesHeight(lines);
+  const { rowH, gaps } = rhythm(top - footerTop, fixed, items.length, [7 * MM, 9 * MM, lines.length ? 9 * MM : 0, 7 * MM], 26, 16 * MM);
+
+  // Tiles, right-aligned; their top meets the cap height of "Faturado para".
+  top -= gaps[0]!;
+  const tileTop = top + 6.2;
+  const pad = 3.6 * MM;
+  const tiles = [
+    ...(comp ? [{ label: 'Competência', value: comp, size: 14, solid: false }] : []),
+    { label: 'Vencimento', value: formatDateBR(d.dueDate), size: 14, solid: false },
+    { label: 'Valor do documento', value: formatBRL(d.amount), size: 18, solid: true },
+  ].map((t) => ({ ...t, w: Math.max(c.font.widthOfTextAtSize(t.label, 7.5), c.bold.widthOfTextAtSize(safe(t.value), t.size)) + 2 * pad }));
+  const gutter = 2 * MM;
+  const tilesW = tiles.reduce((s, t) => s + t.w, 0) + gutter * (tiles.length - 1);
+  let x = RIGHT - tilesW;
+  for (const t of tiles) {
+    roundRect(c, x, tileTop - tileH, t.w, tileH, radius, { color: t.solid ? b.color : b.tint });
+    c.page.drawText(safe(t.label), { x: x + pad, y: tileTop - 17, size: 7.5, font: c.font, color: t.solid ? WHITE : MUTED, opacity: t.solid ? 0.82 : 1 });
+    c.page.drawText(safe(t.value), { x: x + pad, y: tileTop - tileH + 13, size: t.size, font: c.bold, color: t.solid ? WHITE : TEXT });
+    x += t.w + gutter;
+  }
+
+  // Client: whatever width the tiles leave.
+  drawClient(c, d, LEFT, top, RIGHT - tilesW - 8 * MM - LEFT);
+  top = tileTop - tileH - gaps[1]!;
+
+  // Services, observations.
+  top -= drawServices(c, d, top, rowH, RIGHT - RIGHT_COL, true) + gaps[2]!;
+  drawNotes(c, lines, top);
+
+  // Footer: a rounded tint band with the contacts, right above the cut line.
+  const bandH = 9 * MM;
+  const bandY = CUT_Y + 5 * MM;
+  roundRect(c, LEFT, bandY, WIDTH, bandH, radius, { color: b.tint });
+  drawContacts(c, bandY + bandH / 2, b.color);
 }
 
 function drawRecibo(

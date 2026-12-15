@@ -4,12 +4,15 @@
  * the payer's current registration.
  */
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { boletoFiles, boletoItems, boletos, billingSettings, offices } from '../../db/schema';
+import { boletoFiles, boletoItems, boletos, billingSettings, offices, transactions } from '../../db/schema';
 import { NotFoundError, ValidationError } from '../../lib/errors';
-import { buildBoletosPdf, type BoletoPdfData } from './boleto-pdf';
-import { loadPayers, officeCompanyName, testBoletos, type BoletoCtx } from './service';
+import { buildBoletosPdf, type BoletoBrand, type BoletoPdfData } from './boleto-pdf';
+import { loadPayers, type BoletoCtx } from './service';
 
 const OPEN = ['sent', 'registered'] as const;
+const referenceOf = (competence: string | null) => (competence ? `REF ${competence.slice(5, 7)}/${competence.slice(0, 4)}` : null);
+/** Blue of the Efficio logo (owner, 15/12/2026). */
+const BRAND_COLOR = '#004AAD';
 const safeName = (v: string) => v.replace(/[^A-Za-z0-9._-]/g, '_');
 
 export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | { fileId: string }): Promise<{ name: string; pdf: Uint8Array }> {
@@ -40,8 +43,9 @@ export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | 
 
   const ids = rows.map((b) => b.id);
   const items = await ctx.db
-    .select({ boletoId: boletoItems.boletoId, description: boletoItems.description, amount: boletoItems.amount })
+    .select({ boletoId: boletoItems.boletoId, description: boletoItems.description, amount: boletoItems.amount, competence: transactions.feeCompetence })
     .from(boletoItems)
+    .leftJoin(transactions, and(eq(transactions.workspaceId, boletoItems.workspaceId), eq(transactions.id, boletoItems.transactionId)))
     .where(and(eq(boletoItems.workspaceId, ctx.workspaceId), inArray(boletoItems.boletoId, ids), eq(boletoItems.active, true)))
     .orderBy(asc(boletoItems.description));
   const remessaIds = [...new Set(rows.map((b) => b.remessaId).filter((v): v is string => Boolean(v)))];
@@ -52,7 +56,26 @@ export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | 
         .where(and(eq(boletoFiles.workspaceId, ctx.workspaceId), inArray(boletoFiles.id, remessaIds)))
     : [];
   const issueOf = new Map(files.map((f) => [f.id, (typeof f.summary?.date === 'string' ? f.summary.date : f.createdAt.toISOString().slice(0, 10))]));
-  const [office] = await ctx.db.select({ legalName: offices.legalName, document: offices.document }).from(offices).where(eq(offices.workspaceId, ctx.workspaceId));
+  const [office] = await ctx.db
+    .select({
+      legalName: offices.legalName,
+      document: offices.document,
+      logo: offices.logo,
+      logoType: offices.logoType,
+      phone: offices.phone,
+      email: offices.email,
+      instagram: offices.instagram,
+    })
+    .from(offices)
+    .where(eq(offices.workspaceId, ctx.workspaceId));
+  // The office invoice above the ficha (owner, 15/12/2026): logo and contacts from Parâmetros.
+  const brand: BoletoBrand = {
+    logo: office?.logo && office.logoType ? { bytes: new Uint8Array(office.logo), type: office.logoType } : null,
+    color: BRAND_COLOR,
+    phone: office?.phone ?? null,
+    email: office?.email ?? null,
+    instagram: office?.instagram ?? null,
+  };
   const payers = await loadPayers(ctx, [...new Set(rows.map((b) => b.clientId))]);
 
   const data: BoletoPdfData[] = rows.map((b) => {
@@ -74,36 +97,10 @@ export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | 
       interestMonthlyBps: settings.interestMonthlyBps,
       payer: { name: payer?.name ?? '', document: payer?.document ?? '', address: payer?.address ?? '', zipCode: payer?.zipCode ?? '' },
       items: items.filter((i) => i.boletoId === b.id).map((i) => ({ description: i.description, amount: i.amount })),
+      // Competência of the fee in the boleto (as the remessa's "REF MM/AAAA").
+      reference: referenceOf(items.find((i) => i.boletoId === b.id && i.competence)?.competence ?? null),
     };
   });
-  return { name, pdf: await buildBoletosPdf(data) };
+  return { name, pdf: await buildBoletosPdf(data, brand) };
 }
 
-/** The PDF of the homologation file (.TST): the same 10 fictitious boletos, nothing saved. */
-export async function buildTestPdf(ctx: BoletoCtx): Promise<{ name: string; pdf: Uint8Array }> {
-  const [settings] = await ctx.db.select().from(billingSettings).where(eq(billingSettings.workspaceId, ctx.workspaceId)).limit(1);
-  if (!settings) throw new ValidationError('Configure a cobrança em Configurações › Cobrança');
-  const [office] = await ctx.db.select({ document: offices.document }).from(offices).where(eq(offices.workspaceId, ctx.workspaceId));
-  const name = await officeCompanyName(ctx);
-  const data: BoletoPdfData[] = testBoletos(ctx.today).map((b) => ({
-    beneficiary: { name, document: office?.document ?? '' },
-    agency: settings.agency,
-    agencyDv: settings.agencyDv,
-    account: settings.account,
-    accountDv: settings.accountDv,
-    carteira: settings.carteira,
-    nossoNumero: b.nossoNumero,
-    documentNumber: b.documentNumber,
-    issueDate: b.issueDate,
-    dueDate: b.dueDate,
-    amount: b.amount,
-    discount: null,
-    fineBps: settings.fineBps,
-    interestMonthlyBps: settings.interestMonthlyBps,
-    payer: { name: b.payer.name, document: b.payer.document, address: b.payer.address, zipCode: b.payer.zipCode },
-    items: [{ description: 'Honorários teste', amount: b.amount }],
-    reference: 'TESTE',
-  }));
-  const [, m = '', d = ''] = ctx.today.split('-');
-  return { name: `boletos-teste-CB${d}${m}01.pdf`, pdf: await buildBoletosPdf(data) };
-}

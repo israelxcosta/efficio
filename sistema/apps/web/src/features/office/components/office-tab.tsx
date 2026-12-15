@@ -65,6 +65,7 @@ function defaults(o?: Office | null): FormIn {
     phone: o?.phone ? formatPhone(o.phone) : '',
     email: o?.email ?? '',
     website: o?.website ?? '',
+    instagram: o?.instagram ? `@${o.instagram}` : '',
     responsibleName: o?.responsibleName ?? '',
     responsibleDocument: o?.responsibleDocument ? formatCPF(o.responsibleDocument) : '',
     responsibleEmail: o?.responsibleEmail ?? '',
@@ -254,7 +255,7 @@ function OfficeForm({ office }: { office: Office }) {
 
         <section className="flex flex-col gap-3">
           <h3 className={group}>Contato</h3>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Field label="Telefone" error={e.phone?.message}>
               {masked('phone', formatPhone, { placeholder: '(00) 0000-0000', inputMode: 'tel' })}
             </Field>
@@ -263,6 +264,9 @@ function OfficeForm({ office }: { office: Office }) {
             </Field>
             <Field label="Site" error={e.website?.message}>
               <Input {...register('website')} />
+            </Field>
+            <Field label="Instagram" error={e.instagram?.message}>
+              <Input placeholder="@" {...register('instagram')} />
             </Field>
           </div>
         </section>

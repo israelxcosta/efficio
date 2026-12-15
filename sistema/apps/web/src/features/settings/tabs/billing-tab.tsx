@@ -12,7 +12,7 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { useAccounts } from '@/features/accounts/api';
 import { WriteGate } from '@/features/auth/permissions';
 import { bpsToText, parseBps } from '@/features/boletos/logic';
-import { downloadTestFile, downloadTestPdf, useBillingSettings, useSaveBillingSettings } from '@/features/boletos/api';
+import { downloadTestFile, useBillingSettings, useSaveBillingSettings } from '@/features/boletos/api';
 import { ApiRequestError } from '@/lib/api';
 import { toastError } from '@/lib/notify';
 
@@ -71,15 +71,15 @@ function BillingForm({ settings }: { settings: BillingSettings }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
-  const [testing, setTesting] = useState<'file' | 'pdf' | null>(null);
-  async function onTest(kind: 'file' | 'pdf') {
-    setTesting(kind);
+  const [testing, setTesting] = useState(false);
+  async function onTestFile() {
+    setTesting(true);
     try {
-      await (kind === 'file' ? downloadTestFile() : downloadTestPdf());
+      await downloadTestFile();
     } catch (err) {
       toastError(err);
     } finally {
-      setTesting(null);
+      setTesting(false);
     }
   }
 
@@ -167,13 +167,8 @@ function BillingForm({ settings }: { settings: BillingSettings }) {
         </Field>
         <div className="flex items-end justify-end md:col-span-2 xl:col-span-4">
           <WriteGate scope="finance" permission="office">
-            <Button type="button" variant="outline" className="mr-2" loading={testing === 'file'} disabled={testing !== null} onClick={() => void onTest('file')}>
+            <Button type="button" variant="outline" className="mr-2" loading={testing} onClick={onTestFile}>
               Arquivo de teste
-            </Button>
-          </WriteGate>
-          <WriteGate scope="finance" permission="office">
-            <Button type="button" variant="outline" className="mr-2" loading={testing === 'pdf'} disabled={testing !== null} onClick={() => void onTest('pdf')}>
-              PDF de teste
             </Button>
           </WriteGate>
           <WriteGate scope="finance" permission="office">

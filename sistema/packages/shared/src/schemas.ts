@@ -1976,6 +1976,15 @@ export const officeInputSchema = z
     phone: optionalPhone(),
     email: optionalEmail(),
     website: optionalText(300),
+    /** Instagram handle, kept without "@" (a profile URL is accepted). Printed on the boleto. */
+    instagram: z
+      .string()
+      .trim()
+      .max(120)
+      .nullish()
+      .transform((v) => (v ? v.replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/[/?#].*$/, '').replace(/^@/, '') : null))
+      .refine((v) => v === null || /^[A-Za-z0-9._]{1,30}$/.test(v), { message: 'Instagram inválido.' })
+      .transform((v) => v || null),
     responsibleName: optionalText(200),
     /** Signs the contract for the office: personal data, stored encrypted. */
     responsibleDocument: z

@@ -154,6 +154,7 @@ async function toOffice(ctx: Ctx, row: OfficeLight | null): Promise<Office> {
     phone: row?.phone ?? null,
     email: row?.email ?? null,
     website: row?.website ?? null,
+    instagram: row?.instagram ?? null,
     responsibleName: row?.responsibleName ?? null,
     responsibleDocument: plain?.responsibleDocument ?? null,
     responsibleEmail: plain?.responsibleEmail ?? null,

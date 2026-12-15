@@ -2551,6 +2551,7 @@ export const offices = pgTable(
     phone: text(),
     email: text(),
     website: text(),
+    instagram: text(),
     responsibleName: text(),
     /** Encrypted. */
     responsibleDocument: text(),
@@ -2583,6 +2584,7 @@ export const offices = pgTable(
     check('offices_document_chk', sql`${t.document} ~ '^[0-9]{14}$'`),
     check('offices_names_chk', sql`length(${t.legalName}) between 1 and 200 and length(${t.tradeName}) <= 200 and length(${t.responsibleName}) <= 200`),
     check('offices_state_chk', sql`${t.state} ~ '^[A-Z]{2}$'`),
+    check('offices_instagram_chk', sql`${t.instagram} ~ '^[A-Za-z0-9._]{1,30}$'`),
     check('offices_pix_chk', sql`${t.pixKeyType} in ('cnpj', 'cpf', 'email', 'phone', 'random') and (${t.pixKey} is null) = (${t.pixKeyType} is null)`),
     encryptedCheck('offices_responsible_document_chk', t.responsibleDocument, 2000),
     encryptedCheck('offices_responsible_email_chk', t.responsibleEmail, 2000),

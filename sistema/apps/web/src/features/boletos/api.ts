@@ -91,12 +91,6 @@ export async function downloadBoletoFile(id: string, fallbackName: string): Prom
   saveBlob(blob, fileName);
 }
 
-/** The PDF of the homologation file: the same 10 fictitious boletos as the .TST (nothing saved). */
-export async function downloadTestPdf(): Promise<void> {
-  const { blob, fileName } = await apiDownload('/boletos/test-file/pdf', { method: 'POST' }, 'boletos-teste.pdf');
-  saveBlob(blob, fileName);
-}
-
 /** Boleto em PDF (empresa emite): one boleto. */
 export async function downloadBoletoPdf(id: string, nossoNumero: number | string): Promise<void> {
   const { blob, fileName } = await apiDownload(`/boletos/${id}/pdf`, {}, `boleto-${nossoNumero}.pdf`);

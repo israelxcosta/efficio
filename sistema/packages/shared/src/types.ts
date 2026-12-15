@@ -2725,6 +2725,8 @@ export interface Office {
   phone: string | null;
   email: string | null;
   website: string | null;
+  /** Without "@". */
+  instagram: string | null;
   responsibleName: string | null;
   responsibleDocument: string | null;
   responsibleEmail: string | null;
