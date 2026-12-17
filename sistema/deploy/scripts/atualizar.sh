@@ -85,6 +85,13 @@ main() {
   docker image prune -f >/dev/null
   docker builder prune -f --filter until=168h >/dev/null || true
 
+  # Aviso gravado pelo efficio-backup-falhou.service quando um backup agendado falha (some no próximo que der certo).
+  if [[ -e /opt/efficio/BACKUP_FALHOU ]]; then
+    echo "AVISO: o último backup agendado FALHOU (/opt/efficio/BACKUP_FALHOU, $(date -r /opt/efficio/BACKUP_FALHOU '+%d/%m/%Y %H:%M'))."
+    echo "  Veja: journalctl -u efficio-backup --since '2 days ago' --no-pager | tail -30"
+    echo "  Depois de corrigir: sudo systemctl start efficio-backup.service (o aviso some quando o backup der certo)."
+  fi
+
   # O agendamento do backup vive em /etc/systemd (instalado pelo install.sh): avisa quando o pacote traz outro.
   for unidade in efficio-backup.service efficio-backup.timer efficio-backup-falhou.service; do
     if ! cmp -s "$DEPLOY_DIR/systemd/$unidade" "/etc/systemd/system/$unidade" 2>/dev/null; then

@@ -11,10 +11,13 @@
 # 18:30 e 22:30. Leva segundos e roda com prioridade baixa: o sistema não fica lento. Rodar à mão:
 #   /opt/efficio/app/sistema/deploy/scripts/backup.sh
 #   backup.sh --antes-de-atualizar   (chamado pelo atualizar.sh: só o backup; sem migrate nem rclone)
+#   backup.sh --simular-retencao     (só mostra o que a retenção do remoto apagaria; não faz backup)
 set -euo pipefail
 
 ANTES_DE_ATUALIZAR=0
+SIMULAR_RETENCAO=0
 [[ "${1:-}" == "--antes-de-atualizar" ]] && ANTES_DE_ATUALIZAR=1
+[[ "${1:-}" == "--simular-retencao" ]] && SIMULAR_RETENCAO=1
 
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$DEPLOY_DIR/.env"
@@ -33,6 +36,7 @@ BACKUP_DIR="$(ler_env BACKUP_DIR /opt/efficio/backups)"
 PASS_FILE="$(ler_env BACKUP_PASSPHRASE_FILE /opt/efficio/segredos/backup.senha)"
 RCLONE_REMOTE="$(ler_env RCLONE_REMOTE)"
 RCLONE_KEEP_DAYS="$(ler_env RCLONE_KEEP_DAYS 60)"
+RCLONE_KEEP_WEEKLY_DAYS="$(ler_env RCLONE_KEEP_WEEKLY_DAYS 365)"
 BACKUP_PING_URL="$(ler_env BACKUP_PING_URL)"
 MANTER_HORARIOS=18
 MANTER_DIARIOS=14
@@ -40,6 +44,38 @@ MANTER_SEMANAIS=8
 
 [[ -s "$PASS_FILE" ]] || { echo "ERRO: senha de backup ausente em $PASS_FILE" >&2; exit 1; }
 [[ "$RCLONE_KEEP_DAYS" =~ ^[0-9]+$ ]] || { echo "ERRO: RCLONE_KEEP_DAYS deve ser um número" >&2; exit 1; }
+[[ "$RCLONE_KEEP_WEEKLY_DAYS" =~ ^[0-9]+$ ]] || { echo "ERRO: RCLONE_KEEP_WEEKLY_DAYS deve ser um número" >&2; exit 1; }
+
+# Retenção do remoto: apaga só efficio-*.dump.gpg mais velhos que N dias, só nas pastas diarios/ e
+# semanais/ DENTRO da pasta de backups. 0 = não apaga nada. Recusa remoto sem pasta (ex.: "gdrive:"),
+# que apontaria para a raiz do Drive. Nunca derruba o backup: se falhar (ex.: chave sem permissão de
+# apagar), só avisa. RCLONE_DRY_RUN=1 ou --simular-retencao: lista sem apagar.
+retencao_remota() {
+  local pasta="$1" dias="$2" caminho
+  [[ -n "$RCLONE_REMOTE" ]] || return 0
+  (( dias > 0 )) || return 0
+  caminho="${RCLONE_REMOTE#*:}"
+  caminho="${caminho%/}"
+  if [[ "$RCLONE_REMOTE" != *:* || -z "${caminho//\//}" || "$caminho" == "." || "$caminho" == *..* ]]; then
+    echo "AVISO: RCLONE_REMOTE ($RCLONE_REMOTE) não aponta para uma pasta própria; retenção do remoto não aplicada." >&2
+    return 0
+  fi
+  local extra=()
+  if (( SIMULAR_RETENCAO == 1 )) || [[ "$(ler_env RCLONE_DRY_RUN 0)" == "1" ]]; then
+    extra=(--dry-run -v)
+    echo "==> Retenção do remoto (SIMULAÇÃO, nada é apagado): $RCLONE_REMOTE/$pasta, mais velhos que $dias dias"
+  else
+    echo "==> Retenção do remoto: $RCLONE_REMOTE/$pasta, apagando os mais velhos que $dias dias"
+  fi
+  rclone delete "${RCLONE_REMOTE%/}/$pasta" --min-age "${dias}d" --include 'efficio-*.dump.gpg' "${extra[@]}" \
+    || echo "AVISO: a retenção do remoto falhou (a chave do rclone talvez não possa apagar); as cópias de fora não foram limpas." >&2
+}
+
+if (( SIMULAR_RETENCAO == 1 )); then
+  retencao_remota diarios "$RCLONE_KEEP_DAYS"
+  retencao_remota semanais "$RCLONE_KEEP_WEEKLY_DAYS"
+  exit 0
+fi
 
 umask 077
 mkdir -p "$BACKUP_DIR/horarios" "$BACKUP_DIR/diarios" "$BACKUP_DIR/semanais"
@@ -124,9 +160,10 @@ if [[ -n "$RCLONE_REMOTE" ]] && (( ANTES_DE_ATUALIZAR == 0 )) && [[ ! -e "$remot
      && { [[ "$(date +%u)" != "7" ]] || rclone copy "$final" "$RCLONE_REMOTE/semanais/"; }; then
     find "$BACKUP_DIR/diarios" -maxdepth 1 -name '.remoto-*' -delete
     : > "$remoto_hoje"
-    # O servidor só grava no remoto, nunca apaga: quem tomar o servidor não alcança as cópias de fora
-    # (auditoria 13/12/2026). A guarda (diários RCLONE_KEEP_DAYS dias, semanais 1 ano) é uma regra de
-    # ciclo de vida no próprio provedor, com uma chave sem permissão de apagar (ver docs/deploy-hostinger.md).
+    # Retenção do remoto (auditoria 15/12/2026): diários RCLONE_KEEP_DAYS dias, semanais
+    # RCLONE_KEEP_WEEKLY_DAYS (365). Só apaga backups vencidos; ver retencao_remota.
+    retencao_remota diarios "$RCLONE_KEEP_DAYS"
+    retencao_remota semanais "$RCLONE_KEEP_WEEKLY_DAYS"
   else
     echo "ERRO: a cópia para $RCLONE_REMOTE falhou (o backup local está guardado; o próximo tenta de novo)." >&2
     status=1

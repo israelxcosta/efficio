@@ -329,8 +329,17 @@ acesso pode ficar restrito à pasta de backups) ou o OneDrive:
    OneDrive, escolha "OneDrive Personal". Finalize com `y` e `q`.
 4. Teste: `rclone mkdir gdrive:Efficio-backups && rclone lsd gdrive:`.
 5. No `.env`: `RCLONE_REMOTE=gdrive:Efficio-backups`. Rode `sudo systemctl start efficio-backup.service`
-   e confira se o arquivo apareceu no Drive. Cópias com mais de 60 dias são apagadas do Drive
-   (`RCLONE_KEEP_DAYS`); semanais ficam 1 ano.
+   e confira se o arquivo apareceu no Drive. O primeiro backup do dia vai para `diarios/` e, aos
+   domingos, também para `semanais/` do destino.
+6. **Retenção no destino** (feita pelo próprio `backup.sh`, depois de cada cópia que dá certo): apaga
+   do destino só `efficio-*.dump.gpg` com mais de `RCLONE_KEEP_DAYS` dias (padrão 60) em `diarios/` e
+   com mais de `RCLONE_KEEP_WEEKLY_DAYS` dias (padrão 365) em `semanais/`, sempre dentro da pasta do
+   `RCLONE_REMOTE`. O `RCLONE_REMOTE` precisa ter uma pasta (`gdrive:Efficio-backups`); `gdrive:` puro
+   é recusado para nunca apontar para a raiz do Drive. `0` desliga a retenção daquela pasta. Antes de
+   confiar, simule: `./scripts/backup.sh --simular-retencao` (lista o que seria apagado, sem apagar;
+   o mesmo vale com `RCLONE_DRY_RUN=1` no `.env`). Se o apagamento falhar (por exemplo, chave sem
+   permissão de apagar), o backup não é considerado falho: sai um aviso no journal e o destino passa a
+   crescer, então confira o Drive de vez em quando.
 
 Atenção: a autorização do OneDrive dá acesso a **todo** o OneDrive da conta. Se usar o OneDrive,
 prefira uma conta Microsoft só para os backups. Os arquivos saem cifrados; sem a senha dos backups
@@ -360,6 +369,10 @@ ninguém os lê.
 
 - **Backups semanais do painel Hostinger** (do disco inteiro do VPS): mantenha ativos. São uma
   camada a mais, não substituem os diários (são semanais e ficam na própria Hostinger).
+- **Aviso local se o backup falhar**: quando um backup agendado falha, o systemd grava um alerta
+  crítico no journal e cria `/opt/efficio/BACKUP_FALHOU`; o `./scripts/atualizar.sh` mostra um AVISO
+  enquanto esse arquivo existir (ele some sozinho quando um backup dá certo). O aviso só aparece quando
+  você atualiza, então use também o monitor abaixo.
 - **Aviso se o backup falhar** (grátis): crie um "check" diário em healthchecks.io e coloque a URL de
   ping em `BACKUP_PING_URL` no `.env`. Se um dia o backup não rodar, você recebe um e-mail.
 
@@ -376,8 +389,8 @@ vez por ano. Depois de editar o `.env` (`nano .env`), rode `./scripts/atualizar.
 | Senha dos backups | Gere uma nova (`openssl rand -base64 32 \| tr -d '\n'`) no arquivo de `BACKUP_PASSPHRASE_FILE`. Os backups antigos continuam abrindo **só com a senha antiga**: guarde-a no gerenciador de senhas até o último deles vencer (365 dias). |
 | Chave mestra (`ENCRYPTION_MASTER_KEY`) | **Não troque**: ela abre os dados cifrados e os backups. A troca exige recifrar as chaves de cada escritório e ainda não tem ferramenta. Se ela vazar, fale com o suporte técnico antes de qualquer passo. |
 
-O rclone do servidor pode apagar as cópias do Drive. Se o servidor for invadido, o invasor também
-pode. Por isso, use uma conta Google só para os backups e lembre que a lixeira do Drive guarda o que
+O rclone do servidor apaga do Drive as cópias vencidas (item 6 da seção 9.3) e, por isso, quem tomar
+o servidor também pode apagá-las. Por isso, use uma conta Google só para os backups e lembre que a lixeira do Drive guarda o que
 foi apagado por 30 dias. Os backups semanais do painel Hostinger (9.4) ficam fora do alcance do
 servidor.
 

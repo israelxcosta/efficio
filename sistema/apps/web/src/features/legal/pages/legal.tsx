@@ -9,7 +9,7 @@ interface Section {
 
 const TERMS_UPDATED_AT = '20/10/2026';
 /** Onboarding, operators and retention as the system does them (docs/security/privacidade-lgpd-2026-11-19.md). */
-const PRIVACY_UPDATED_AT = '02/12/2026';
+const PRIVACY_UPDATED_AT = '17/12/2026';
 
 const TERMS: Section[] = [
   {
@@ -86,6 +86,8 @@ const PRIVACY: Section[] = [
       'Dados técnicos de segurança: endereço IP truncado (os últimos dígitos são descartados), um resumo do navegador e do aparelho e as datas de acesso das sessões e das ações registradas na auditoria.',
       'Onboarding de clientes: quando o Escritório envia o onboarding, guardamos (cifrados) o nome e o telefone ou e-mail de quem recebeu o link. Cada abertura registra data e hora, o tipo de aparelho, o navegador e o sistema (resumidos) e o IP truncado. Não registramos a localização. Ao confirmar a leitura, guardamos o nome e o CPF informados (cifrados), a data e hora, o IP truncado e o resumo do navegador, para comprovar a ciência das orientações. O link vale pelo prazo definido pelo Escritório (30 dias por padrão, no máximo 90) e pode ser revogado a qualquer momento.',
       'Envio de documentos aos clientes: quando o Escritório envia arquivos por link (e-mail ou WhatsApp), guardamos (cifrados) o nome e o e-mail, telefone ou grupo de WhatsApp de quem recebeu. Cada abertura do link e cada download registram data e hora, o tipo de aparelho, o navegador e o sistema (resumidos) e o IP truncado, como comprovante da entrega. O link vale 30 dias e pode ser revogado a qualquer momento.',
+      'Boletos de cobrança: quando o Escritório gera boletos, o sistema guarda o valor, o vencimento e a situação de cada boleto, o nosso número e os arquivos de remessa e de retorno trocados com o banco. Esses arquivos trazem o nome, o CPF ou CNPJ e o endereço de quem deve pagar (o cliente do Escritório) e são gravados cifrados. O PDF do boleto é gerado na hora, a partir desses registros, e não fica guardado.',
+      'Configuração de cobrança: para emitir os boletos, o Escritório informa o banco, a agência, a conta, o convênio e a carteira, além do logotipo e dos dados de quem recebe. A agência, a conta e o convênio são gravados cifrados, e uma troca desses dados gera um aviso por e-mail aos proprietários do espaço. O sistema não recebe senhas nem acesso à conta bancária do Escritório: os arquivos de remessa são enviados ao banco pelo próprio Escritório.',
       'Registro de e-mails enviados: para acompanhar a entrega e tentar de novo quando um envio falha, cada e-mail do sistema (pendências diárias, envio de documentos, convites e avisos) fica registrado com o tipo, o destinatário e o assunto (cifrados), a data e hora, a situação e o motivo da falha. O conteúdo da mensagem só é guardado (cifrado) enquanto houver uma nova tentativa a fazer. Nos e-mails de segurança, como a redefinição de senha, o endereço fica mascarado e o link nunca é registrado.',
     ],
   },
@@ -118,8 +120,8 @@ const PRIVACY: Section[] = [
   {
     title: '7. Segurança',
     paragraphs: [
-      'Cada espaço é isolado no banco de dados e tem chave de criptografia própria. Dados pessoais e sensíveis (documentos, contatos, CPF/CNPJ, observações) são gravados cifrados com AES-256; a conexão usa TLS (HTTPS); os backups são cifrados.',
-      'Oferecemos verificação em duas etapas, pedimos a senha de novo antes de ações sensíveis (como exportar ou excluir dados), limitamos tentativas de acesso, controlamos as sessões ativas e registramos em auditoria as ações sensíveis. Incidentes de segurança que possam causar risco ou dano relevante são comunicados aos titulares e à ANPD, nos termos do art. 48 da LGPD.',
+      'Cada espaço é isolado no banco de dados e tem chave de criptografia própria. Dados pessoais e sensíveis (documentos, contatos, CPF/CNPJ, observações, arquivos de remessa e retorno de boletos e dados bancários da configuração de cobrança) são gravados cifrados com AES-256; a conexão usa TLS (HTTPS); os backups são cifrados.',
+      'Oferecemos verificação em duas etapas, pedimos a senha de novo antes de ações sensíveis (como exportar ou excluir dados, alterar a configuração de cobrança, gerar remessas ou processar retornos de boletos), limitamos tentativas de acesso, controlamos as sessões ativas e registramos em auditoria as ações sensíveis. Incidentes de segurança que possam causar risco ou dano relevante são comunicados aos titulares e à ANPD, nos termos do art. 48 da LGPD.',
     ],
   },
   {
@@ -127,6 +129,7 @@ const PRIVACY: Section[] = [
     paragraphs: [
       'Pelo tempo do contrato e, depois dele, pelos prazos legais de guarda: em regra, 5 anos para documentos e registros fiscais e contábeis e os prazos trabalhistas e previdenciários aplicáveis, além do necessário para o exercício regular de direitos. Encerrados esses prazos, os dados são excluídos ou anonimizados.',
       'Os acessos aos links de onboarding e os acessos aos links de envio de documentos (aberturas e downloads) são apagados 12 meses depois que o link vence; o envio em si (quem recebeu, quando e quais arquivos) é guardado por 5 anos, como comprovante. O registro de auditoria é guardado por 24 meses. O registro de e-mails enviados é apagado em 90 dias, e o conteúdo guardado para nova tentativa, em até 7 dias. Os registros de acesso a aplicações são guardados por 6 meses (art. 15 do Marco Civil da Internet).',
+      'Boletos, arquivos de remessa e de retorno e a configuração de cobrança são guardados enquanto o espaço existir, por serem registros financeiros do Escritório e comprovantes de cobrança (prazo fiscal de 5 anos); ao excluir o espaço, eles são excluídos junto. Um cliente que tenha boleto não pode ser excluído, apenas inativado, para manter o histórico de cobrança.',
       'Ao excluir um espaço, os dados são removidos e a chave de criptografia do espaço é destruída. As cópias de segurança são cifradas e expiram sozinhas (diárias em até 60 dias e semanais em até 1 ano); até lá, um dado excluído ainda pode existir nelas e só é usado para recuperar o sistema após uma falha. As cópias de documentos no Google Drive do Escritório não são apagadas pelo sistema: um pedido de eliminação também é cumprido pelo Escritório no Drive.',
     ],
   },

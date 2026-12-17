@@ -50,4 +50,8 @@ Pendências que dependem do dono:
 - Política de privacidade: versão genérica publicada em 20/11/2026 (controlador = o Escritório identificado no contrato; canal pelo e-mail de atendimento; Hostinger + Google Drive/OneDrive). Recomendada revisão por advogado.
 - GitHub: marcar os checks `verify`/`audit`/`osv`/`secrets`/`image`/`deploy-kit` como obrigatórios na `main`.
 - Produção: a validação das migrações 0026/0027 é automática no `migrate`; `VACUUM FULL` só se o log mostrar linhas cifradas pelo backfill (docs de deploy, seção 11).
-- Riscos aceitos/documentados: scrypt abaixo do mínimo OWASP (plano de rehash em `lib/password.ts`); 409 no cadastro aberto (desligado em produção); backups retêm dados por até 365 dias.
+- Riscos aceitos/documentados: scrypt abaixo do mínimo OWASP (plano de rehash em `lib/password.ts`); 409 no cadastro aberto (desligado em produção); backups retêm dados por até 365 dias; `pdf-lib` 1.17.1 sem manutenção (ver abaixo).
+
+## Riscos aceitos (auditoria 15/12/2026)
+
+- **I4 — `pdf-lib` 1.17.1 sem manutenção** (último lançamento em 2021; dependências `pako` 1.0.11 e `@pdf-lib/upng` 1.0.1). Usado só no servidor, para gerar o PDF do boleto e do contrato a partir de dados do próprio sistema; não lê PDFs enviados por usuários. Não há versão corrigida para trocar. Mitigações: versão fixada com `integrity` no lockfile e sem scripts de instalação (teste `security-audit-2026-12-15-producao.test.ts`); a única entrada externa que ele decodifica, o logotipo do escritório, passa por limite de bytes e de dimensões (`lib/images.ts`); teto de boletos por PDF e limite de taxa nas rotas de PDF. Reavaliar a cada auditoria (alternativas: `pdfkit`, ou renderizar em outro processo) e se o osv-scanner apontar CVE.

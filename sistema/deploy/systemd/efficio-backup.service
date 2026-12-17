@@ -14,9 +14,29 @@ Group=efficio
 ExecStart=/opt/efficio/app/sistema/deploy/scripts/backup.sh
 Nice=10
 IOSchedulingClass=idle
-# Endurecimento: sem novos privilégios, /usr e /etc somente leitura, /tmp privado.
+# Endurecimento (auditoria 15/12/2026). O backup só precisa de: o socket do Docker (pg_dump roda dentro do
+# contêiner), a rede (rclone), /opt/efficio (backups e aviso), /run/lock (trava com o atualizar.sh) e a
+# configuração do rclone/docker do usuário. O resto do sistema fica somente leitura.
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectSystem=full
+PrivateDevices=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/efficio /run/lock
+ReadWritePaths=-/home/efficio/.config/rclone -/home/efficio/.docker -/home/efficio/.cache/rclone
 ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
