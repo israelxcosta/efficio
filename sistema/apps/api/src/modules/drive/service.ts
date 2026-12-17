@@ -334,11 +334,13 @@ async function copyAttachment(
   try {
     const token = await setup.provider.accessToken(job.refreshToken);
     const keys = job.path.map((_, i) => job.path.slice(0, i + 1).join('/'));
-    // A cached folder the owner deleted (or put in the trash) in the Drive is never used: the
-    // path is searched again by name (a twin left behind is reused) or created.
-    const leaf = job.cached.get(keys[keys.length - 1]!);
+    // A cached folder the owner deleted (or put in the trash) in the Drive is never used: the deepest
+    // cached folder of the path is checked (the month for a known client, the office for a new one;
+    // owner, 17/12/2026: "Google Drive respondeu 404"), and if it is gone the path is searched again
+    // by name (a twin left behind is reused) or created.
+    const deepest = [...keys].reverse().find((k) => job.cached.has(k));
     let stale = false;
-    if (leaf && !(await setup.provider.folderUsable(token, leaf))) {
+    if (deepest && !(await setup.provider.folderUsable(token, job.cached.get(deepest)!))) {
       stale = true;
       for (const key of keys) job.cached.delete(key);
     }

@@ -165,6 +165,33 @@ describe('Google Drive', () => {
     expect((await ana.get('/drive')).body.pending).toBe(0);
   });
 
+  it('the office folder deleted in the Drive: a new client\'s files still go up (owner, 17/12/2026: "respondeu 404")', async () => {
+    const ana = await registerUser(app, 'Ana Dona');
+    await connect(ana);
+    const first = await clientTask(ana);
+    await ana.post(`/tasks/${first}/attachments`, { fileName: 'um.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    await settleOpenFinanceJobs();
+    // The owner deletes the whole office folder (and everything in it) for good.
+    const officeId = [...fake.folders].find(([, f]) => f.parentId === null)![0];
+    for (const [id, f] of [...fake.folders]) if (id === officeId || fake.pathOf(id).startsWith('EFFICIO CONTABILIDADE')) fake.folders.delete(id);
+    // Another client: only the office level is cached, and it no longer exists.
+    const other = await ana.post('/clients', {
+      name: 'Grid Obras e Servicos Ltda',
+      document: cnpj(41_000_002),
+      taxRegime: 'simples_nacional',
+      simplesAnnex: 'III',
+      contractStartDate: '2025-01-10',
+    });
+    expect(other.status, JSON.stringify(other.body)).toBe(201);
+    const second = (await myTask(ana, { title: 'Rescisão', clientId: other.body.id, dueDate: '2026-10-30' })).body.id as string;
+    await ana.post(`/tasks/${second}/attachments`, { fileName: 'termo.pdf', contentType: 'application/pdf', content: PDF_BASE64 });
+    await settleOpenFinanceJobs();
+    const up = [...fake.files].find(([, x]) => x.name === 'termo.pdf');
+    expect(up, 'uploaded').toBeTruthy();
+    expect(fake.pathOf(up![0])).toBe('EFFICIO CONTABILIDADE/Grid Obras e Servicos Ltda/Geral/2026/10 - OUTUBRO/termo.pdf');
+    expect((await ana.get('/drive')).body.pending).toBe(0);
+  });
+
   it('a failure is recorded and retried by the daily job; a revoked grant asks to reconnect', async () => {
     const ana = await registerUser(app, 'Ana Dona');
     await connect(ana);

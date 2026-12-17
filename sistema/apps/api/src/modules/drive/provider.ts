@@ -199,6 +199,7 @@ export class FakeDriveProvider implements DriveProvider {
     await this.wait(); // search request
     for (const [id, f] of this.folders) if (f.name === name && f.parentId === parentId && !this.isTrashed(id)) return id;
     await this.wait(); // creation request
+    if (parentId && !this.folders.has(parentId)) throw new Error('Google Drive respondeu 404'); // as Google does
     const id = `folder-${++this.seq}`;
     this.folders.set(id, { name, parentId });
     return id;
@@ -209,6 +210,7 @@ export class FakeDriveProvider implements DriveProvider {
   }
   async upload(_token: string, file: { name: string; mimeType: string; bytes: Uint8Array; parentId: string }): Promise<string> {
     await this.wait();
+    if (!this.folders.has(file.parentId)) throw new Error('Google Drive respondeu 404');
     if (this.failUploads) throw new Error('Google Drive respondeu 503');
     const id = `file-${++this.seq}`;
     this.files.set(id, file);
