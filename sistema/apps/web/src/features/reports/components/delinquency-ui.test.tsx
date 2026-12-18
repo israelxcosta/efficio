@@ -21,9 +21,12 @@ describe('Carteira por risco', () => {
     expect(html).toContain('2 de 10');
     expect(html).toContain('clientes em risco alto ou crítico');
     expect(html).not.toContain('linearGradient');
-    expect(html).toContain('3 clientes com retrabalho');
-    expect(html).toContain('(4 tarefas em 90 dias)');
-    expect(html).toContain('cerca de 1 em cada 3 mensalidades');
+    expect(html).toContain('Clientes com retrabalho');
+    expect(html).toContain('4 tarefas em 90 dias');
+    expect(html).toContain('Chance média de atraso');
+    expect(html).toContain('29%');
+    // Text in ink: the colour lives on the squares of the bar and of the chips.
+    expect(html).not.toMatch(/text-(danger|success|warning)/);
     // No help subtitle or (i) on the card (owner's rule: no explanatory text).
     expect(html).not.toContain('Score de 12 meses');
     expect(html).not.toContain('Mais informações');
@@ -35,16 +38,16 @@ describe('Carteira por risco', () => {
     const order = ['Crítico', 'Risco alto', 'Atenção', 'Baixo risco'].map((label) => list.indexOf(label));
     expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
     expect(html).toContain('R$ 6.480,00');
-    expect(html).toContain('Transportadora Rota Sul Ltda e Juliana Prado Design · em aberto');
-    expect(html).toContain('nenhum cliente');
+    expect(html).toContain('Transportadora Rota Sul Ltda e Juliana Prado Design');
+    expect(html).toContain('0 clientes');
   });
 
   it('says when nobody has rework and nobody is at risk', () => {
     const calm = [client({ name: 'Só Um' })];
     const html = wrap(<PortfolioRiskCardView clients={calm} probability={0} from="2025-12-01" to="2026-11-10" />);
     expect(html).toContain('0 de 1');
-    expect(html).toContain('Nenhum cliente com retrabalho nos últimos 90 dias');
-    expect(html).toContain('Nenhum atraso no histórico recente');
+    expect(html).toMatch(/Clientes com retrabalho<\/dt><dd[^>]*><span[^>]*>0<\/span><\/dd>/);
+    expect(html).toMatch(/Chance média de atraso<\/dt><dd[^>]*>0%<\/dd>/);
   });
 });
 

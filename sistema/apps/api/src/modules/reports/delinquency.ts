@@ -190,6 +190,9 @@ export async function delinquencyReport(db: DbExecutor, workspaceId: string, q: 
       fineTotal: withFees.reduce((a, f) => a + f.fine, 0),
       ...score,
       rework: clientRework,
+      payments: [...period]
+        .sort((x, y) => x.date.localeCompare(y.date))
+        .map((r) => (!r.paid ? 'openLate' : lateDays(r, now) > 0 ? 'paidLate' : 'onTime')),
       overdue: open.map((r) => ({
         id: r.id,
         description: r.description,
