@@ -738,6 +738,11 @@ export interface ContactSeries {
   count: number;
   incomeValues: number[];
   expenseValues: number[];
+  /** Unpaid receivables / payables of the contact in the range (cents; 0 with `status=paid`). */
+  openIncome: number;
+  openExpense: number;
+  /** Date of the contact's latest entry in the range up to today; null when all are in the future. */
+  lastDate: ISODate | null;
 }
 
 export interface ContactReportResponse {

@@ -197,12 +197,14 @@ export async function contactReport(
       contactId: transactions.contactId,
       type: transactions.type,
       date: transactions.date,
+      paid: transactions.paid,
       amount: sumOf(transactions.amount),
       count: countAll(),
     })
     .from(transactions)
     .where(competenceWhere(workspaceId, q.from, q.to, q.status))
-    .groupBy(transactions.contactId, transactions.type, transactions.date);
+    .groupBy(transactions.contactId, transactions.type, transactions.date, transactions.paid);
+  const now = today();
 
   const contactIds = [...new Set(rows.map((r) => r.contactId).filter((v): v is string => !!v))];
   const names = contactIds.length
@@ -228,15 +230,21 @@ export async function contactReport(
         count: 0,
         incomeValues: empty(),
         expenseValues: empty(),
+        openIncome: 0,
+        openExpense: 0,
+        lastDate: null,
       };
     const i = index.get(periodKey(r.date, q.granularity));
     if (r.type === 'income') {
       item.income += r.amount;
+      if (!r.paid) item.openIncome += r.amount;
       if (i !== undefined) item.incomeValues[i]! += r.amount;
     } else {
       item.expense += r.amount;
+      if (!r.paid) item.openExpense += r.amount;
       if (i !== undefined) item.expenseValues[i]! += r.amount;
     }
+    if (r.date <= now && (!item.lastDate || r.date > item.lastDate)) item.lastDate = r.date;
     item.count += r.count;
     item.net = item.income - item.expense;
     items.set(key, item);
