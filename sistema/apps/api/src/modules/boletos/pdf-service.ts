@@ -8,6 +8,7 @@
  */
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { boletoPdfFileName, MAX_BOLETOS_PER_PDF } from '@effinance/shared';
+import { buildZip, uniqueZipNames, type ZipEntry } from '../../lib/zip';
 import { boletoFiles, boletoItems, boletos, offices, transactions } from '../../db/schema';
 import { isEncrypted } from '../../lib/crypto/field-cipher';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
@@ -30,7 +31,17 @@ function monthlyRateOf(amount: number, perDay: number, current: number): number 
   return current;
 }
 
-export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | { fileId: string }): Promise<{ name: string; pdf: Uint8Array }> {
+export interface BoletoDownload {
+  name: string;
+  contentType: 'application/pdf' | 'application/zip';
+  content: Uint8Array;
+}
+
+/**
+ * One boleto: its PDF. A remessa (owner, 18/12/2026): a ZIP with one PDF per open boleto, each named
+ * RAZAOSOCIAL-COMPETENCIA-VALOR-VENCIMENTO.pdf like the single download.
+ */
+export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | { fileId: string }): Promise<BoletoDownload> {
   let name: string | null = null;
   let rows: (typeof boletos.$inferSelect)[];
   if ('boletoId' in target) {
@@ -56,7 +67,7 @@ export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | 
         `Esta remessa tem mais de ${MAX_BOLETOS_PER_PDF} boletos em aberto: o PDF reúne no máximo ${MAX_BOLETOS_PER_PDF}. Baixe os boletos um a um na aba Boletos.`,
       );
     }
-    name = `boletos-${safeName(file.name.replace(/\.[^.]+$/, ''))}.pdf`;
+    name = `boletos-${safeName(file.name.replace(/\.[^.]+$/, ''))}.zip`;
   }
 
   const settings = await loadBillingRow(ctx.db, ctx.cipher, ctx.workspaceId);
@@ -157,16 +168,17 @@ export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | 
     };
   });
 
-  if (name === null) {
-    // One boleto (owner, 18/12/2026): RAZAOSOCIAL-COMPETENCIA-VALOR-VENCIMENTO.pdf.
-    const one = data[0]!;
-    const b = rows[0]!;
-    name = boletoPdfFileName({
-      payerName: payers.get(b.clientId)?.name ?? one.payer.name,
-      competence: items.find((i) => i.boletoId === b.id && i.competence)?.competence ?? null,
-      amount: one.amount,
-      dueDate: one.dueDate,
+  // RAZAOSOCIAL-COMPETENCIA-VALOR-VENCIMENTO.pdf (owner, 18/12/2026).
+  const fileNameOf = (i: number) =>
+    boletoPdfFileName({
+      payerName: payers.get(rows[i]!.clientId)?.name ?? data[i]!.payer.name,
+      competence: items.find((it) => it.boletoId === rows[i]!.id && it.competence)?.competence ?? null,
+      amount: data[i]!.amount,
+      dueDate: data[i]!.dueDate,
     });
-  }
-  return { name, pdf: await buildBoletosPdf(data, brand) };
+  if (name === null) return { name: fileNameOf(0), contentType: 'application/pdf', content: await buildBoletosPdf(data, brand) };
+  const names = uniqueZipNames(data.map((_, i) => fileNameOf(i)));
+  const entries: ZipEntry[] = [];
+  for (const [i, d] of data.entries()) entries.push({ name: names[i]!, data: await buildBoletosPdf([d], brand) });
+  return { name, contentType: 'application/zip', content: buildZip(entries) };
 }

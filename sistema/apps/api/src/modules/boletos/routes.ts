@@ -29,7 +29,7 @@ import { inTenant, tenantGuards } from '../../lib/tenant-scope';
 import { assertStepUp, type StepUpInput } from '../auth/step-up';
 import { idParams } from '../common/params';
 import { getUserRow } from '../workspaces/service';
-import { boletosPdf } from './pdf-service';
+import { boletosPdf, type BoletoDownload } from './pdf-service';
 import { importRetorno } from './retorno';
 import { buildTestFile, generateRemessa, getBoletoFile, listBoletoFiles, listBoletos, previewBoletos, rejectRemessa, requestCancel, type BoletoCtx } from './service';
 import { BANK_NOTICE_FIELDS, changedSettingsFields, getBillingSettings, saveBillingSettings } from './settings';
@@ -199,13 +199,14 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 
-  const sendPdf = (reply: { header: (k: string, v: string) => typeof reply; send: (b: Buffer) => unknown }, file: { name: string; pdf: Uint8Array }) =>
+  const sendPdf = (reply: { header: (k: string, v: string) => typeof reply; send: (b: Buffer) => unknown }, file: BoletoDownload) =>
     reply
-      .header('Content-Type', 'application/pdf')
+      .header('Content-Type', file.contentType)
       .header('Content-Disposition', `attachment; filename="${headerFileName(file.name)}"`)
-      .send(Buffer.from(file.pdf));
+      .send(Buffer.from(file.content));
 
-  // Boleto em PDF (empresa emite): one boleto, or the open boletos of a remessa (at most MAX_BOLETOS_PER_PDF).
+  // Boleto em PDF (empresa emite): one boleto, or a ZIP with one PDF per open boleto of a remessa (at most
+  // MAX_BOLETOS_PER_PDF).
   // Built on the event loop: a route limit of their own (audit 15/12, M4/PT-05).
   const pdfLimit = { config: rateLimited(app.platform, 30, '1 minute') };
   app.get('/:id/pdf', { ...pdfLimit, schema: { params: idParams } }, async (req, reply) =>

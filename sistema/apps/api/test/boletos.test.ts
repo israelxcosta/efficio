@@ -359,10 +359,27 @@ describe('remessa', () => {
     );
     expect((await PDFDocument.load(single.raw.rawPayload)).getPageCount()).toBe(1);
 
+    // The remessa (owner, 18/12/2026): a ZIP with one PDF per boleto, each with the single download's name.
     const all = await c.get(`/boletos/files/${gen.body.fileId}/pdf`);
     expect(all.status).toBe(200);
-    expect(all.raw.headers['content-disposition']).toBe('attachment; filename="boletos-CB201001.pdf"');
-    expect((await PDFDocument.load(all.raw.rawPayload)).getPageCount()).toBe(keys.length);
+    expect(all.raw.headers['content-type']).toBe('application/zip');
+    expect(all.raw.headers['content-disposition']).toBe('attachment; filename="boletos-CB201001.zip"');
+    const zip = Buffer.from(all.raw.rawPayload);
+    const entries: { name: string; data: Buffer }[] = [];
+    for (let at = 0; zip.readUInt32LE(at) === 0x04034b50; ) {
+      const size = zip.readUInt32LE(at + 18);
+      const nameLen = zip.readUInt16LE(at + 26);
+      const extraLen = zip.readUInt16LE(at + 28);
+      const start = at + 30 + nameLen + extraLen;
+      entries.push({ name: zip.subarray(at + 30, at + 30 + nameLen).toString('utf8'), data: zip.subarray(start, start + size) });
+      at = start + size;
+    }
+    expect(entries).toHaveLength(keys.length);
+    expect(entries.map((e) => e.name)).toContain(`${first.client.name.toUpperCase()}-10.2026-${value}-${dd}.${mm}.${yyyy}.pdf`);
+    for (const e of entries) {
+      expect(e.name).toMatch(/^[^/\\]+-\d{2}\.\d{4}-\d+,\d{2}-\d{2}\.\d{2}\.\d{4}\.pdf$/);
+      expect((await PDFDocument.load(e.data)).getPageCount()).toBe(1);
+    }
 
     const stranger = await registerUser(app, 'Outra PDF');
     expect((await stranger.get(`/boletos/${list[0].id}/pdf`)).status).toBe(404);

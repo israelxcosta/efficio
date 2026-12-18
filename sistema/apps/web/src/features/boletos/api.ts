@@ -99,9 +99,9 @@ export async function downloadBoletoPdf(boleto: Pick<Boleto, 'id' | 'client' | '
   saveBlob(blob, fileName);
 }
 
-/** Every open boleto of a remessa in one PDF (one page each). */
+/** Every open boleto of a remessa: a ZIP with one PDF per boleto (each named like the single download). */
 export async function downloadRemessaPdf(fileId: string, fileName: string): Promise<void> {
-  const res = await apiDownload(`/boletos/files/${fileId}/pdf`, {}, `boletos-${fileName.replace(/\.[^.]+$/, '')}.pdf`);
+  const res = await apiDownload(`/boletos/files/${fileId}/pdf`, {}, `boletos-${fileName.replace(/\.[^.]+$/, '')}.zip`);
   saveBlob(res.blob, res.fileName);
 }
 
