@@ -97,6 +97,8 @@ export interface DeliveryEventView {
   kind: 'opened' | 'downloaded';
   /** The file downloaded (null for an opening, or when the file was removed since). */
   fileName: string | null;
+  /** The file downloaded (null for an opening). Lets the history count how many files were downloaded. */
+  fileId: string | null;
   at: string;
   device: 'mobile' | 'tablet' | 'desktop' | 'unknown';
   browser: string | null;

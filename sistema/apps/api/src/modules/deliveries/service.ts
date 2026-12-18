@@ -98,7 +98,7 @@ export function deliveryMessages(templates: DeliveryTemplates, values: Partial<R
   };
 }
 
-async function fileNames(ctx: Ctx, taskId: string, ids?: readonly string[]): Promise<Map<string, string>> {
+export async function fileNames(ctx: Ctx, taskId: string, ids?: readonly string[]): Promise<Map<string, string>> {
   const rows = await ctx.db
     .select({ id: taskAttachments.id, fileName: taskAttachments.fileName })
     .from(taskAttachments)
@@ -138,6 +138,7 @@ async function toView(ctx: Ctx, row: TaskDeliveryRow, names: Map<string, string>
     events: events.map((e) => ({
       kind: e.kind,
       fileName: e.attachmentId ? (names.get(e.attachmentId) ?? null) : null,
+      fileId: e.attachmentId,
       at: e.at.toISOString(),
       device: e.device,
       browser: e.browser,
@@ -147,7 +148,7 @@ async function toView(ctx: Ctx, row: TaskDeliveryRow, names: Map<string, string>
   };
 }
 
-async function taskRow(ctx: Ctx, taskId: string) {
+export async function taskRow(ctx: Ctx, taskId: string) {
   const [row] = await ctx.db
     .select({
       id: tasks.id,

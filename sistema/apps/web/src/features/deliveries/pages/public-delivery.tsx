@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, apiDownload, saveBlob } from '@/lib/api';
 import { formatDateTime } from '@/lib/datetime';
 import { toastError } from '@/lib/notify';
-import { usePublicDelivery } from '../api';
+import { downloadPublicZip, usePublicDelivery } from '../api';
 
 const INVALID = 'Link inválido ou expirado. Peça um novo envio ao escritório.';
 
@@ -22,7 +22,9 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
     <main className="flex min-h-dvh items-start justify-center bg-bg px-4 py-10 sm:items-center">
       <title>{title}</title>
       <meta name="robots" content="noindex, nofollow" />
-      <div className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8">{children}</div>
+      <div className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8">
+        {children}
+      </div>
     </main>
   );
 }
@@ -31,7 +33,10 @@ function Unavailable({ message }: { message: string }) {
   return (
     <Shell title="Link indisponível">
       <div className="flex flex-col items-center gap-3 text-center">
-        <span className="grid size-12 place-items-center rounded-full bg-surface-muted text-muted" aria-hidden>
+        <span
+          className="grid size-12 place-items-center rounded-full bg-surface-muted text-muted"
+          aria-hidden
+        >
           <LinkIcon className="size-5" />
         </span>
         <h1 className="text-title font-semibold text-fg">Não foi possível abrir o link</h1>
@@ -54,10 +59,22 @@ function Files({ token, data }: { token: string; data: PublicDelivery }) {
     void download(file.id, file.name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params, data.files]);
+  async function downloadAll() {
+    setBusy('all');
+    try {
+      await downloadPublicZip(token, `${data.title}.zip`);
+    } catch (error) {
+      toastError(error);
+    } finally {
+      setBusy(null);
+    }
+  }
   async function download(id: string, name: string) {
     setBusy(id);
     try {
-      const file = await apiDownload(`/public/deliveries/${token}/files/${id}`, {}, name, { silent: true });
+      const file = await apiDownload(`/public/deliveries/${token}/files/${id}`, {}, name, {
+        silent: true,
+      });
       saveBlob(file.blob, file.fileName);
     } catch (error) {
       toastError(error);
@@ -67,31 +84,58 @@ function Files({ token, data }: { token: string; data: PublicDelivery }) {
   }
   return (
     <Shell title={`${data.title} · ${data.officeName}`}>
-      <p className="text-caption font-semibold tracking-wide text-brand-text uppercase">{data.officeName}</p>
+      <p className="text-caption font-semibold tracking-wide text-brand-text uppercase">
+        {data.officeName}
+      </p>
       <h1 className="mt-2 text-title font-semibold text-fg">{data.title}</h1>
       <p className="mt-1 text-body-sm text-muted">
         {data.clientName}
         {data.competence ? ` · ${data.competence}` : ''}
       </p>
       {data.files.length === 0 ? (
-        <p className="mt-6 text-body-sm text-muted">Os arquivos deste envio não estão mais disponíveis.</p>
+        <p className="mt-6 text-body-sm text-muted">
+          Os arquivos deste envio não estão mais disponíveis.
+        </p>
       ) : (
-        <ul className="mt-6 flex flex-col divide-y divide-border rounded-xl border border-border">
-          {data.files.map((f) => (
-            <li key={f.id} className="flex items-center gap-3 px-4 py-3">
-              <FileText className="size-5 shrink-0 text-subtle" aria-hidden />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-body-sm font-medium text-fg">{f.name}</p>
-                <p className="text-caption text-muted">{formatSize(f.sizeBytes)}</p>
-              </div>
-              <Button size="sm" variant="outline" loading={busy === f.id} onClick={() => void download(f.id, f.name)} aria-label={`Baixar ${f.name}`}>
-                <Download /> Baixar
+        <>
+          <div className="mt-6 flex items-center justify-between gap-3">
+            <h2 className="text-body-sm font-semibold text-fg">Arquivos</h2>
+            {data.files.length > 1 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                loading={busy === 'all'}
+                onClick={() => void downloadAll()}
+              >
+                <Download /> Baixar tudo
               </Button>
-            </li>
-          ))}
-        </ul>
+            ) : null}
+          </div>
+          <ul className="mt-2 flex flex-col divide-y divide-border rounded-xl border border-border">
+            {data.files.map((f) => (
+              <li key={f.id} className="flex items-center gap-3 px-4 py-3">
+                <FileText className="size-5 shrink-0 text-subtle" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-body-sm font-medium text-fg">{f.name}</p>
+                  <p className="text-caption text-muted">{formatSize(f.sizeBytes)}</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={busy === f.id}
+                  onClick={() => void download(f.id, f.name)}
+                  aria-label={`Baixar ${f.name}`}
+                >
+                  <Download /> Baixar
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      <p className="mt-5 text-caption text-muted">Disponível até {formatDateTime(data.expiresAt)}</p>
+      <p className="mt-5 text-caption text-muted">
+        Disponível até {formatDateTime(data.expiresAt)}
+      </p>
     </Shell>
   );
 }
@@ -104,7 +148,13 @@ export default function PublicDeliveryPage() {
   if (!valid) return <Unavailable message={INVALID} />;
   if (query.isError) {
     const status = query.error instanceof ApiRequestError ? query.error.status : 0;
-    return <Unavailable message={status === 404 ? query.error.message || INVALID : 'Tente de novo em alguns minutos.'} />;
+    return (
+      <Unavailable
+        message={
+          status === 404 ? query.error.message || INVALID : 'Tente de novo em alguns minutos.'
+        }
+      />
+    );
   }
   if (!query.data) {
     return (
