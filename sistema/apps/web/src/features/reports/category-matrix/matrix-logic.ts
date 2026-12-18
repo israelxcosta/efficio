@@ -198,3 +198,94 @@ export function matrixCsv(m: CategoryMatrix, withShares: boolean): string {
   ];
   return toCsv(head, rows);
 }
+
+// ---------------------------------------------------------------------------
+// Redesign 18/12/2026: neutral table (the peak month in bold), months without movement out of the
+// page, the stacked chart and the ranking of the period.
+// ---------------------------------------------------------------------------
+
+/**
+ * Columns holding the largest value of a row (bold in the table). Nothing when the row has a single
+ * value repeated (a fixed expense: every month is "the largest") or no positive value.
+ */
+export function peakColumns(values: readonly number[]): Set<number> {
+  const positive = values.filter((v) => v > 0);
+  const max = Math.max(0, ...positive);
+  if (max <= 0 || positive.every((v) => v === max)) return new Set();
+  return new Set(values.flatMap((v, i) => (v === max ? [i] : [])));
+}
+
+/**
+ * Index of the first month to show: the leading months without income nor expense are left out of
+ * the page (a badge names them), keeping at least `min` months.
+ */
+export function firstActiveMonth(income: CategoryReportResponse, expense: CategoryReportResponse, min = 4): number {
+  const n = income.periods.length;
+  const first = income.periods.findIndex((_, i) => (income.totals[i] ?? 0) !== 0 || (expense.totals[i] ?? 0) !== 0);
+  if (first < 0) return 0;
+  return Math.max(0, Math.min(first, n - min));
+}
+
+/** The report from period `start` on (periods, values and totals cut alike). */
+export function sliceReport(report: CategoryReportResponse, start: number): CategoryReportResponse {
+  if (start <= 0) return report;
+  const totals = report.totals.slice(start);
+  return {
+    ...report,
+    periods: report.periods.slice(start),
+    totals,
+    total: totals.reduce((a, b) => a + b, 0),
+    series: report.series
+      .map((s) => {
+        const values = s.values.slice(start);
+        return { ...s, values, total: values.reduce((a, b) => a + b, 0) };
+      })
+      .filter((s) => s.total !== 0),
+  };
+}
+
+/** Badge for the months left out: "Jan/26 sem lançamentos", "Jan e Fev/26 …", "Jan a Abr/26 …", "Nov/25 a Fev/26 …". */
+export function emptyMonthsLabel(labels: readonly string[]): string | null {
+  if (labels.length === 0) return null;
+  const first = labels[0]!;
+  const last = labels[labels.length - 1]!;
+  if (labels.length === 1) return `${first} sem lançamentos`;
+  const sameYear = first.slice(-2) === last.slice(-2);
+  const head = sameYear ? first.slice(0, 3) : first;
+  return `${head} ${labels.length === 2 ? 'e' : 'a'} ${last} sem lançamentos`;
+}
+
+export interface RankedCategory {
+  key: string;
+  categoryId: string | null;
+  name: string;
+  total: number;
+  /** Of the period's total, 0..1. */
+  share: number;
+  /** One value per month (the minichart). */
+  values: number[];
+  others: boolean;
+}
+
+/** "Categorias no período": the categories by total, the ones past `max` joined as "Outras". */
+export function rankCategories(report: CategoryReportResponse, max = 8): RankedCategory[] {
+  const sorted = [...report.series].filter((s) => s.total !== 0).sort((a, b) => b.total - a.total);
+  const head = sorted.slice(0, max);
+  const rest = sorted.slice(max);
+  const total = report.total;
+  const rows: RankedCategory[] = head.map((s) => ({
+    key: s.categoryId ?? 'none',
+    categoryId: s.categoryId,
+    name: s.name,
+    total: s.total,
+    share: total > 0 ? s.total / total : 0,
+    values: s.values,
+    others: false,
+  }));
+  if (rest.length) {
+    const values = report.periods.map((_, i) => rest.reduce((a, s) => a + (s.values[i] ?? 0), 0));
+    const sum = values.reduce((a, b) => a + b, 0);
+    rows.push({ key: 'others', categoryId: null, name: 'Outras', total: sum, share: total > 0 ? sum / total : 0, values, others: true });
+  }
+  return rows;
+}

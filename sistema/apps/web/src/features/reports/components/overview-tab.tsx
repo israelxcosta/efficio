@@ -79,12 +79,12 @@ export function OverviewTab({ from, to }: { from: string; to: string }) {
       </MiniStatGroup>
 
       <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="p-5 lg:col-span-7">
+        <Card className="min-w-0 p-5 lg:col-span-7">
           <CardHeader title="Receitas e despesas" action={<Badge size="md">Últimos 6 meses</Badge>} />
           {report.isPending ? <Skeleton className="mt-4 h-72" /> : <TrendChart points={trendPoints(o?.months)} current={to.slice(0, 7)} />}
         </Card>
 
-        <Card className="p-5 lg:col-span-5">
+        <Card className="min-w-0 p-5 lg:col-span-5">
           <CardHeader
             title="Despesas por categoria"
             subtitle={o && o.expense > 0 ? `Total ${formatMoney(o.expense)}` : undefined}

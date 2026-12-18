@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCategoryMatrix, heatOf, matrixColumns, matrixCsv, matrixKpis, subcategoryRows } from './matrix-logic';
+import { buildCategoryMatrix, emptyMonthsLabel, firstActiveMonth, heatOf, matrixColumns, matrixCsv, matrixKpis, peakColumns, rankCategories, sliceReport, subcategoryRows } from './matrix-logic';
 import { EXPENSE, INCOME, PERIODS, report, series, TODAY } from './test-fixtures';
 
 
@@ -62,5 +62,47 @@ describe('evolução por categoria', () => {
     expect(despesas).toMatch(/^"Despesas";"212,03";"";"4113,71";"51,4%"/);
     // A negative amount stays a number (only formulas are neutralised).
     expect(csv).toContain('"Resultado";"-212,03";"";"3886,29"');
+  });
+});
+
+describe('redesign 18/12/2026', () => {
+  it('peak columns: the largest month, ties included; none when every month is the same', () => {
+    expect([...peakColumns([590, 590, 770, 770])]).toEqual([2, 3]);
+    expect([...peakColumns([9100, 9100, 9100])]).toEqual([]);
+    expect([...peakColumns([0, 0, 3174])]).toEqual([]);
+    expect([...peakColumns([0, 0, 0])]).toEqual([]);
+    expect([...peakColumns([-5, 10, 0, 4])]).toEqual([1]);
+  });
+
+  it('leaves the leading months without movement out, keeping at least 4', () => {
+    const empty = report('income', [series('svc', 'Serviços', [0, 0, 0])]);
+    expect(firstActiveMonth(INCOME, EXPENSE)).toBe(0);
+    expect(firstActiveMonth(INCOME, EXPENSE, 1)).toBe(0);
+    expect(firstActiveMonth(INCOME, report('expense', [series('a', 'A', [0, 0, 5])]), 1)).toBe(1);
+    expect(firstActiveMonth(empty, { ...empty, type: 'expense' }, 1)).toBe(0);
+    const cut = sliceReport(EXPENSE, 1);
+    expect(cut.periods.map((p) => p.key)).toEqual(['2026-11', '2026-12']);
+    expect(cut.totals).toEqual([411371, 447384]);
+    expect(cut.total).toBe(858755);
+    expect(cut.series.find((s) => s.name === 'Moradia')!.total).toBe(499610);
+  });
+
+  it('names the months left out', () => {
+    expect(emptyMonthsLabel([])).toBeNull();
+    expect(emptyMonthsLabel(['Jan/26'])).toBe('Jan/26 sem lançamentos');
+    expect(emptyMonthsLabel(['Jan/26', 'Fev/26'])).toBe('Jan e Fev/26 sem lançamentos');
+    expect(emptyMonthsLabel(['Jan/26', 'Fev/26', 'Mar/26'])).toBe('Jan a Mar/26 sem lançamentos');
+    expect(emptyMonthsLabel(['Nov/25', 'Dez/25', 'Jan/26'])).toBe('Nov/25 a Jan/26 sem lançamentos');
+  });
+
+  it('ranks the categories of the period and joins the tail as "Outras"', () => {
+    const rows = rankCategories(EXPENSE, 2);
+    expect(rows.map((r) => [r.name, r.total])).toEqual([
+      ['Moradia', 520813],
+      ['Financeiro', 289145],
+      ['Outras', 70000],
+    ]);
+    expect(rows[2]!.values).toEqual([0, 35000, 35000]);
+    expect(rows.reduce((a, r) => a + r.share, 0)).toBeCloseTo(1);
   });
 });
