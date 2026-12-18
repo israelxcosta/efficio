@@ -89,6 +89,12 @@
   --app-chart-neutral: #caced4;
   --app-chart-neutral-strong: #868c99;
   --app-chart-grid: #e7e9ee;
+  /* Zero line of a value axis (a step stronger than the grid) and the highlighted-month band. */
+  --app-chart-zero: #c9cdd4;
+  --app-chart-highlight: var(--app-surface-muted);
+  /* Trend triangles: a good change (green) and a bad one (strong pastel red). */
+  --app-chart-mark-up: var(--app-success);
+  --app-chart-mark-down: var(--app-chart-red-strong);
   /* Ordered data series (e.g. fixed / installments / variable). */
   --app-chart-1: var(--app-chart-blue-1);
   --app-chart-2: var(--app-chart-blue-3);
@@ -190,6 +196,7 @@
   --app-chart-neutral: #53555a;
   --app-chart-neutral-strong: #7c8089;
   --app-chart-grid: #3b3b3b;
+  --app-chart-zero: #4c4c4b;
 
   --app-hero-from: #323232;
   --app-hero-via: #323232;
@@ -585,5 +592,13 @@ html:root > body {
  * solid card). Figures and words keep the ink of the rest of the page, red and amber included.
  */
 .calm-text :is(.text-danger, .text-warning) {
+  color: var(--app-fg);
+}
+
+/*
+ * Reports (Relatórios): report text is never coloured, green included. Colour stays on bars, lines,
+ * the ▲▼ triangles (`TrendMark`) and the squares (`NegativeMark`, `Swatch`).
+ */
+.calm-report :is(.text-danger, .text-warning, .text-success) {
   color: var(--app-fg);
 }

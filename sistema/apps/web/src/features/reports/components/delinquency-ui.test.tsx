@@ -24,7 +24,9 @@ describe('Carteira por risco', () => {
     expect(html).toContain('3 clientes com retrabalho');
     expect(html).toContain('(4 tarefas em 90 dias)');
     expect(html).toContain('cerca de 1 em cada 3 mensalidades');
-    expect(html).toContain('Score de 12 meses · vencimentos de 01/12/2025 a 10/11/2026');
+    // No help subtitle or (i) on the card (owner's rule: no explanatory text).
+    expect(html).not.toContain('Score de 12 meses');
+    expect(html).not.toContain('Mais informações');
   });
 
   it('lists the bands from the worst, with the open amount of each', () => {

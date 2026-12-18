@@ -8,6 +8,7 @@ import {
   projectionTiles,
   rankDebtors,
   sparkPath,
+  spreadLabels,
   stackSegments,
   summarizeProjection,
   trimLeadingEmpty,
@@ -15,12 +16,14 @@ import {
 } from './chart-scale';
 
 describe('chart sizing', () => {
-  it('sizes the Y gutter from the longest label (28–76px)', () => {
+  it('sizes the Y gutter from the longest label (28–96px)', () => {
+    const w = (chars: number) => Math.round(chars * 6.5) + 14;
     expect(yAxisWidth([0])).toBe(28);
-    expect(yAxisWidth([1_500_000])).toBe(3 * 6 + 12); // "15k"
-    expect(yAxisWidth([1_234_500_000])).toBe(5 * 6 + 12); // "12,3M"
-    expect(yAxisWidth([1_234_500_000, -1])).toBe(6 * 6 + 12); // "-12,3M" once values go negative
-    expect(yAxisWidth([1], () => 'x'.repeat(40))).toBe(76);
+    expect(yAxisWidth([1_500_000])).toBe(w(9)); // "R$ 15 mil"
+    expect(yAxisWidth([0, 1_000_000, 2_000_000])).toBe(w(9)); // the longest tick wins
+    expect(yAxisWidth([-2_500_000, 0, 2_500_000])).toBe(w(10)); // "−R$ 25 mil"
+    expect(yAxisWidth([-1_250_000, 1_250_000])).toBe(w(12)); // "−R$ 12,5 mil"
+    expect(yAxisWidth([1], () => 'x'.repeat(40))).toBe(96);
   });
 
   it('fits the donut center number in the hole (12–20px)', () => {
@@ -192,5 +195,26 @@ describe('projectionTiles', () => {
 
   it('shows only the milestones without a worst day', () => {
     expect(projectionTiles({ ...base, worst: null }).map((t) => t.key)).toEqual([30, 60, 90]);
+  });
+});
+
+describe('direct labels', () => {
+  it('keeps labels that do not collide where they want to be', () => {
+    expect(spreadLabels([10, 50, 90], 14)).toEqual([10, 50, 90]);
+  });
+
+  it('pushes colliding labels apart around their mean, in input order', () => {
+    expect(spreadLabels([100, 104], 14)).toEqual([95, 109]);
+    expect(spreadLabels([104, 100], 14)).toEqual([109, 95]);
+    expect(spreadLabels([50, 50, 50], 10)).toEqual([40, 50, 60]);
+  });
+
+  it('merges chains of collisions and stays inside the plot', () => {
+    const ys = spreadLabels([0, 5, 10, 200], 14, 6, 300);
+    expect(ys[0]).toBe(6);
+    expect(ys[1]! - ys[0]!).toBeCloseTo(14);
+    expect(ys[2]! - ys[1]!).toBeCloseTo(14);
+    expect(ys[3]).toBe(200);
+    expect(spreadLabels([298, 299], 14, 0, 300)).toEqual([286, 300]);
   });
 });

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Layers } from 'lucide-react';
 import { formatBRL, type CategoryType, type Granularity } from '@effinance/shared';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -8,7 +8,8 @@ import { ErrorState } from '@/components/ui/misc';
 import { MetricStrip } from '@/components/ui/metric-strip';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Skeleton } from '@/components/ui/skeleton';
-import { axisProps, moneyAxisFormatter, MoneyTooltip, OTHERS_COLOR, SERIES_PALETTE } from '@/components/charts/chart-utils';
+import { axisProps, formatMoney, gridProps, moneyAxisFormatter, MoneyTooltip, NegativeMark, OTHERS_COLOR, periodAxisProps, SERIES_PALETTE, Swatch, zeroLineProps } from '@/components/charts/chart-utils';
+import { niceDomain, yAxisWidth } from '@/components/charts/chart-scale';
 import { chartMotion } from '@/components/charts/chart-motion';
 import { useCategoryReport } from '../api';
 import { CategoryMatrixCard } from '../category-matrix/category-matrix-card';
@@ -59,16 +60,21 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
     });
     return { chartData, series };
   }, [r]);
+  const axis = niceDomain(chartData.map((d) => Number(d.total ?? 0)));
 
   const projected = r?.periods.filter((p) => p.projected) ?? [];
   const names = Object.fromEntries([...series.map((s) => [s.key, s.name]), ['total', 'Total']]);
 
-  const money = (v: number, tone?: 'income' | 'expense' | 'result') => (
-    <span className={tone === 'income' || (tone === 'result' && v > 0) ? 'text-success' : tone === 'expense' || (tone === 'result' && v < 0) ? 'text-danger' : undefined}>
-      {tone === 'result' && v > 0 ? '+' : ''}
-      {formatBRL(v)}
-    </span>
-  );
+  // Figures in ink (pattern §2): the result keeps its sign and a red square when negative.
+  const money = (v: number, tone?: 'income' | 'expense' | 'result') =>
+    tone === 'result' ? (
+      <span className="inline-flex items-center gap-2">
+        {v < 0 ? <NegativeMark /> : null}
+        {formatMoney(v, { plus: true })}
+      </span>
+    ) : (
+      formatMoney(v)
+    );
   const monthly = incomeMonthly.isError ? incomeMonthly : expenseMonthly;
 
   return (
@@ -145,20 +151,20 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
         <Card className="p-5">
           <CardHeader
             title={type === 'expense' ? 'Despesas por categoria' : 'Receitas por categoria'}
-            info="Barras empilhadas por período · linha = total · área sombreada = projeção."
             icon={<Layers />}
           />
           <div className="mt-4 h-80">
             {report.isPending ? (
               <Skeleton className="h-full" />
             ) : !r || r.total === 0 ? (
-              <EmptyState className="h-full" title="Sem lançamentos no período" description="Ajuste o período ou registre lançamentos para ver a evolução." />
+              <EmptyState className="h-full" title="Sem lançamentos no período" />
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={chartData} margin={{ left: -4, right: 8, top: 8 }}>
-                  <CartesianGrid vertical={false} stroke="var(--app-chart-grid)" strokeDasharray="4 4" />
-                  <XAxis dataKey="label" {...axisProps} />
-                  <YAxis {...axisProps} tickFormatter={moneyAxisFormatter} width={56} />
+                  <CartesianGrid {...gridProps} />
+                  <XAxis dataKey="label" {...periodAxisProps(chartData.length)} />
+                  <YAxis {...axisProps} domain={axis.domain} ticks={axis.ticks} interval={0} tickFormatter={moneyAxisFormatter} width={yAxisWidth(axis.ticks)} />
+                  <ReferenceLine {...zeroLineProps} />
                   {projected.length ? (
                     <ReferenceArea
                       x1={projected[0]!.label}
@@ -171,7 +177,7 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
                       label={{ value: 'Projeção', position: 'insideTop', fill: 'var(--app-muted)', fontSize: 11 }}
                     />
                   ) : null}
-                  <Tooltip cursor={{ fill: 'var(--app-bg-subtle)' }} content={<MoneyTooltip names={names} hideZero />} />
+                  <Tooltip cursor={{ fill: 'var(--app-bg-subtle)' }} content={<MoneyTooltip names={names} hideZero results={['total']} />} />
                   {series.map((s, i) => (
                     <Bar
                       key={s.key}
@@ -193,7 +199,7 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5">
               {series.map((s) => (
                 <span key={s.key} className="flex items-center gap-1.5 text-mini text-muted">
-                  <span className="size-2.5 rounded-full" style={{ backgroundColor: s.color }} /> {s.name}
+                  <Swatch color={s.color} size={10} /> {s.name}
                 </span>
               ))}
             </div>

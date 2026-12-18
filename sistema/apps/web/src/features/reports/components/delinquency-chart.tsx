@@ -2,21 +2,18 @@ import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Tooltip, XAxis, YAxis } from 'recharts';
 import { CalendarClock } from 'lucide-react';
 import { formatBRL, formatMonthKey, type DelinquencyClient, type DelinquencyMonth, type MonthKey } from '@effinance/shared';
-import { axisProps, CHART_COLORS, CHART_TEXT, ChartBox, LegendDot, moneyAxisFormatter, StripeDefs, stripeFill, useStripeScope } from '@/components/charts/chart-utils';
+import { axisProps, CHART_COLORS, CHART_TEXT, ChartBox, gridProps, LegendDot, moneyAxisFormatter, StripeDefs, stripeFill, useStripeScope } from '@/components/charts/chart-utils';
 import { niceDomain, trimLeadingEmpty, yAxisWidth } from '@/components/charts/chart-scale';
 import { Card, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { cn, pluralize } from '@/lib/utils';
-import { formatDays, lateFinding, lateTrend, monthBars, type BarMode, type MonthBar } from '../delinquency-view';
+import { pluralize } from '@/lib/utils';
+import { formatDays, lateFinding, monthBars, type BarMode, type MonthBar } from '../delinquency-view';
 import { MonthTick } from './month-tick';
 
 const ON_TIME = CHART_COLORS.success;
 const PAID_LATE = CHART_COLORS.red;
 const OPEN_LATE = CHART_COLORS.danger;
-
-const CHART_HELP =
-  'Cada barra é um mês de vencimento: as mensalidades pagas no prazo, as pagas com atraso e as que venceram e seguem em aberto. No topo, a parte com atraso (em vermelho quando passa da média do período). O mês corrente ainda não teve tempo de atrasar e fica sem taxa.';
 
 const wholePercent = (ratio: number) => `${Math.round(ratio * 100)}%`;
 
@@ -62,7 +59,6 @@ export function DelinquencyChart({ monthly, clients, lateRate }: { monthly: Deli
   const totalLate = complete.reduce((s, d) => s + d.paidLate + d.openLate, 0);
   const total = complete.reduce((s, d) => s + d.onTime + d.paidLate + d.openLate, 0);
   const average = total > 0 ? totalLate / total : 0;
-  const trend = lateTrend(monthly);
   const partial = data.find((d) => d.partial);
   const modeControl = (
     <SegmentedControl<BarMode>
@@ -81,18 +77,6 @@ export function DelinquencyChart({ monthly, clients, lateRate }: { monthly: Deli
     <Card className="@container flex min-w-0 flex-col p-4 sm:p-5">
       <CardHeader
         title="Como cada mês foi pago"
-        info={CHART_HELP}
-        subtitle={
-          trend ? (
-            <>
-              {'Últimos 3 meses: '}
-              <b className={cn('font-semibold', trend.recent > trend.previous ? 'text-danger' : 'text-fg')}>{`${wholePercent(trend.recent)} com atraso`}</b>
-              {` (eram ${wholePercent(trend.previous)} nos 3 anteriores)`}
-            </>
-          ) : (
-            lateFinding(monthly, lateRate)
-          )
-        }
         action={<span className="hidden @[480px]:block">{modeControl}</span>}
       />
       {/* Narrow cards: the control under the title, so the title keeps its width. */}
@@ -109,7 +93,7 @@ export function DelinquencyChart({ monthly, clients, lateRate }: { monthly: Deli
             <ChartBox>
               <BarChart data={data} margin={{ top: 18, right: 4, left: 0, bottom: 0 }} barCategoryGap="26%" accessibilityLayer={false}>
                 <StripeDefs scope={scope} />
-                <CartesianGrid vertical={false} stroke={CHART_COLORS.grid} strokeDasharray="4 4" />
+                <CartesianGrid {...gridProps} />
                 <XAxis dataKey="tick" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={4} height={30} tick={<MonthTick partial={partial?.tick} />} />
                 <YAxis {...axisProps} domain={axis.domain} ticks={axis.ticks} interval={0} allowDecimals={false} tickFormatter={tick} width={yAxisWidth(axis.ticks, tick)} />
                 <Tooltip cursor={{ fill: 'var(--app-bg-subtle)', radius: 6 }} content={<PaidTooltip mode={mode} />} />
@@ -129,7 +113,7 @@ export function DelinquencyChart({ monthly, clients, lateRate }: { monthly: Deli
           </div>
         </>
       ) : (
-        <EmptyState compact className="mt-4" icon={<CalendarClock />} title="Nenhuma mensalidade vencida no período" description="O gráfico aparece quando houver recebimentos de clientes com vencimento nestes meses." />
+        <EmptyState compact className="mt-4" icon={<CalendarClock />} title="Nenhuma mensalidade vencida no período" />
       )}
     </Card>
   );
@@ -153,7 +137,7 @@ function RateLabel(props: { x?: number | string; y?: number | string; width?: nu
   const y = Number(props.y ?? 0) - 5;
   const high = value > average + 1e-9;
   return (
-    <text x={x} y={y} textAnchor="middle" fontSize={CHART_TEXT.axis} fontWeight={high ? 600 : 500} fill={high ? 'var(--app-danger)' : 'var(--app-muted)'} style={{ fontVariantNumeric: 'tabular-nums' }}>
+    <text x={x} y={y} textAnchor="middle" fontSize={CHART_TEXT.axis} fontWeight={high ? 600 : 500} fill={high ? 'var(--app-fg)' : 'var(--app-muted)'} style={{ fontVariantNumeric: 'tabular-nums' }}>
       {wholePercent(value)}
     </text>
   );

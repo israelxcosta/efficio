@@ -1,5 +1,3 @@
-import { Link } from 'react-router';
-import { Sparkles } from 'lucide-react';
 import { formatBRL, formatPercent } from '@effinance/shared';
 import { Card, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -7,21 +5,20 @@ import { ErrorState, MiniStat, MiniStatGroup } from '@/components/ui/misc';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { DonutChart } from '@/components/charts/donut-chart';
+import { TrendMark, trendFromChange } from '@/components/charts/chart-utils';
 import { TransactionRow } from '@/features/transactions/components/transaction-row';
-import { cn, pluralize } from '@/lib/utils';
 import type { ChangeParts } from '@/features/dashboard/kpi-logic';
 import { useOverviewReport } from '../api';
 import { overviewChanges, previousRange } from '../period-compare';
 
-const CHANGE_TONE = { success: 'text-success', danger: 'text-danger', muted: 'text-muted' } as const;
-
-/** "+20,0% vs outubro" with the colour on the change only; "—" without a base. */
+/** "▲ +20,0% vs outubro": text in ink, the colour only on the triangle; "sem base" without one. */
 function ChangeHint({ change, label }: { change: ChangeParts | null | undefined; label: string }) {
   if (change === undefined) return null;
   if (change === null) return <span className="text-subtle">sem base {label.replace(/^vs /, 'em ')}</span>;
   return (
-    <span>
-      <span className={cn('tabular font-semibold', CHANGE_TONE[change.tone])}>{change.text}</span> {label}
+    <span className="inline-flex items-center gap-1.5">
+      <TrendMark {...trendFromChange(change)} />
+      <span className="tabular font-semibold text-fg">{change.text}</span> {label}
     </span>
   );
 }
@@ -52,17 +49,6 @@ export function OverviewTab({ from, to }: { from: string; to: string }) {
           hint={<ChangeHint change={changes?.averageDailyExpense} label={previous.label} />}
         />
       </MiniStatGroup>
-
-      {/* The insights live in the Dashboard inteligente: one line here instead of a third copy. */}
-      {o && o.insights.length ? (
-        <p className="flex items-center gap-2 text-body-sm text-muted">
-          <Sparkles className="size-4 text-subtle" aria-hidden />
-          {pluralize(o.insights.length, 'insight', 'insights')} neste período.
-          <Link to="/financeiro?aba=insights" className="font-medium text-brand-text hover:underline">
-            Ver no Dashboard inteligente →
-          </Link>
-        </p>
-      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-5">

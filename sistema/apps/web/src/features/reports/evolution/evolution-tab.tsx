@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { KpiCard } from '@/components/ui/kpi-card';
 import { ErrorState } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TrendMark } from '@/components/charts/chart-utils';
 import { cn } from '@/lib/utils';
 import { useEvolutionReport } from '../api';
 import { useReportMonths } from '../components/report-months';
@@ -41,14 +42,9 @@ const KPI_ICONS: Record<EvolutionKpi['key'], React.ReactNode> = {
   billed: <ReceiptText />,
 };
 
-const KPI_INFO: Record<EvolutionKpi['key'], string> = {
-  activeClients: 'Clientes com contrato iniciado até o último dia do mês (ou hoje) e sem inativação até ele.',
-  recurringFees: 'Soma do honorário da vigência em vigor no último dia do mês (ou hoje) dos clientes ativos. Cliente sem vigência conta como ativo e soma zero.',
-  averageFee: 'Honorário mensal recorrente dividido pelos clientes ativos com vigência.',
-  billed: 'Recebíveis de clientes com vencimento no mês, pagos ou não; o recebido é o que entrou no mês pela data de pagamento.',
-};
-
-const TONE = { success: 'text-success', danger: 'text-danger' } as const;
+/** The colour of a change lives on its triangle only; the text stays in ink. */
+const TREND_TONE = { success: 'good', danger: 'bad' } as const;
+const directionOf = (text: string) => (/^\s*[-−]/.test(text) ? 'down' : 'up');
 
 /** Relatórios › Evolução (spec §4): KPIs of the reference month, the portfolio and money charts, the fee bridge and the table. */
 export function EvolutionTab() {
@@ -72,7 +68,6 @@ export function EvolutionTab() {
       <EmptyState
         icon={<Users />}
         title="Nenhum cliente cadastrado"
-        description="A evolução mostra clientes novos, encerrados e o honorário mensal mês a mês. Cadastre os clientes com a data de início do contrato e o honorário."
         action={
           <Button asChild variant="outline" size="sm">
             <Link to="/clientes">Cadastrar cliente</Link>
@@ -99,9 +94,7 @@ export function EvolutionTab() {
               {`Voltar a ${formatMonthKey(last.month).split(' ')[0]!.toLowerCase()} (mês atual)`}
             </button>
           </>
-        ) : (
-          <span className="text-subtle print:hidden">· clique num mês do gráfico ou da tabela para comparar outro</span>
-        )}
+        ) : null}
       </p>
 
       <div className="hidden gap-3 @[560px]:grid @[560px]:grid-cols-2 @[1000px]:grid-cols-4">
@@ -111,7 +104,6 @@ export function EvolutionTab() {
             compact
             icon={KPI_ICONS[k.key]}
             label={k.label}
-            info={KPI_INFO[k.key]}
             value={k.value}
             footerContent={
               <span className="truncate" title={k.footer}>
@@ -156,7 +148,8 @@ function KpiFooter({ kpi }: { kpi: EvolutionKpi }) {
     <>
       {kpi.parts.map((part, i) =>
         part.tone ? (
-          <span key={i} className={cn('tabular font-semibold', TONE[part.tone])}>
+          <span key={i} className="tabular inline-flex items-center gap-1 font-semibold text-fg">
+            <TrendMark direction={directionOf(part.text)} tone={TREND_TONE[part.tone]} />
             {part.text}
           </span>
         ) : (

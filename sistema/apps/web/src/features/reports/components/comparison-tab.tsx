@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ArrowRight, GitCompareArrows } from 'lucide-react';
 import {
   addMonths,
@@ -20,7 +20,8 @@ import { Input } from '@/components/ui/input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { axisProps, CHART_COLORS, LegendDot, moneyAxisFormatter, MoneyTooltip } from '@/components/charts/chart-utils';
+import { axisProps, CHART_COLORS, formatMoney, gridProps, LegendDot, moneyAxisFormatter, MoneyTooltip, TrendMark, trendOf, zeroLineProps } from '@/components/charts/chart-utils';
+import { niceDomain, yAxisWidth } from '@/components/charts/chart-scale';
 import { chartMotion } from '@/components/charts/chart-motion';
 import { useActiveMonth } from '@/lib/active-month';
 import { cn } from '@/lib/utils';
@@ -66,6 +67,7 @@ export function ComparisonTab() {
     () => (r?.rows ?? []).slice(0, 10).map((row) => ({ name: row.name.length > 14 ? `${row.name.slice(0, 13)}…` : row.name, a: row.a, b: row.b })),
     [r],
   );
+  const axis = niceDomain(chartData.flatMap((d) => [d.a, d.b]));
   const label = (x: Range) => `${formatDateBR(x.from)} – ${formatDateBR(x.to)}`;
 
   return (
@@ -123,9 +125,10 @@ export function ComparisonTab() {
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={chartData} margin={{ left: -4, right: 8, top: 8 }} barGap={4}>
-                    <CartesianGrid vertical={false} stroke="var(--app-chart-grid)" strokeDasharray="4 4" />
+                    <CartesianGrid {...gridProps} />
                     <XAxis dataKey="name" {...axisProps} interval={0} angle={chartData.length > 6 ? -20 : 0} textAnchor={chartData.length > 6 ? 'end' : 'middle'} height={chartData.length > 6 ? 56 : 30} />
-                    <YAxis {...axisProps} tickFormatter={moneyAxisFormatter} width={56} />
+                    <YAxis {...axisProps} domain={axis.domain} ticks={axis.ticks} interval={0} tickFormatter={moneyAxisFormatter} width={yAxisWidth(axis.ticks)} />
+                    <ReferenceLine {...zeroLineProps} />
                     <Tooltip cursor={{ fill: 'var(--app-bg-subtle)' }} content={<MoneyTooltip names={{ a: 'Período A', b: 'Período B' }} />} />
                     <Bar dataKey="a" name="a" fill={CHART_COLORS.neutral} radius={[3, 3, 0, 0]} maxBarSize={26} {...chartMotion()} />
                     <Bar dataKey="b" name="b" fill={CHART_COLORS.income} radius={[3, 3, 0, 0]} maxBarSize={26} {...chartMotion()} />
@@ -161,11 +164,13 @@ export function ComparisonTab() {
                           </td>
                           <td className="tabular px-4 py-3 text-right text-muted">{formatBRL(row.a)}</td>
                           <td className="tabular px-4 py-3 text-right font-semibold">{formatBRL(row.b)}</td>
-                          <td className={cn('tabular px-4 py-3 text-right font-semibold', row.diff === 0 ? 'text-muted' : worse ? 'text-danger' : 'text-success')}>
-                            {row.diff > 0 ? '+' : ''}
-                            {formatBRL(row.diff)}
+                          <td className={cn('tabular px-4 py-3 text-right font-semibold', row.diff === 0 ? 'text-subtle' : 'text-fg')}>
+                            <span className="inline-flex items-center gap-1.5">
+                              {row.diff === 0 ? null : <TrendMark direction={row.diff > 0 ? 'up' : 'down'} tone={worse ? 'bad' : 'good'} />}
+                              {formatMoney(row.diff, { plus: true })}
+                            </span>
                           </td>
-                          <td className={cn('tabular px-4 py-3 text-right text-mini font-semibold', row.diffPercent === null || row.diff === 0 ? 'text-muted' : worse ? 'text-danger' : 'text-success')}>
+                          <td className={cn('tabular px-4 py-3 text-right text-mini font-semibold', row.diffPercent === null || row.diff === 0 ? 'text-subtle' : 'text-fg')}>
                             {row.diffPercent === null ? 'novo' : `${row.diffPercent > 0 ? '+' : ''}${formatPercent(row.diffPercent)}`}
                           </td>
                         </tr>
@@ -222,13 +227,14 @@ function CompareCard({
           <p className="text-micro text-subtle">Período B</p>
           <p className="tabular text-kpi font-semibold tracking-tight">{formatBRL(vb)}</p>
         </div>
-        <span className={cn('rounded-full px-2 py-1 text-mini font-semibold', va === vb ? 'bg-bg-subtle text-muted' : good ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger')}>
+        <span className="inline-flex items-center gap-1.5 text-mini font-semibold text-fg">
+          <TrendMark {...(va === vb ? trendOf(0) : { direction: up ? 'up' : 'down', tone: good ? 'good' : 'bad' } as const)} />
           {change === null ? 'novo' : `${change > 0 ? '+' : ''}${formatPercent(change)}`}
         </span>
       </div>
       <p className="mt-2 text-mini text-muted">
         Período A: <span className="tabular font-semibold text-fg">{formatBRL(va)}</span> · diferença{' '}
-        <span className="tabular font-semibold text-fg">{formatBRL(vb - va)}</span>
+        <span className="tabular font-semibold text-fg">{formatMoney(vb - va, { plus: true })}</span>
       </p>
     </Card>
   );

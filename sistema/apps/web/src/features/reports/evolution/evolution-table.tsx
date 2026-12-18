@@ -22,10 +22,7 @@ export function EvolutionTableView({ rows, active, onPick, className }: { rows: 
   return (
     <Card className={cn('overflow-hidden print:break-inside-avoid', className)}>
       <div className="p-4 sm:p-5">
-        <CardHeader
-          title="Mês a mês"
-          info="Mais recente primeiro, cada linha comparada ao mês anterior; clique em Novos ou Encerrados para ver os nomes. Ativos, novos e encerrados pela data de início do contrato e pela data de inativação; honorário mensal pela vigência do último dia do mês (ou de hoje, no mês corrente). Faturado pelo vencimento; recebido pela data do pagamento, com juros e multa."
-        />
+        <CardHeader title="Mês a mês" />
       </div>
 
       <div className="hidden md:block print:block">

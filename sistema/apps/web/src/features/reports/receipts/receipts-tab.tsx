@@ -11,6 +11,7 @@ import {
   type PaymentMethod,
   type ReceiptsGroup,
 } from '@effinance/shared';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -158,36 +159,34 @@ export function ReceiptsTab({ from, to }: { from: string; to: string }) {
           solid={Boolean(r && r.reconciledCount < r.count)}
           action={status === 'pending' ? undefined : 'Conferir'}
           onClick={status === 'pending' ? undefined : () => setStatus('pending')}
-          info="Marque cada recebimento (ou o dia inteiro) depois de achá-lo no extrato do banco. Se o pagamento mudar, a marca sai sozinha."
         />
         <MiniStat
           label="Sem forma informada"
           value={r ? formatBRL(r.notInformed) : '—'}
           amount={r?.notInformed}
           tone="warning"
-          info="Recebimentos sem a forma de pagamento. Informe na baixa ou no lançamento para a conferência com o extrato bater."
         />
       </MiniStatGroup>
 
       {r && r.count === 0 ? (
         <Card className="p-5">
-          <EmptyState icon={<HandCoins />} title="Nenhum recebimento no período" description="Receitas e honorários aparecem aqui quando são marcados como recebidos." />
+          <EmptyState icon={<HandCoins />} title="Nenhum recebimento no período" />
         </Card>
       ) : (
         <>
           <div className="grid gap-5 lg:grid-cols-2">
             <Card className="p-5">
-              <CardHeader className="mb-4" title="Por forma de recebimento" info="Pela data em que o dinheiro entrou. Clique numa forma para filtrar." />
+              <CardHeader className="mb-4" title="Por forma de recebimento" />
               {r ? <GroupBars groups={r.byMethod} onPick={(k) => setMethod((k ?? 'none') as MethodKey)} /> : <SkeletonRows rows={4} />}
             </Card>
             <Card className="p-5">
-              <CardHeader className="mb-4" title="Por conta" info="Compare cada total com as entradas do extrato da conta no mesmo período." />
+              <CardHeader className="mb-4" title="Por conta" />
               {r ? <GroupBars groups={r.byAccount} onPick={(k) => k && setAccountId(k)} showReconciled /> : <SkeletonRows rows={3} />}
             </Card>
           </div>
 
           <Card className="p-5">
-            <CardHeader className="mb-4" title="Dia a dia" info="Entradas de cada dia por forma de recebimento: confira linha a linha com o extrato bancário." />
+            <CardHeader className="mb-4" title="Dia a dia" />
             {r ? (
               <div className="-mx-1 overflow-x-auto px-1">
                 <table className="w-full min-w-[560px] text-body-sm">
@@ -255,8 +254,8 @@ export function ReceiptsTab({ from, to }: { from: string; to: string }) {
             <CardHeader
               className="mb-3"
               title="Recebimentos"
-              subtitle={r?.truncated ? `Mostrando os ${RECEIPTS_ITEMS_LIMIT} mais recentes; os totais cobrem o período inteiro.` : undefined}
-              info="Cada recebimento com a data em que entrou, a conta e a forma. Marque a caixa quando achar o valor no extrato do banco."
+              subtitle={r?.truncated ? `Os ${RECEIPTS_ITEMS_LIMIT} mais recentes` : undefined}
+             
               action={
                 pendingShown.length > 1 ? (
                   <Button variant="outline" size="sm" disabled={reconcile.isPending} onClick={() => setReconciled(pendingShown, true)}>
@@ -287,9 +286,11 @@ export function ReceiptsTab({ from, to }: { from: string; to: string }) {
           </Card>
         </>
       )}
-      <p className="flex items-center gap-1.5 text-caption text-muted">
-        <Landmark className="size-3.5" aria-hidden /> Regime de caixa: conta a data do recebimento, não a do vencimento. Transferências entre contas não entram.
-      </p>
+      <div>
+        <Badge>
+          <Landmark className="size-3.5" aria-hidden /> Regime de caixa
+        </Badge>
+      </div>
     </div>
   );
 }

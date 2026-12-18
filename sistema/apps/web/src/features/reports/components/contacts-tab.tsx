@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bar, CartesianGrid, ComposedChart, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, CartesianGrid, ComposedChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 import { Download, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router';
 import { Popover } from 'radix-ui';
@@ -13,7 +13,7 @@ import { ErrorState, MiniStat, MiniStatGroup, Money } from '@/components/ui/misc
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StackedBar } from '@/components/ui/stacked-bar';
-import { axisProps, ChartBox, CHART_COLORS, LegendDot, moneyAxisFormatter, MoneyTooltip } from '@/components/charts/chart-utils';
+import { axisProps, ChartBox, CHART_COLORS, gridProps, LegendDot, moneyAxisFormatter, MoneyTooltip, NegativeMark, periodAxisProps, zeroLineProps } from '@/components/charts/chart-utils';
 import { chartMotion } from '@/components/charts/chart-motion';
 import { niceDomain, trimLeadingEmpty, yAxisWidth } from '@/components/charts/chart-scale';
 import { ProjectionArea } from '@/components/charts/projection-area';
@@ -181,7 +181,10 @@ export function ContactsTab({ from, to }: { from: string; to: string }) {
                       <td className="hidden px-3 py-2.5 text-right tabular sm:table-cell">{i.income ? formatBRL(i.income) : <span className="text-subtle">—</span>}</td>
                       <td className="hidden px-3 py-2.5 text-right tabular sm:table-cell">{i.expense ? formatBRL(i.expense) : <span className="text-subtle">—</span>}</td>
                       <td className="px-3 py-2.5 text-right">
-                        <Money value={i.net} signed showPlus />
+                        <span className="inline-flex items-center gap-2">
+                          {i.net < 0 ? <NegativeMark /> : null}
+                          <Money value={i.net} signed showPlus />
+                        </span>
                       </td>
                       <td className="hidden px-4 py-2.5 text-right tabular text-muted md:table-cell">{i.count}</td>
                     </tr>
@@ -194,7 +197,10 @@ export function ContactsTab({ from, to }: { from: string; to: string }) {
                   <td className="hidden px-3 py-2.5 text-right tabular sm:table-cell">{formatBRL(totals.income)}</td>
                   <td className="hidden px-3 py-2.5 text-right tabular sm:table-cell">{formatBRL(totals.expense)}</td>
                   <td className="px-3 py-2.5 text-right">
-                    <Money value={totals.net} signed showPlus />
+                    <span className="inline-flex items-center gap-2">
+                      {totals.net < 0 ? <NegativeMark /> : null}
+                      <Money value={totals.net} signed showPlus />
+                    </span>
                   </td>
                   <td className="hidden px-4 py-2.5 text-right tabular md:table-cell">{totals.count}</td>
                 </tr>
@@ -240,9 +246,10 @@ function EvolutionCard({ contact, periods }: { contact: ContactRow; periods: { l
       ) : (
         <ChartBox minHeight={260} className="mt-2">
           <ComposedChart data={data} margin={{ left: 0, right: 8, top: 8 }} stackOffset="sign">
-            <CartesianGrid vertical={false} stroke="var(--app-chart-grid)" strokeDasharray="4 4" />
-            <XAxis dataKey="label" {...axisProps} />
+            <CartesianGrid {...gridProps} />
+            <XAxis dataKey="label" {...periodAxisProps(data.length)} />
             <YAxis {...axisProps} domain={axis.domain} ticks={axis.ticks} interval={0} tickFormatter={moneyAxisFormatter} width={yAxisWidth(axis.ticks)} />
+            <ReferenceLine {...zeroLineProps} />
             {projected.length ? <ProjectionArea from={projected[0]!.label} to={projected[projected.length - 1]!.label} /> : null}
             <Tooltip cursor={{ fill: 'var(--app-bg-subtle)' }} content={<MoneyTooltip names={{ receitas: 'Receitas', despesas: 'Despesas' }} hideZero />} />
             <Bar dataKey="receitas" name="receitas" stackId="flow" fill={CHART_COLORS.income} radius={[3, 3, 0, 0]} maxBarSize={28} {...chartMotion()} />

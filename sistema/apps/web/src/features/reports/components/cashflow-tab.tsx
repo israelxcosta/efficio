@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Waves } from 'lucide-react';
 import { formatBRL, type Granularity } from '@effinance/shared';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -9,7 +9,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
-import { axisProps, CHART_COLORS, LegendDot, moneyAxisFormatter, MoneyTooltip } from '@/components/charts/chart-utils';
+import { axisProps, CHART_COLORS, gridProps, LegendDot, moneyAxisFormatter, MoneyTooltip, NegativeMark, periodAxisProps, zeroLineProps } from '@/components/charts/chart-utils';
 import { chartMotion } from '@/components/charts/chart-motion';
 import { ProjectionArea } from '@/components/charts/projection-area';
 import { niceDomain, trimLeadingEmpty, yAxisWidth } from '@/components/charts/chart-scale';
@@ -77,9 +77,10 @@ export function CashflowTab({ from, to }: { from: string; to: string }) {
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={data} margin={{ left: 0, right: 8, top: 8 }} stackOffset="sign">
-                <CartesianGrid vertical={false} stroke="var(--app-chart-grid)" strokeDasharray="4 4" />
-                <XAxis dataKey="label" {...axisProps} />
+                <CartesianGrid {...gridProps} />
+                <XAxis dataKey="label" {...periodAxisProps(data.length)} />
                 <YAxis {...axisProps} domain={flowAxis.domain} ticks={flowAxis.ticks} interval={0} tickFormatter={moneyAxisFormatter} width={yAxisWidth(flowAxis.ticks)} />
+                <ReferenceLine {...zeroLineProps} />
                 {projected.length ? <ProjectionArea from={projected[0]!.label} to={projected[projected.length - 1]!.label} /> : null}
                 <Tooltip cursor={{ fill: 'var(--app-bg-subtle)' }} content={<MoneyTooltip names={{ entradas: 'Entradas', saidas: 'Saídas' }} />} />
                 <Bar dataKey="entradas" name="entradas" stackId="flow" fill={CHART_COLORS.income} radius={[3, 3, 0, 0]} maxBarSize={34} {...chartMotion()} />
@@ -92,13 +93,14 @@ export function CashflowTab({ from, to }: { from: string; to: string }) {
 
       {data.length > 0 ? (
         <Card className="p-5">
-          <CardHeader title="Saldo acumulado" subtitle={r ? `Saldo no fim de cada período · termina em ${formatBRL(r.closingBalance)}` : undefined} />
+          <CardHeader title="Saldo acumulado" />
           <div className="mt-2 h-48">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={data} margin={{ left: 0, right: 8, top: 8 }}>
-                <CartesianGrid vertical={false} stroke="var(--app-chart-grid)" strokeDasharray="4 4" />
-                <XAxis dataKey="label" {...axisProps} />
+                <CartesianGrid {...gridProps} />
+                <XAxis dataKey="label" {...periodAxisProps(data.length)} />
                 <YAxis {...axisProps} domain={balanceAxis.domain} ticks={balanceAxis.ticks} interval={0} tickFormatter={moneyAxisFormatter} width={yAxisWidth(balanceAxis.ticks)} />
+                <ReferenceLine {...zeroLineProps} />
                 {projected.length ? <ProjectionArea from={projected[0]!.label} to={projected[projected.length - 1]!.label} /> : null}
                 <Tooltip cursor={{ stroke: 'var(--app-border-strong)' }} content={<MoneyTooltip names={{ saldo: 'Saldo acumulado' }} />} />
                 <Line type="linear" dataKey="saldo" name="saldo" stroke="var(--app-fg)" strokeWidth={2} dot={{ r: 2.5, fill: 'var(--app-fg)', strokeWidth: 0 }} {...chartMotion()} />
@@ -133,8 +135,18 @@ export function CashflowTab({ from, to }: { from: string; to: string }) {
                     <td className="tabular px-4 py-3 text-right">{formatBRL(p.realizedOutflow)}</td>
                     <td className="tabular px-4 py-3 text-right text-muted">{formatBRL(p.pendingInflow)}</td>
                     <td className="tabular px-4 py-3 text-right text-muted">{formatBRL(p.pendingOutflow)}</td>
-                    <td className="px-4 py-3 text-right"><Money value={p.net} signed /></td>
-                    <td className="px-4 py-3 text-right"><Money value={p.balance} signed={p.balance < 0} /></td>
+                    <td className="px-4 py-3 text-right">
+                      <span className="inline-flex items-center gap-2">
+                        {p.net < 0 ? <NegativeMark /> : null}
+                        <Money value={p.net} signed showPlus />
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <span className="inline-flex items-center gap-2">
+                        {p.balance < 0 ? <NegativeMark /> : null}
+                        <Money value={p.balance} />
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>

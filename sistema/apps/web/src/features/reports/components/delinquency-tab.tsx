@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { AlarmClock, CalendarX2, Coins, Percent, TrendingDown, TrendingUp } from 'lucide-react';
+import { AlarmClock, CalendarX2, Coins, Percent } from 'lucide-react';
+import { TrendMark } from '@/components/charts/chart-utils';
 import { addMonths, formatBRL, formatPercent, SCORE_WINDOW_MONTHS, startOfMonth, type DelinquencyClient, type DelinquencyReportResponse } from '@effinance/shared';
 import { KpiCard } from '@/components/ui/kpi-card';
 import { ErrorState } from '@/components/ui/misc';
@@ -71,16 +72,13 @@ function DelinquencyKpis({ r }: { r: DelinquencyReportResponse | undefined }) {
   const fees = s ? s.interestTotal + s.fineTotal : 0;
   const worse = trend ? Math.round(trend.recent * 100) > Math.round(trend.previous * 100) : false;
   const better = trend ? Math.round(trend.recent * 100) < Math.round(trend.previous * 100) : false;
-  const TrendIcon = better ? TrendingDown : TrendingUp;
   return (
     <div className="grid grid-cols-1 gap-3 @[420px]:grid-cols-2 @[1000px]:grid-cols-4">
       <KpiCard
         compact
         icon={<CalendarX2 />}
         label="Em atraso agora"
-        info="Mensalidades vencidas e ainda não recebidas, de qualquer data"
         value={s ? formatBRL(s.openAmount) : loading}
-        valueClassName={cn(s && s.openAmount > 0 && 'text-danger')}
         footerContent={<span className="truncate">{s ? `${pluralize(s.openCount, 'título', 'títulos')} · ${pluralize(s.openClients, 'cliente', 'clientes')}` : '—'}</span>}
         href="/contas-a-receber?status=overdue&modo=year"
       />
@@ -88,15 +86,14 @@ function DelinquencyKpis({ r }: { r: DelinquencyReportResponse | undefined }) {
         compact
         icon={<Percent />}
         label="Taxa de atraso"
-        info="Parte das mensalidades vencidas no período que foram pagas depois do vencimento ou seguem em aberto. No rodapé, os últimos 3 meses completos contra os 3 anteriores."
         value={s ? formatPercent(s.lateRate) : loading}
         footerContent={
           !s ? (
             '—'
           ) : trend ? (
             <span className="flex min-w-0 items-center gap-1 truncate">
-              <span className={cn('inline-flex shrink-0 items-center gap-1 font-semibold', worse ? 'text-danger' : better ? 'text-success' : 'text-fg')}>
-                {worse || better ? <TrendIcon className="size-3.5" aria-hidden /> : null}
+              <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-fg">
+                <TrendMark direction={worse ? 'up' : better ? 'down' : 'flat'} tone={worse ? 'bad' : better ? 'good' : 'neutral'} />
                 {wholePercent(trend.recent)}
               </span>
               <span className="truncate">{`nos últimos 3 meses (eram ${wholePercent(trend.previous)})`}</span>
@@ -110,7 +107,6 @@ function DelinquencyKpis({ r }: { r: DelinquencyReportResponse | undefined }) {
         compact
         icon={<AlarmClock />}
         label="Média de dias de atraso"
-        info="Média de dias entre o vencimento e o pagamento das mensalidades atrasadas; as em aberto contam até hoje"
         value={s ? (s.avgDaysLate === null ? 'sem atrasos' : formatDays(s.avgDaysLate)) : loading}
         footerContent={
           <span className="truncate">{worst ? `maior atraso: ${formatDays(worst.maxDaysLate)} · ${collectionName(worst)}` : s ? 'nenhum atraso no período' : '—'}</span>
@@ -120,9 +116,7 @@ function DelinquencyKpis({ r }: { r: DelinquencyReportResponse | undefined }) {
         compact
         icon={<Coins />}
         label="Juros e multas recebidos"
-        info="Juros e multas registrados ao confirmar recebimentos em atraso de mensalidades do período"
         value={s ? formatBRL(fees) : loading}
-        valueClassName={cn(fees > 0 && 'text-success')}
         footerContent={
           <span className="truncate">
             {s

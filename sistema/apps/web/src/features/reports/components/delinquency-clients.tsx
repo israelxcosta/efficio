@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ArrowUpRight, Building2, ChevronDown, Download, FileChartColumn, Info, MessageCircle, RotateCcw, Search, SearchX } from 'lucide-react';
+import { ArrowUpRight, Building2, ChevronDown, Download, FileChartColumn, MessageCircle, RotateCcw, Search, SearchX } from 'lucide-react';
 import { displayCompanyName, formatBRL, formatCNPJ, formatDateBR, formatPhone, type DelinquencyClient } from '@effinance/shared';
 import { saveBlob } from '@/lib/api';
 import { csvMoney, toCsv } from '@/lib/csv';
@@ -31,7 +31,6 @@ import { RISK_TONE, RiskBadge, ScoreBar, ScoreComposition } from './delinquency-
 export const SCORE_HELP =
   'Score de 0 a 1000 (maior = melhor), sempre sobre os últimos 12 meses. Parte da pontualidade: cada mensalidade atrasada pesa pela gravidade (1 a 5 dias 25%, 6 a 15 dias 50%, 16 a 30 dias 75%, mais de 30 dias 100%), os meses recentes valem mais (6 meses atrás vale metade) e quem tem pouco histórico parte de 20%. Depois desconta 50 pontos por mensalidade vencida em aberto (até 250), 40 por retrabalho nos últimos 90 dias e 10 por retrabalho de até 12 meses (até 200). Faixas: 800+ Baixo risco · 600–799 Atenção · 400–599 Risco alto · abaixo de 400 Crítico.';
 
-const LOW_HISTORY_HELP = 'Menos de 3 mensalidades nos últimos 12 meses: o score ainda se apoia no ponto de partida de 20% de chance de atraso.';
 
 export const receivablesHref = (contactId: string) => `/contas-a-receber?status=overdue&modo=year&contato=${encodeURIComponent(contactId)}`;
 
@@ -86,7 +85,7 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
           <div className="min-w-0">
             <h2 className="text-title-sm font-semibold tracking-tight text-fg">Empresas</h2>
             <p className="mt-0.5 text-mini text-muted">
-              {`${pluralize(scoped.length, scope === 'active' ? 'cliente ativo' : 'cliente', scope === 'active' ? 'clientes ativos' : 'clientes')} com mensalidades nos últimos ${months} meses ou valores vencidos em aberto`}
+              {pluralize(scoped.length, scope === 'active' ? 'cliente ativo' : 'cliente', scope === 'active' ? 'clientes ativos' : 'clientes')}
               {hidden > 0 ? ` · ${pluralize(hidden, 'inativo em dia oculto', 'inativos em dia ocultos')}` : ''}
             </p>
           </div>
@@ -130,11 +129,7 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
           className="m-4"
           icon={<SearchX />}
           title="Nenhuma empresa encontrada"
-          description={
-            query.trim()
-              ? `Nada corresponde a "${query.trim()}". Busque pela razão social, nome fantasia, responsável ou CNPJ.`
-              : 'Só há clientes inativos em dia no período. Escolha "Todos" para vê-los.'
-          }
+          description={query.trim() ? `Nada corresponde a "${query.trim()}".` : 'Só clientes inativos em dia no período.'}
           action={
             query.trim() ? (
               <Button variant="outline" size="sm" onClick={() => setQuery('')}>
@@ -210,14 +205,7 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
                     Em aberto
                   </th>
                   <th className="px-3 py-2.5" aria-sort={ariaSort('score')}>
-                    <span className="flex items-center gap-1">
-                      Score
-                      <Tooltip content={SCORE_HELP}>
-                        <button type="button" className="text-subtle normal-case hover:text-muted" aria-label="Como o score é calculado">
-                          <Info className="size-3.5" />
-                        </button>
-                      </Tooltip>
-                    </span>
+                    Score
                   </th>
                   <th className="px-4 py-2.5 text-right">Ações</th>
                 </tr>
@@ -288,7 +276,6 @@ export function DelinquencyClientsEmpty() {
       <EmptyState
         icon={<Building2 />}
         title="Nenhuma mensalidade de cliente no período"
-        description="Vincule os clientes às contas a receber (honorários) para acompanhar atrasos, juros, multas e o score de cada empresa."
         action={
           <Button asChild variant="outline" size="sm">
             <Link to="/contas-a-receber">Ir para contas a receber</Link>
@@ -406,11 +393,7 @@ export function ScoreCell({ client: c, compact }: { client: DelinquencyClient; c
       <span className="text-micro leading-tight text-muted">
         {`${formatChance(c.probability)} de chance de atrasar`}
         {c.lowHistory ? (
-          <Tooltip content={LOW_HISTORY_HELP}>
-            <span tabIndex={0} className="block w-fit cursor-help whitespace-nowrap text-subtle underline decoration-dotted underline-offset-2">
-              pouco histórico
-            </span>
-          </Tooltip>
+          <span className="block w-fit whitespace-nowrap text-subtle">pouco histórico</span>
         ) : null}
       </span>
       {rework ? (

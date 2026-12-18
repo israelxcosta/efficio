@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceArea, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatBRL, formatMonthKey, type EvolutionMonth, type MonthKey } from '@effinance/shared';
-import { axisProps, CHART_COLORS, CHART_TEXT, ChartBox, LegendDot, moneyAxisFormatter, StripeDefs, stripeFill, useStripeScope } from '@/components/charts/chart-utils';
+import { axisProps, CHART_COLORS, CHART_TEXT, ChartBox, gridProps, LegendDot, moneyAxisFormatter, StripeDefs, stripeFill, useStripeScope, zeroLineProps } from '@/components/charts/chart-utils';
 import { niceDomain, yAxisWidth } from '@/components/charts/chart-scale';
 import { Card, CardHeader } from '@/components/ui/card';
 import { useElementSize } from '@/lib/use-element-size';
@@ -76,7 +76,7 @@ export function PortfolioChart({ months, active, onPick, className }: ChartProps
   const narrow = box.width > 0 && box.width < 520;
   return (
     <Card className={cn('flex min-w-0 flex-col p-4 sm:p-5 print:break-inside-avoid', className)}>
-      <CardHeader title="Carteira mês a mês" subtitle={evolutionFinding(months, active)} info={`Clientes novos (início do contrato no mês), encerrados (inativação no mês) e ativos no fim de cada mês. ${REACTIVATION_NOTE}`} />
+      <CardHeader title="Carteira mês a mês" subtitle={evolutionFinding(months, active)} />
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <LegendDot size="sm" color={NEW} label="Novos" />
         <LegendDot size="sm" color={CHURNED} label="Encerrados" />
@@ -101,20 +101,20 @@ export function PortfolioChart({ months, active, onPick, className }: ChartProps
             onClick={pickFrom(data, onPick)}
             className="cursor-pointer"
           >
-            <CartesianGrid vertical={false} stroke={CHART_COLORS.grid} strokeDasharray="4 4" />
+            <CartesianGrid {...gridProps} />
             {activeLabel ? <ReferenceArea x1={activeLabel} x2={activeLabel} fill="var(--app-bg-subtle)" fillOpacity={1} ifOverflow="extendDomain" /> : null}
             <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={4} height={30} tick={<MonthTick active={activeLabel} partial={data.find((d) => d.partial)?.label} />} />
             <YAxis {...axisProps} domain={axis.domain} ticks={axis.ticks} interval={0} allowDecimals={false} tickFormatter={intTick} width={yAxisWidth(axis.ticks, intTick)} />
-            <ReferenceLine y={0} stroke="var(--app-border-strong)" />
+            <ReferenceLine {...zeroLineProps} />
             <Tooltip cursor={{ fill: 'var(--app-bg-subtle)', fillOpacity: 0.6 }} content={<PortfolioTooltip />} />
             <Bar dataKey="newClients" stackId="moves" fill={NEW} maxBarSize={26} radius={[3, 3, 0, 0]} isAnimationActive={false}>
               {data.length <= 13 ? (
-                <LabelList dataKey="newClients" position="top" formatter={(v: unknown) => (typeof v === 'number' && v > 0 ? signedCount(v) : '')} style={{ fontSize: CHART_TEXT.axis, fill: 'var(--app-data)', fontWeight: 600 }} />
+                <LabelList dataKey="newClients" position="top" formatter={(v: unknown) => (typeof v === 'number' && v > 0 ? signedCount(v) : '')} style={{ fontSize: CHART_TEXT.axis, fill: 'var(--app-fg)', fontWeight: 600 }} />
               ) : null}
             </Bar>
             <Bar dataKey="churned" stackId="moves" fill={CHURNED} maxBarSize={26} radius={[3, 3, 0, 0]} isAnimationActive={false}>
               {data.length <= 13 ? (
-                <LabelList dataKey="churned" position="bottom" formatter={(v: unknown) => (typeof v === 'number' && v < 0 ? signedCount(v) : '')} style={{ fontSize: CHART_TEXT.axis, fill: 'var(--app-danger)', fontWeight: 600 }} />
+                <LabelList dataKey="churned" position="bottom" formatter={(v: unknown) => (typeof v === 'number' && v < 0 ? signedCount(v) : '')} style={{ fontSize: CHART_TEXT.axis, fill: 'var(--app-fg)', fontWeight: 600 }} />
               ) : null}
             </Bar>
             <Line dataKey="activeClients" type="stepAfter" stroke={ACTIVE} strokeWidth={2} dot={false} activeDot={{ r: 4, fill: 'var(--app-surface)', stroke: ACTIVE, strokeWidth: 2 }} isAnimationActive={false}>
@@ -190,7 +190,6 @@ export function MoneyChart({ months, active, onPick, className }: ChartProps) {
       <CardHeader
         title="Faturado, recebido e honorário mensal"
         subtitle={moneyFinding(months, active)}
-        info="Faturado: recebíveis de clientes com vencimento no mês (pagos ou não). Recebido: o que entrou dos clientes no mês pela data de pagamento, com juros e multa e sem os descontos. Honorário mensal: a soma das vigências dos clientes ativos no fim do mês."
       />
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <LegendDot size="sm" color={BILLED} label="Faturado" />
@@ -205,7 +204,7 @@ export function MoneyChart({ months, active, onPick, className }: ChartProps) {
         <ChartBox>
           <ComposedChart data={data} margin={{ top: 12, right: narrow ? 8 : 112, left: 0, bottom: 0 }} barCategoryGap="22%" barGap={3} accessibilityLayer={false} onClick={pickFrom(data, onPick)} className="cursor-pointer">
             <StripeDefs scope={scope} />
-            <CartesianGrid vertical={false} stroke={CHART_COLORS.grid} strokeDasharray="4 4" />
+            <CartesianGrid {...gridProps} />
             {activeLabel ? <ReferenceArea x1={activeLabel} x2={activeLabel} fill="var(--app-bg-subtle)" fillOpacity={1} ifOverflow="extendDomain" /> : null}
             <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={4} height={30} tick={<MonthTick active={activeLabel} partial={data.find((d) => d.partial)?.label} />} />
             <YAxis {...axisProps} domain={axis.domain} ticks={axis.ticks} interval={0} tickFormatter={moneyAxisFormatter} width={yAxisWidth(axis.ticks, moneyAxisFormatter)} />

@@ -30,19 +30,6 @@ const DEFAULT_PERIOD: Partial<Record<Tab, ReportPeriod>> = {
   cashflow: { preset: 'last-12' },
 };
 
-/** What each report counts, in the office's words (competência vs caixa). */
-const DESCRIPTIONS: Record<Tab, string> = {
-  overview: 'Receitas, despesas e resultado do período pelo regime de competência (data de vencimento).',
-  evolucao: 'Clientes, honorário mensal e faturamento mês a mês, comparados ao mês anterior.',
-  categories: 'Despesas e receitas por categoria, mês a mês, pelo regime de competência.',
-  contacts: 'Movimentação por cliente e fornecedor, pelo regime de competência.',
-  conferencia: 'Total lançado a receber de cada cliente no período, pelo vencimento: honorários, empregados e demais lançamentos.',
-  comparison: 'Dois períodos lado a lado, pelo regime de competência.',
-  cashflow: 'Dinheiro que entrou e saiu das contas (regime de caixa), com o previsto adiante.',
-  recebimentos: 'Dinheiro que entrou, pela data do recebimento, por forma de recebimento, conta e dia: para conferir com o extrato bancário.',
-  inadimplencia: 'Recebimentos em atraso, juros e multas cobrados e o risco de cada cliente.',
-};
-
 export default function ReportsPage() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('aba') as Tab) || 'overview';
@@ -66,10 +53,10 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    // `calm-report`: report text is never coloured (red, amber or green); colour lives on the marks.
+    <div className="calm-report flex flex-col gap-5">
       <PageHeader
         title="Relatórios"
-        info={DESCRIPTIONS[tab]}
         actions={
           tab === 'inadimplencia' ? (
             <ReportMonthsControl ariaLabel="Período do relatório de inadimplência" />

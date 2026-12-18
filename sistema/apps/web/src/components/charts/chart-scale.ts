@@ -4,12 +4,13 @@
 import { diffInDays, type CashflowPeriod, type ISODate, type Transaction } from '@effinance/shared';
 import { moneyAxisFormatter } from './chart-axis';
 
-/** Y-axis gutter from the longest tick label: 6px per character + 12, clamped to 28–76px. */
-export function yAxisWidth(values: number[], format: (v: number) => string = moneyAxisFormatter): number {
-  const max = values.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-  const negative = values.some((v) => v < 0);
-  const longest = Math.max(format(max).length, negative ? format(-max).length : 0, 1);
-  return Math.min(76, Math.max(28, longest * 6 + 12));
+/**
+ * Y-axis gutter from the longest tick label: 6,5px per character + 14 (the tick's own margin, so
+ * Recharts never wraps "−R$ 25 mil"), clamped to 28–96px. Pass the axis ticks (from `niceDomain`).
+ */
+export function yAxisWidth(values: readonly number[], format: (v: number) => string = moneyAxisFormatter): number {
+  const longest = values.reduce((m, v) => Math.max(m, format(v).length), 1);
+  return Math.min(96, Math.max(28, Math.round(longest * 6.5) + 14));
 }
 
 /**
@@ -252,4 +253,42 @@ export function projectionTiles(s: Pick<ProjectionSummary, 'worst' | 'milestones
     tiles.unshift({ key: 'worst', date: s.worst.date, saldo: s.worst.saldo });
   }
   return tiles;
+}
+
+/** A label to place on a vertical line: `y` is where it wants to sit (px, the centre of the text). */
+export interface LabelSlot {
+  y: number;
+}
+
+/**
+ * Moves labels apart so no two centres are closer than `gap` px, keeping each one as close to its
+ * wanted `y` as possible and inside [`min`, `max`]. Returns the new `y` of each label, in the input
+ * order (the direct labels beside the last bar: "Receitas", "Despesas", "Resultado").
+ */
+export function spreadLabels(wanted: readonly number[], gap: number, min = -Infinity, max = Infinity): number[] {
+  const order = wanted.map((y, i) => ({ y: Number.isFinite(y) ? y : 0, i })).sort((a, b) => a.y - b.y || a.i - b.i);
+  // Clusters of labels pushed apart around their mean; merge clusters until none overlap.
+  type Cluster = { start: number; items: { y: number; i: number }[]; top: number };
+  const clusters: Cluster[] = [];
+  const place = (c: Cluster) => {
+    const mean = c.items.reduce((a, it, k) => a + it.y - k * gap, 0) / c.items.length;
+    const span = (c.items.length - 1) * gap;
+    c.top = Math.min(Math.max(mean, min), Math.max(min, max - span));
+  };
+  for (const item of order) {
+    const c: Cluster = { start: 0, items: [item], top: item.y };
+    place(c);
+    clusters.push(c);
+    while (clusters.length > 1) {
+      const last = clusters[clusters.length - 1]!;
+      const prev = clusters[clusters.length - 2]!;
+      if (prev.top + (prev.items.length - 1) * gap + gap <= last.top + 1e-9) break;
+      prev.items.push(...last.items);
+      clusters.pop();
+      place(prev);
+    }
+  }
+  const out = new Array<number>(wanted.length);
+  for (const c of clusters) c.items.forEach((it, k) => (out[it.i] = Math.round((c.top + k * gap) * 10) / 10));
+  return out;
 }

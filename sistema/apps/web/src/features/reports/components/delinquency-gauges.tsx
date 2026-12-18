@@ -1,5 +1,5 @@
 import { Percent, RotateCcw } from 'lucide-react';
-import { DELINQUENCY_RISK_LABELS, formatBRL, formatDateBR, type DelinquencyClient, type DelinquencyRisk, type ISODate, type ReworkCounts } from '@effinance/shared';
+import { DELINQUENCY_RISK_LABELS, formatBRL, type DelinquencyClient, type DelinquencyRisk, type ISODate, type ReworkCounts } from '@effinance/shared';
 import { StackBar } from '@/components/charts/stack-bar';
 import { Card, CardHeader } from '@/components/ui/card';
 import { cn, pluralize } from '@/lib/utils';
@@ -28,9 +28,6 @@ export function RiskBadge({ risk, className }: { risk: DelinquencyRisk; classNam
   );
 }
 
-const PORTFOLIO_HELP =
-  'Clientes do relatório pela faixa do score (sempre sobre os últimos 12 meses, com o desconto do retrabalho), com o valor vencido em aberto de cada faixa. A chance média de atraso pondera cada cliente pelo número de mensalidades e não considera o retrabalho.';
-
 /**
  * Carteira por risco (spec §5.3), in place of the thermometer: how many clients are at high or
  * critical risk, the bar of the bands (worst first), each band with its clients and open amount,
@@ -39,14 +36,13 @@ const PORTFOLIO_HELP =
 export function PortfolioRiskCardView({
   clients,
   probability,
-  from,
-  to,
   className,
 }: {
   clients: readonly DelinquencyClient[];
   probability: number;
-  from: ISODate;
-  to: ISODate;
+  /** Period of the report (kept for callers; not shown). */
+  from?: ISODate;
+  to?: ISODate;
   className?: string;
 }) {
   const bands = riskBands(clients);
@@ -55,7 +51,7 @@ export function PortfolioRiskCardView({
   const oneIn = probability > 0 ? Math.max(1, Math.round(1 / probability)) : null;
   return (
     <Card className={cn('flex min-w-0 flex-col p-4 sm:p-5', className)}>
-      <CardHeader title="Carteira por risco" subtitle={`Score de 12 meses · vencimentos de ${formatDateBR(from)} a ${formatDateBR(to)}`} info={PORTFOLIO_HELP} />
+      <CardHeader title="Carteira por risco" />
       <div className="mt-4 flex flex-1 flex-col">
         <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <span className={cn('tabular text-kpi font-semibold tracking-tight whitespace-nowrap', atRisk > 0 ? 'text-danger' : 'text-fg')}>
