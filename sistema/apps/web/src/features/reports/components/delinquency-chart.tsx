@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, DefaultZIndexes, Tooltip, usePlotArea, useXAxisScale, XAxis, YAxis, ZIndexLayer } from 'recharts';
 import { CalendarClock } from 'lucide-react';
 import { formatBRL, formatMonthKey, type DelinquencyClient, type DelinquencyMonth, type MonthKey } from '@effinance/shared';
-import { axisProps, CHART_COLORS, CHART_TEXT, ChartBox, gridProps, LegendDot, moneyAxisFormatter, StripeDefs, stripeFill, useStripeScope } from '@/components/charts/chart-utils';
+import { axisProps, CHART_COLORS, CHART_TEXT, ChartBox, gridProps, LegendDot, moneyAxisFormatter, periodAxisProps, StripeDefs, stripeFill, useStripeScope } from '@/components/charts/chart-utils';
+import { MonthHighlight, MonthTick } from '@/components/charts/month-highlight';
 import { niceDomain, trimLeadingEmpty, yAxisWidth } from '@/components/charts/chart-scale';
 import { Card, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SegmentedControl } from '@/components/ui/segmented-control';
+import { useElementSize } from '@/lib/use-element-size';
 import { pluralize } from '@/lib/utils';
-import { formatDays, lateFinding, monthBars, type BarMode, type MonthBar } from '../delinquency-view';
-import { MonthTick } from './month-tick';
+import { formatDays, lateFinding, lateRateRow, monthBars, type BarMode, type MonthBar } from '../delinquency-view';
 
 const ON_TIME = CHART_COLORS.success;
 const PAID_LATE = CHART_COLORS.red;
@@ -38,13 +39,17 @@ function openAges(clients: readonly DelinquencyClient[]): Map<MonthKey, number> 
 }
 
 /**
- * "Como cada mês foi pago" (spec §5.1): one stacked bar per due month (no prazo · pago com atraso ·
- * vencido em aberto), by count or by value, the late share on top and the current month marked as
- * partial. One axis; the days late live in the tooltip (only the ones paid late).
+ * "Como cada mês foi pago": one stacked bar per due month (no prazo · pago com atraso · vencido em
+ * aberto, listrado), by count or by value, the current month lighter and marked as partial. The late
+ * share goes in a "Com atraso" row under the axis; the days late live in the balloon.
  */
 export function DelinquencyChart({ monthly, clients, lateRate }: { monthly: DelinquencyMonth[]; clients: readonly DelinquencyClient[]; lateRate: number }) {
   const [mode, setMode] = useState<BarMode>('count');
+  const [hover, setHover] = useState<string>();
   const scope = useStripeScope();
+  const box = useElementSize();
+  // Phones: no label column on the left ("Com atraso" goes under the row), so the months get the width.
+  const narrow = box.width > 0 && box.width < 480;
   const ages = useMemo(() => openAges(clients), [clients]);
   // Leading months without receivables say nothing (a new office): start at the first one, 4 at least.
   const data = useMemo<Point[]>(() => {
@@ -53,12 +58,9 @@ export function DelinquencyChart({ monthly, clients, lateRate }: { monthly: Deli
   }, [monthly, mode, ages]);
   const hasData = data.some((d) => d.onTime + d.paidLate + d.openLate > 0);
   const axis = niceDomain(data.map((d) => d.onTime + d.paidLate + d.openLate));
-  const tick = mode === 'count' ? (v: number) => String(v) : moneyAxisFormatter;
-  // Red label above the period's average (by count or by value, as the bars).
-  const complete = data.filter((d) => !d.partial);
-  const totalLate = complete.reduce((s, d) => s + d.paidLate + d.openLate, 0);
-  const total = complete.reduce((s, d) => s + d.onTime + d.paidLate + d.openLate, 0);
-  const average = total > 0 ? totalLate / total : 0;
+  const tick = mode === 'count' ? (v: number) => String(v).replace('.', ',') : moneyAxisFormatter;
+  const width = yAxisWidth(axis.ticks, tick);
+  const row = lateRateRow(data);
   const partial = data.find((d) => d.partial);
   const modeControl = (
     <SegmentedControl<BarMode>
@@ -74,48 +76,103 @@ export function DelinquencyChart({ monthly, clients, lateRate }: { monthly: Deli
   );
 
   return (
-    <Card className="@container flex min-w-0 flex-col p-4 sm:p-5">
-      <CardHeader
-        title="Como cada mês foi pago"
-        action={<span className="hidden @[480px]:block">{modeControl}</span>}
-      />
+    <Card className="@container flex h-full min-w-0 flex-col p-4 sm:p-5">
+      <CardHeader title="Como cada mês foi pago" action={<span className="hidden @[480px]:block">{modeControl}</span>} />
       {/* Narrow cards: the control under the title, so the title keeps its width. */}
       <div className="mt-3 @[480px]:hidden">{modeControl}</div>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <LegendDot size="sm" color={ON_TIME} label="No prazo" />
         <LegendDot size="sm" color={PAID_LATE} label="Pago com atraso" />
         <LegendDot size="sm" color={OPEN_LATE} label="Vencido em aberto" striped />
-        <span className="text-caption text-subtle">· no topo: % com atraso</span>
       </div>
       {hasData ? (
-        <>
-          <div className="mt-2 flex h-64 flex-col sm:h-72" role="img" aria-label={`${lateFinding(monthly, lateRate)}. ${data.map((d) => `${d.label}: ${d.rate === null ? 'sem taxa' : wholePercent(d.rate)}`).join('; ')}.`}>
-            <ChartBox>
-              <BarChart data={data} margin={{ top: 18, right: 4, left: 0, bottom: 0 }} barCategoryGap="26%" accessibilityLayer={false}>
-                <StripeDefs scope={scope} />
-                <CartesianGrid {...gridProps} />
-                <XAxis dataKey="tick" tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={4} height={30} tick={<MonthTick partial={partial?.tick} />} />
-                <YAxis {...axisProps} domain={axis.domain} ticks={axis.ticks} interval={0} allowDecimals={false} tickFormatter={tick} width={yAxisWidth(axis.ticks, tick)} />
-                <Tooltip cursor={{ fill: 'var(--app-bg-subtle)', radius: 6 }} content={<PaidTooltip mode={mode} />} />
-                {SEGMENTS.map((seg) => (
-                  <Bar key={seg} dataKey={seg} name={SEGMENT_NAMES[seg]} stackId="paid" fill={seg === 'openLate' ? stripeFill('danger', scope) : SEGMENT_FILL[seg]} maxBarSize={36} isAnimationActive={false}>
-                    {data.map((d) => (
-                      <Cell key={d.month} fillOpacity={d.partial ? 0.6 : 1} />
-                    ))}
-                    {/* The rate sits on the top non-empty segment of each month (the others get no value). */}
-                    {data.length <= 13 ? (
-                      <LabelList dataKey={(d: Point) => (topSegment(d) === seg ? d.rate : null)} position="top" content={<RateLabel average={average} />} />
-                    ) : null}
-                  </Bar>
-                ))}
-              </BarChart>
-            </ChartBox>
-          </div>
-        </>
+        <div
+          ref={box.ref}
+          className="mt-2 flex min-h-72 flex-1 flex-col sm:min-h-80"
+          role="img"
+          aria-label={`${lateFinding(monthly, lateRate)}. ${data.map((d) => `${d.tick}: ${d.rate === null ? 'sem taxa' : `${wholePercent(d.rate)} com atraso`}`).join('; ')}.`}
+        >
+          <ChartBox>
+            <BarChart
+              data={data}
+              margin={{ top: 8, right: 4, left: narrow ? 0 : Math.max(0, RATE_LABEL_WIDTH - width), bottom: RATE_ROW_HEIGHT + (narrow ? 16 : 0) }}
+              barCategoryGap="30%"
+              accessibilityLayer={false}
+              onMouseMove={(st) => setHover(st?.activeLabel === undefined ? undefined : String(st.activeLabel))}
+              onMouseLeave={() => setHover(undefined)}
+            >
+              <StripeDefs scope={scope} />
+              <CartesianGrid {...gridProps} />
+              <MonthHighlight at={hover} />
+              <XAxis dataKey="tick" {...periodAxisProps(data.length)} height={30} tick={<MonthTick active={hover} partial={partial?.tick} />} />
+              <YAxis {...axisProps} domain={axis.domain} ticks={axis.ticks} interval={0} allowDecimals={mode === 'count'} tickFormatter={tick} width={width} />
+              <Tooltip cursor={false} content={<PaidTooltip mode={mode} />} />
+              {SEGMENTS.map((seg, i) => (
+                <Bar
+                  key={seg}
+                  dataKey={seg}
+                  name={SEGMENT_NAMES[seg]}
+                  stackId="paid"
+                  fill={seg === 'openLate' ? stripeFill('danger', scope) : SEGMENT_FILL[seg]}
+                  maxBarSize={24}
+                  radius={i === SEGMENTS.length - 1 ? [2, 2, 0, 0] : undefined}
+                  stroke="var(--app-surface)"
+                  strokeWidth={seg === 'onTime' ? 0 : 1}
+                  isAnimationActive={false}
+                >
+                  {data.map((d) => (
+                    <Cell key={d.month} fillOpacity={d.partial ? 0.55 : 1} />
+                  ))}
+                </Bar>
+              ))}
+              <RateRow narrow={narrow} cells={row.cells.map((c, i) => ({ ...c, tick: data[i]!.tick }))} />
+            </BarChart>
+          </ChartBox>
+        </div>
       ) : (
         <EmptyState compact className="mt-4" icon={<CalendarClock />} title="Nenhuma mensalidade vencida no período" />
       )}
     </Card>
+  );
+}
+
+/** Room on the left for "Com atraso" and below the axis for the row. */
+const RATE_LABEL_WIDTH = 78;
+const RATE_ROW_HEIGHT = 34;
+
+/**
+ * "Com atraso" under the axis: each month's late share in ink, a red square on the months above the
+ * period's average, "—" for the partial month (pattern: one axis, the rate is not drawn on the bars).
+ */
+function RateRow({ cells, narrow }: { cells: { tick: string; rate: number | null; high: boolean }[]; narrow: boolean }) {
+  const xScale = useXAxisScale();
+  const plot = usePlotArea();
+  if (!xScale || !plot) return null;
+  const y = plot.y + plot.height + 30 + RATE_ROW_HEIGHT / 2 + 2;
+  return (
+    <ZIndexLayer zIndex={DefaultZIndexes.label}>
+      <g className="recharts-rate-row" style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <line x1={0} x2={plot.x + plot.width} y1={y - RATE_ROW_HEIGHT / 2 + 2} y2={y - RATE_ROW_HEIGHT / 2 + 2} stroke={CHART_COLORS.grid} />
+        <text x={narrow ? plot.x : 0} y={narrow ? y + 17 : y} dy="0.35em" fontSize={CHART_TEXT.axis} fill="var(--app-muted)">
+          Com atraso
+        </text>
+        {cells.map((c) => {
+          const x = xScale(c.tick, { position: 'middle' });
+          if (x === undefined || !Number.isFinite(x)) return null;
+          const text = c.rate === null ? '—' : wholePercent(c.rate);
+          // Narrow bands (phones): the square goes above the number instead of before it.
+          const square = c.high ? (narrow ? <rect x={x - 3.5} y={y - 15} width={7} height={7} rx={2} fill={CHART_COLORS.redStrong} /> : <rect x={x - 21} y={y - 4} width={8} height={8} rx={2} fill={CHART_COLORS.redStrong} />) : null;
+          return (
+            <g key={c.tick}>
+              {square}
+              <text x={c.high && !narrow ? x + 5 : x} y={y} dy="0.35em" textAnchor="middle" fontSize={narrow ? CHART_TEXT.axis : CHART_TEXT.value} fontWeight={c.rate === null ? 400 : 600} fill={c.rate === null ? 'var(--app-subtle)' : CHART_COLORS.ink}>
+                {text}
+              </text>
+            </g>
+          );
+        })}
+      </g>
+    </ZIndexLayer>
   );
 }
 
@@ -124,33 +181,14 @@ type Segment = (typeof SEGMENTS)[number];
 const SEGMENT_NAMES: Record<Segment, string> = { onTime: 'No prazo', paidLate: 'Pago com atraso', openLate: 'Vencido em aberto' };
 const SEGMENT_FILL: Record<Segment, string> = { onTime: ON_TIME, paidLate: PAID_LATE, openLate: OPEN_LATE };
 
-/** The highest non-empty segment of a month (where its rate is drawn). */
-function topSegment(p: Pick<MonthBar, Segment>): Segment | null {
-  return [...SEGMENTS].reverse().find((seg) => p[seg] > 0) ?? null;
-}
-
-/** "34%" over the stack; red when above the period's average; nothing in the partial month. */
-function RateLabel(props: { x?: number | string; y?: number | string; width?: number | string; value?: unknown; average: number }) {
-  const { value, average } = props;
-  if (typeof value !== 'number') return null;
-  const x = Number(props.x ?? 0) + Number(props.width ?? 0) / 2;
-  const y = Number(props.y ?? 0) - 5;
-  const high = value > average + 1e-9;
-  return (
-    <text x={x} y={y} textAnchor="middle" fontSize={CHART_TEXT.axis} fontWeight={high ? 600 : 500} fill={high ? 'var(--app-fg)' : 'var(--app-muted)'} style={{ fontVariantNumeric: 'tabular-nums' }}>
-      {wholePercent(value)}
-    </text>
-  );
-}
-
 function PaidTooltip({ active, payload, mode }: { active?: boolean; payload?: readonly { payload?: Point }[]; mode: BarMode }) {
   const p = payload?.[0]?.payload;
   if (!active || !p) return null;
   const m = p.source;
   const value = (count: number, amount: number) => (mode === 'count' ? String(count) : formatBRL(amount));
   return (
-    <div className="w-max min-w-[236px] max-w-[320px] rounded-lg border border-border bg-surface px-3 py-2 text-caption shadow-lg">
-      <p className="mb-1.5 font-semibold text-muted">{`${formatMonthKey(m.month).split(' ')[0]} · ${pluralize(m.dueCount, 'mensalidade', 'mensalidades')}${m.partial ? ' · parcial' : ''}`}</p>
+    <div className="w-max min-w-[236px] max-w-[320px] rounded-xl border border-border bg-surface px-3 py-2.5 text-caption shadow-lg">
+      <p className="mb-1.5 font-semibold text-muted">{`${formatMonthKey(m.month)} · ${pluralize(m.dueCount, 'mensalidade', 'mensalidades')}${m.partial ? ' · parcial' : ''}`}</p>
       {m.dueCount === 0 ? (
         <p className="text-muted">Nenhuma mensalidade vencida.</p>
       ) : (

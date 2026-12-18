@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ArrowUpRight, Building2, ChevronDown, Download, FileChartColumn, MessageCircle, RotateCcw, Search, SearchX } from 'lucide-react';
-import { displayCompanyName, formatBRL, formatCNPJ, formatDateBR, formatPhone, type DelinquencyClient } from '@effinance/shared';
+import { ArrowUpRight, Building2, ChevronDown, Download, MessageCircle, Search, SearchX } from 'lucide-react';
+import { displayCompanyName, formatBRL, formatCNPJ, formatDateBR, formatPhone, type DelinquencyClient, type DelinquencyPaymentState } from '@effinance/shared';
+import { CHART_COLORS, LegendDot, NegativeMark } from '@/components/charts/chart-utils';
 import { saveBlob } from '@/lib/api';
 import { csvMoney, toCsv } from '@/lib/csv';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,7 @@ import {
   type ClientScope,
   type DelinquencySort,
 } from '../delinquency-view';
-import { RISK_TONE, RiskBadge, ScoreBar, ScoreComposition } from './delinquency-gauges';
+import { RiskBadge, ScoreBar, ScoreComposition } from './delinquency-gauges';
 
 /** How the score is computed (packages/shared/src/utils/delinquency.ts and rework.ts): fixed copy of spec §5.3. */
 export const SCORE_HELP =
@@ -80,18 +81,12 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
 
   return (
     <Card className="overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-border p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-title-sm font-semibold tracking-tight text-fg">Empresas</h2>
-            <p className="mt-0.5 text-mini text-muted">
-              {pluralize(scoped.length, scope === 'active' ? 'cliente ativo' : 'cliente', scope === 'active' ? 'clientes ativos' : 'clientes')}
-              {hidden > 0 ? ` · ${pluralize(hidden, 'inativo em dia oculto', 'inativos em dia ocultos')}` : ''}
-            </p>
-          </div>
-          <Button variant="outline" size="toolbar" onClick={() => exportDelinquencyCsv(rows, months)} disabled={rows.length === 0}>
-            <Download /> Exportar CSV
-          </Button>
+      <div className="flex flex-col gap-3 p-4 sm:p-5">
+        <div className="min-w-0">
+          <h2 className="text-title-sm font-semibold tracking-tight text-fg">Empresas</h2>
+          <p className="mt-0.5 text-caption text-muted">
+            {pluralize(scoped.length, scope === 'active' ? 'cliente ativo' : 'cliente', scope === 'active' ? 'clientes ativos' : 'clientes')}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:max-w-xs">
@@ -111,7 +106,8 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
             onChange={setScope}
             options={SCOPES.map((v) => ({ value: v, label: CLIENT_SCOPE_LABELS[v] }))}
           />
-          <div className="flex items-center gap-2 sm:ml-auto">
+          {hidden > 0 ? <span className="text-caption text-muted">{pluralize(hidden, 'inativo em dia oculto', 'inativos em dia ocultos')}</span> : null}
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
             <span className="text-caption text-muted">Ordenar por</span>
             <SegmentedControl<DelinquencySort>
               size="sm"
@@ -120,6 +116,9 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
               onChange={setSort}
               options={SORTS.map((s) => ({ value: s, label: DELINQUENCY_SORT_LABELS[s] }))}
             />
+            <Button variant="outline" size="toolbar" onClick={() => exportDelinquencyCsv(rows, months)} disabled={rows.length === 0}>
+              <Download /> Exportar CSV
+            </Button>
           </div>
         </div>
       </div>
@@ -149,34 +148,23 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
             {rows.map((c) => (
               <li key={c.contactId} className="flex flex-col gap-3 p-4">
                 <ClientName client={c} expanded={expanded === c.contactId} onToggle={() => toggle(c.contactId)} />
-                {/* The score is the 5th statistic, so the name keeps the whole width. */}
+                <PaymentsCell client={c} />
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5">
-                  <Stat label="Atrasos">
-                    <LateCell client={c} />
-                  </Stat>
-                  <Stat label="Média de dias">
-                    <DaysCell client={c} />
-                  </Stat>
-                  <Stat label="Juros / multa">
-                    <FeesCell client={c} />
-                  </Stat>
                   <Stat label="Em aberto">
                     <OpenCell client={c} />
                   </Stat>
-                  <Stat label="Score">
-                    <ScoreCell client={c} compact />
+                  <Stat label="Média de atraso">
+                    <DaysCell client={c} />
+                  </Stat>
+                  <Stat label="Juros e multa">
+                    <FeesCell client={c} />
                   </Stat>
                 </dl>
-                <div className="flex flex-wrap items-center gap-2">
-                  <MessageButton client={c} onMessage={onMessage} />
-                  <ReportButton client={c} />
-                  <Button asChild variant="ghost" size="sm">
-                    <Link to={receivablesHref(c.contactId)}>
-                      Contas a receber <ArrowUpRight />
-                    </Link>
-                  </Button>
+                <div className="flex items-start justify-between gap-3">
+                  <ScoreCell client={c} />
+                  <ReportLink client={c} />
                 </div>
-                {expanded === c.contactId ? <OpenItems client={c} /> : null}
+                {expanded === c.contactId ? <OpenItems client={c} onMessage={onMessage} /> : null}
               </li>
             ))}
           </ul>
@@ -186,28 +174,30 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
             <table className="w-full table-fixed text-body-sm">
               <colgroup>
                 <col />
-                <col className="w-[92px] xl:w-[104px]" />
-                <col className="w-[112px] xl:w-[128px]" />
-                <col className="w-[88px] xl:w-[100px]" />
-                <col className="w-[112px] xl:w-[128px]" />
-                <col className="w-[156px] xl:w-[176px]" />
-                <col className="w-[140px]" />
+                <col className="w-[176px] xl:w-[196px]" />
+                <col className="w-[104px] xl:w-[116px]" />
+                <col className="w-[104px] xl:w-[120px]" />
+                <col className="w-[116px] xl:w-[128px]" />
+                <col className="w-[272px] xl:w-[300px]" />
+                <col className="w-[104px]" />
               </colgroup>
               <thead>
-                <tr className="border-b border-border text-left text-mini font-medium text-muted">
-                  <th className="px-4 py-2.5">Cliente</th>
-                  <th className="px-3 py-2.5" aria-sort={ariaSort('late')}>
-                    Atrasos
+                <tr className="border-b border-border text-right text-caption font-medium text-muted">
+                  <th className="px-4 py-2.5 text-left font-medium">Cliente</th>
+                  <th className="px-3 py-2.5 text-left font-medium" aria-sort={ariaSort('late')}>
+                    Mensalidades
                   </th>
-                  <th className="px-3 py-2.5">Juros / multa</th>
-                  <th className="px-3 py-2.5">Média</th>
-                  <th className="px-3 py-2.5 text-right" aria-sort={ariaSort('open')}>
+                  <th className="px-3 py-2.5 font-medium">Juros e multa</th>
+                  <th className="px-3 py-2.5 font-medium">Média de atraso</th>
+                  <th className="px-3 py-2.5 font-medium" aria-sort={ariaSort('open')}>
                     Em aberto
                   </th>
-                  <th className="px-3 py-2.5" aria-sort={ariaSort('score')}>
+                  <th className="py-2.5 pr-3 pl-6 text-left font-medium" aria-sort={ariaSort('score')}>
                     Score
                   </th>
-                  <th className="px-4 py-2.5 text-right">Ações</th>
+                  <th className="px-4 py-2.5">
+                    <span className="sr-only">Relatório</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -215,45 +205,33 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
                   const open = expanded === c.contactId;
                   return (
                     <Fragment key={c.contactId}>
-                      <tr className={cn('border-b border-border align-top last:border-0 hover:bg-surface-muted/60', open && 'border-b-0 bg-surface-muted/60')}>
+                      <tr className={cn('border-b border-border last:border-0 hover:bg-surface-muted/60', open && 'border-b-0 bg-surface-muted/60')}>
                         <td className="px-4 py-3">
                           <ClientName client={c} expanded={open} onToggle={() => toggle(c.contactId)} />
                         </td>
                         <td className="px-3 py-3">
-                          <LateCell client={c} />
+                          <PaymentsCell client={c} />
                         </td>
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-3 text-right">
                           <FeesCell client={c} />
                         </td>
-                        <td className="px-3 py-3">
+                        <td className="px-3 py-3 text-right">
                           <DaysCell client={c} />
                         </td>
                         <td className="px-3 py-3 text-right">
                           <OpenCell client={c} align="right" />
                         </td>
-                        <td className="px-3 py-3">
+                        <td className="py-3 pr-3 pl-6">
                           <ScoreCell client={c} />
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1">
-                            <MessageButton client={c} onMessage={onMessage} />
-                            <ReportButton client={c} />
-                            <Tooltip content="Ver vencidos em contas a receber">
-                              <Link
-                                to={receivablesHref(c.contactId)}
-                                aria-label={`Ver vencidos de ${collectionName(c)} em contas a receber`}
-                                className="flex size-8 shrink-0 items-center justify-center rounded-[10px] text-muted transition-colors hover:bg-bg-subtle hover:text-fg [&_svg]:size-4"
-                              >
-                                <ArrowUpRight />
-                              </Link>
-                            </Tooltip>
-                          </div>
+                        <td className="px-4 py-3 text-right">
+                          <ReportLink client={c} />
                         </td>
                       </tr>
                       {open ? (
                         <tr className="border-b border-border bg-surface-muted/60 last:border-0">
                           <td colSpan={7} className="px-4 pt-0 pb-4">
-                            <OpenItems client={c} />
+                            <OpenItems client={c} onMessage={onMessage} />
                           </td>
                         </tr>
                       ) : null}
@@ -262,6 +240,11 @@ export function DelinquencyClients({ clients, months, onMessage }: Props) {
                 })}
               </tbody>
             </table>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-3">
+            <LegendDot size="sm" color={PAYMENT_COLOR.onTime} label="No prazo" />
+            <LegendDot size="sm" color={PAYMENT_COLOR.paidLate} label="Pago com atraso" />
+            <LegendDot size="sm" color={PAYMENT_COLOR.openLate} label="Vencido em aberto" striped />
           </div>
         </>
       )}
@@ -315,14 +298,36 @@ function ClientName({ client: c, expanded, onToggle }: { client: DelinquencyClie
   );
 }
 
-function LateCell({ client: c }: { client: DelinquencyClient }) {
+/** Colour of each receivable in the ribbon (the chart's: no prazo, pago com atraso, vencido em aberto listrado). */
+const PAYMENT_COLOR: Record<DelinquencyPaymentState, string> = {
+  onTime: CHART_COLORS.success,
+  paidLate: CHART_COLORS.red,
+  openLate: CHART_COLORS.redStrong,
+};
+const PAYMENT_LABEL: Record<DelinquencyPaymentState, string> = { onTime: 'no prazo', paidLate: 'pago com atraso', openLate: 'vencido em aberto' };
+
+/** One square per receivable of the period, oldest first, and "5 de 13 com atraso". */
+function PaymentsCell({ client: c }: { client: DelinquencyClient }) {
   if (c.dueCount === 0) return <span className="text-body-sm text-subtle">sem histórico</span>;
+  const states = c.payments ?? [];
   return (
-    <span className="block leading-tight">
-      <span className={cn('tabular text-body-sm font-semibold', c.lateCount > 0 ? 'text-fg' : 'text-success')}>
-        {c.lateCount} de {c.dueCount}
-      </span>
-      <span className="block text-micro text-muted">{c.dueCount === 1 ? 'mensalidade' : 'mensalidades'}</span>
+    <span className="block min-w-0">
+      {states.length ? (
+        <span className="flex max-w-full gap-[2px]" role="img" aria-label={states.map((st) => PAYMENT_LABEL[st]).join(', ')}>
+          {states.map((st, i) => (
+            <span
+              key={i}
+              className="block h-3.5 w-[9px] min-w-[3px] shrink rounded-[2px]"
+              style={
+                st === 'openLate'
+                  ? { background: `repeating-linear-gradient(45deg, ${PAYMENT_COLOR.openLate} 0 2px, transparent 2px 4px)`, boxShadow: `inset 0 0 0 1px ${PAYMENT_COLOR.openLate}` } // taste-skill-ignore
+                  : { backgroundColor: PAYMENT_COLOR[st] }
+              }
+            />
+          ))}
+        </span>
+      ) : null}
+      <span className="tabular mt-1 block text-caption text-muted">{`${c.lateCount} de ${c.dueCount} com atraso`}</span>
     </span>
   );
 }
@@ -331,15 +336,13 @@ function FeesCell({ client: c }: { client: DelinquencyClient }) {
   const total = c.interestTotal + c.fineTotal;
   const charges = c.interestCount + c.fineCount;
   if (charges === 0) return <span className="text-body-sm text-subtle">—</span>;
-  const parts = [c.interestCount ? `juros ${c.interestCount}×` : null, c.fineCount ? `multa ${c.fineCount}×` : null].filter(Boolean).join(' · ');
   const split = [c.interestTotal ? `Juros: ${formatBRL(c.interestTotal)} (${c.interestCount}×)` : null, c.fineTotal ? `Multa: ${formatBRL(c.fineTotal)} (${c.fineCount}×)` : null]
     .filter(Boolean)
     .join(' · ');
   return (
     <Tooltip content={split}>
-      <span className="block cursor-default leading-tight" tabIndex={0} aria-label={`Juros e multas: ${split}`}>
-        <span className="tabular text-body-sm font-semibold text-fg">{formatBRL(total)}</span>
-        <span className="block truncate text-micro text-muted">{parts}</span>
+      <span className="tabular cursor-default text-body-sm text-fg" tabIndex={0} aria-label={`Juros e multas: ${split}`}>
+        {formatBRL(total)}
       </span>
     </Tooltip>
   );
@@ -347,61 +350,60 @@ function FeesCell({ client: c }: { client: DelinquencyClient }) {
 
 function DaysCell({ client: c }: { client: DelinquencyClient }) {
   if (c.avgDaysLate === null) return <span className="text-body-sm text-subtle">no prazo</span>;
-  return (
-    <span className="block leading-tight">
-      <span className="tabular text-body-sm font-semibold text-fg">{formatDays(c.avgDaysLate)}</span>
-      <span className="block text-micro text-muted">máx. {formatDays(c.maxDaysLate)}</span>
-    </span>
-  );
+  return <span className="tabular text-body-sm text-fg">{formatDays(c.avgDaysLate)}</span>;
 }
 
 function OpenCell({ client: c, align = 'left' }: { client: DelinquencyClient; align?: 'left' | 'right' }) {
   if (c.openCount === 0) return <span className={cn('block text-body-sm whitespace-nowrap text-subtle', align === 'right' && 'text-right')}>em dia</span>;
   return (
     <span className={cn('block leading-tight', align === 'right' && 'text-right')}>
-      <span className="tabular text-body-sm font-semibold text-danger">{formatBRL(c.openAmount)}</span>
-      <span className="block text-micro text-muted">{pluralize(c.openCount, 'mês', 'meses')}</span>
+      <span className="tabular text-body-sm font-semibold text-fg">{formatBRL(c.openAmount)}</span>
+      <span className="block text-caption text-muted">{pluralize(c.openCount, 'mês', 'meses')}</span>
     </span>
   );
 }
 
+/** "Relatório ↗": the client's financial report. */
+function ReportLink({ client: c }: { client: DelinquencyClient }) {
+  return (
+    <Link
+      to={clientReportHref(c.contactId)}
+      aria-label={`Relatório financeiro de ${collectionName(c)}`}
+      className="inline-flex items-center gap-1 text-body-sm font-semibold whitespace-nowrap text-brand-text hover:underline"
+    >
+      Relatório <ArrowUpRight className="size-3.5" aria-hidden />
+    </Link>
+  );
+}
+
 /**
- * Score of a client: the number and its band, the bar, the chance of paying late and, when there is
- * any, "3 retrabalhos em 90 dias". Hover (or focus) shows the composition; screen readers get it in one
- * line ("Pontualidade 608 · em aberto −100 · retrabalho −90 = 418").
+ * Score of a client: the number, the bar in its band's colour and the band's chip, then one line of
+ * support at most (the rework, else "pouco histórico"). Hover (or focus) shows the composition; screen
+ * readers get it in one line ("Pontualidade 608 · em aberto −100 · retrabalho −90 = 418").
  */
-export function ScoreCell({ client: c, compact }: { client: DelinquencyClient; compact?: boolean }) {
+export function ScoreCell({ client: c }: { client: DelinquencyClient; compact?: boolean }) {
   const rework = reworkText(c.rework.last90Days);
+  const support = rework ?? (c.lowHistory ? 'pouco histórico' : null);
   const parts = scoreParts(c);
   return (
-    <div className={cn('flex min-w-0 flex-col gap-1', compact && 'max-w-[220px]')}>
+    <div className="flex min-w-0 flex-col gap-1">
       <Tooltip
         content={
           <div className="w-[200px]">
             <p className="mb-1">Composição do score</p>
             <ScoreComposition tone="inverse" s={c} />
+            <p className="mt-1">{`${formatChance(c.probability)} de chance de atrasar`}</p>
           </div>
         }
       >
-        <span tabIndex={0} className="flex w-fit cursor-default items-baseline gap-1.5 rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-brand-500/25">
-          <span className={cn('tabular text-title-sm leading-none font-semibold', RISK_TONE[c.risk].text)}>{c.score}</span>
-          <RiskBadge risk={c.risk} className="h-4 px-1.5" />
+        <span tabIndex={0} className="flex w-full min-w-0 cursor-default items-center gap-2.5 rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-brand-500/25">
+          <span className="tabular w-8 shrink-0 text-body-sm font-semibold text-fg">{c.score}</span>
+          <ScoreBar score={c.score} risk={c.risk} className="w-24 min-w-12 shrink" />
+          <RiskBadge risk={c.risk} className="shrink-0" />
           <span className="sr-only">{`Composição: ${parts}`}</span>
         </span>
       </Tooltip>
-      <ScoreBar score={c.score} risk={c.risk} />
-      <span className="text-micro leading-tight text-muted">
-        {`${formatChance(c.probability)} de chance de atrasar`}
-        {c.lowHistory ? (
-          <span className="block w-fit whitespace-nowrap text-subtle">pouco histórico</span>
-        ) : null}
-      </span>
-      {rework ? (
-        <span className="flex items-center gap-1 text-micro leading-tight text-muted">
-          <RotateCcw className="size-3 shrink-0" aria-hidden />
-          {rework}
-        </span>
-      ) : null}
+      {support ? <span className="pl-[42px] text-caption leading-tight text-muted">{support}</span> : null}
     </div>
   );
 }
@@ -413,38 +415,24 @@ export function ScoreCell({ client: c, compact }: { client: DelinquencyClient; c
 function MessageButton({ client: c, onMessage }: { client: DelinquencyClient; onMessage: (c: DelinquencyClient) => void }) {
   if (c.overdue.length === 0) return null;
   return (
-    <Tooltip content="Enviar mensagem">
-      <button
-        type="button"
-        onClick={() => onMessage(c)}
-        aria-label={`Enviar mensagem de cobrança para ${collectionName(c)}`}
-        className="flex size-8 shrink-0 items-center justify-center rounded-[10px] text-muted transition-colors outline-none hover:bg-bg-subtle hover:text-fg focus-visible:ring-[3px] focus-visible:ring-brand-500/25 [&_svg]:size-4"
-      >
-        <MessageCircle />
-      </button>
-    </Tooltip>
-  );
-}
-
-/** Opens the client's financial report (whole history and analysis); "Relatório do cliente" on hover. */
-function ReportButton({ client: c }: { client: DelinquencyClient }) {
-  return (
-    <Tooltip content="Relatório do cliente">
-      <Link
-        to={clientReportHref(c.contactId)}
-        aria-label={`Relatório financeiro de ${collectionName(c)}`}
-        className="flex size-8 shrink-0 items-center justify-center rounded-[10px] text-muted transition-colors outline-none hover:bg-bg-subtle hover:text-fg focus-visible:ring-[3px] focus-visible:ring-brand-500/25 [&_svg]:size-4"
-      >
-        <FileChartColumn />
-      </Link>
-    </Tooltip>
+    <Button variant="ghost" size="sm" onClick={() => onMessage(c)} aria-label={`Enviar mensagem de cobrança para ${collectionName(c)}`}>
+      <MessageCircle /> Enviar mensagem
+    </Button>
   );
 }
 
 /** Details of a client: open past-due items, payment history in the period and contact. */
-function OpenItems({ client: c }: { client: DelinquencyClient }) {
+function OpenItems({ client: c, onMessage }: { client: DelinquencyClient; onMessage: (c: DelinquencyClient) => void }) {
   return (
     <div className="rounded-lg border border-border bg-surface p-3">
+      <div className="mb-2 flex flex-wrap items-center gap-1">
+        <MessageButton client={c} onMessage={onMessage} />
+        <Button asChild variant="ghost" size="sm">
+          <Link to={receivablesHref(c.contactId)}>
+            Contas a receber <ArrowUpRight />
+          </Link>
+        </Button>
+      </div>
       {c.overdue.length > 0 ? (
         <>
           <p className="mb-1.5 text-caption font-medium text-subtle">Vencidos em aberto</p>
@@ -460,9 +448,9 @@ function OpenItems({ client: c }: { client: DelinquencyClient }) {
                 </span>
                 <span className="tabular row-start-2 text-micro text-muted sm:row-start-auto sm:text-body-sm">
                   Venc. {formatDateBR(item.date)}
-                  <span className="text-danger sm:hidden"> · há {formatDays(item.daysLate)}</span>
+                  <span className="sm:hidden"> · há {formatDays(item.daysLate)}</span>
                 </span>
-                <span className="tabular hidden text-right text-danger sm:block">há {formatDays(item.daysLate)}</span>
+                <span className="tabular hidden items-center justify-end gap-1.5 text-right text-fg sm:flex"><NegativeMark label="vencido" />há {formatDays(item.daysLate)}</span>
                 <span className="tabular col-start-2 row-start-1 text-right font-semibold text-fg sm:col-start-auto sm:row-start-auto">
                   {formatBRL(item.amount)}
                 </span>

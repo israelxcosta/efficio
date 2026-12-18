@@ -1,4 +1,3 @@
-import { Percent, RotateCcw } from 'lucide-react';
 import { DELINQUENCY_RISK_LABELS, formatBRL, type DelinquencyClient, type DelinquencyRisk, type ISODate, type ReworkCounts } from '@effinance/shared';
 import { StackBar } from '@/components/charts/stack-bar';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -20,9 +19,11 @@ export const RISK_TONE: Record<DelinquencyRisk, { text: string; bg: string; soft
 /** Worst first: the order of the bar and of the bands of "Carteira por risco". */
 const WORST_FIRST: DelinquencyRisk[] = ['critico', 'alto', 'moderado', 'baixo'];
 
+/** Status chip of a risk band: the colour on the square, the text in ink. */
 export function RiskBadge({ risk, className }: { risk: DelinquencyRisk; className?: string }) {
   return (
-    <span className={cn('inline-flex h-5 items-center rounded-full px-2 text-mini font-semibold whitespace-nowrap', RISK_TONE[risk].soft, className)}>
+    <span className={cn('inline-flex h-5 items-center gap-1.5 rounded-full border border-border bg-surface px-2 text-mini font-semibold whitespace-nowrap text-fg', className)}>
+      <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: RISK_TONE[risk].color }} aria-hidden />
       {DELINQUENCY_RISK_LABELS[risk]}
     </span>
   );
@@ -48,84 +49,56 @@ export function PortfolioRiskCardView({
   const bands = riskBands(clients);
   const atRisk = bands.critico.count + bands.alto.count;
   const rework = reworkSummary(clients);
-  const oneIn = probability > 0 ? Math.max(1, Math.round(1 / probability)) : null;
   return (
     <Card className={cn('flex min-w-0 flex-col p-4 sm:p-5', className)}>
       <CardHeader title="Carteira por risco" />
       <div className="mt-4 flex flex-1 flex-col">
         <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-          <span className={cn('tabular text-kpi font-semibold tracking-tight whitespace-nowrap', atRisk > 0 ? 'text-danger' : 'text-fg')}>
-            {`${atRisk} de ${clients.length}`}
-          </span>
+          <span className="tabular text-display leading-none font-semibold tracking-tight whitespace-nowrap text-fg">{`${atRisk} de ${clients.length}`}</span>
           <span className="text-caption text-muted">clientes em risco alto ou crítico</span>
         </p>
-        <StackBar className="mt-3" segments={WORST_FIRST.map((risk) => ({ value: bands[risk].count, className: RISK_TONE[risk].bg, label: DELINQUENCY_RISK_LABELS[risk] }))} />
+        <StackBar className="mt-4" size="lg" segments={WORST_FIRST.map((risk) => ({ value: bands[risk].count, color: RISK_TONE[risk].color, label: DELINQUENCY_RISK_LABELS[risk] }))} />
         <ul className="mt-2 flex flex-col divide-y divide-border" aria-label="Clientes por faixa de risco">
           {WORST_FIRST.map((risk) => {
             const band = bands[risk];
-            const names = bandNames([...clients], risk);
             return (
-              <li key={risk} className="flex min-w-0 flex-col justify-center py-2">
-                <span className="flex items-center gap-2">
-                  <span className={cn('size-2.5 shrink-0 rounded-[3px]', RISK_TONE[risk].bg)} aria-hidden />
-                  <span className={cn('min-w-0 flex-1 truncate text-body-sm font-medium', band.count === 0 ? 'text-subtle' : 'text-fg')}>
-                    {DELINQUENCY_RISK_LABELS[risk]} <span className="font-normal text-muted">{`· ${band.count}`}</span>
-                  </span>
-                  <span
-                    className={cn(
-                      'tabular shrink-0 text-body-sm font-semibold',
-                      band.openAmount > 0 ? (risk === 'baixo' ? 'text-fg' : 'text-danger') : 'font-normal text-subtle',
-                    )}
-                  >
-                    {band.openAmount > 0 ? formatBRL(band.openAmount) : band.count === 0 ? '—' : 'em dia'}
-                  </span>
+              <li key={risk} className="grid grid-cols-[7.5rem_minmax(0,1fr)_auto] items-center gap-x-3 py-2.5">
+                <RiskBadge risk={risk} className="w-fit" />
+                <span className="min-w-0">
+                  <span className={cn('block text-body-sm font-medium', band.count === 0 ? 'text-muted' : 'text-fg')}>{pluralize(band.count, 'cliente', 'clientes')}</span>
+                  {band.count > 0 ? <span className="block truncate text-caption text-muted">{bandNames([...clients], risk)}</span> : null}
                 </span>
-                <span className="mt-0.5 block truncate pl-[18px] text-micro text-muted">
-                  {band.openAmount > 0 ? `${names} · em aberto` : names}
+                <span className={cn('tabular text-right text-body-sm whitespace-nowrap', band.openAmount > 0 ? 'font-semibold text-fg' : 'text-subtle')}>
+                  {band.openAmount > 0 ? formatBRL(band.openAmount) : band.count === 0 ? '—' : 'em dia'}
                 </span>
               </li>
             );
           })}
         </ul>
-        <div className="mt-auto flex flex-col gap-1.5 border-t border-border pt-3 text-caption text-muted">
-          <p className="flex items-start gap-1.5">
-            <Percent className="mt-0.5 size-3.5 shrink-0 text-subtle" aria-hidden />
-            <span>
-              {oneIn === null ? (
-                'Nenhum atraso no histórico recente da carteira.'
-              ) : (
-                <>
-                  Chance média de atraso: <b className="font-semibold text-fg">{formatChance(probability)}</b>{' '}
-                  {oneIn <= 1 ? '(praticamente toda mensalidade)' : `(cerca de 1 em cada ${oneIn} mensalidades)`}
-                </>
-              )}
-            </span>
-          </p>
-          <p className="flex items-start gap-1.5">
-            <RotateCcw className="mt-0.5 size-3.5 shrink-0 text-subtle" aria-hidden />
-            <span>
-              {rework.clients === 0 ? (
-                'Nenhum cliente com retrabalho nos últimos 90 dias.'
-              ) : (
-                <>
-                  <b className="font-semibold text-fg">{`${pluralize(rework.clients, 'cliente', 'clientes')} com retrabalho`}</b>
-                  {` (${pluralize(rework.tasks, 'tarefa', 'tarefas')} em 90 dias)`}
-                </>
-              )}
-            </span>
-          </p>
-        </div>
+        <dl className="mt-auto grid grid-cols-2 gap-4 border-t border-border pt-3">
+          <div>
+            <dt className="text-caption text-muted">Chance média de atraso</dt>
+            <dd className="tabular mt-0.5 text-title-sm font-semibold text-fg">{formatChance(probability)}</dd>
+          </div>
+          <div>
+            <dt className="text-caption text-muted">Clientes com retrabalho</dt>
+            <dd className="mt-0.5 flex items-baseline gap-1.5">
+              <span className="tabular text-title-sm font-semibold text-fg">{rework.clients}</span>
+              {rework.clients > 0 ? <span className="text-caption text-muted">{`${pluralize(rework.tasks, 'tarefa', 'tarefas')} em 90 dias`}</span> : null}
+            </dd>
+          </div>
+        </dl>
       </div>
     </Card>
   );
 }
 
-/** Small horizontal gauge of a client's score (0..1000), filled in the colour of its risk band (grey for low risk). */
+/** Small horizontal gauge of a client's score (0..1000): navy for low risk, else the colour of its band. */
 export function ScoreBar({ score, risk, className }: { score: number; risk: DelinquencyRisk; className?: string }) {
   const pct = Math.max(0, Math.min(1000, score)) / 10;
   return (
-    <span className={cn('block h-1.5 w-full overflow-hidden rounded-full bg-bg-subtle', className)} aria-hidden>
-      <span className={cn('block h-full min-w-1 rounded-full', RISK_TONE[risk].bg)} style={{ width: `${pct}%` }} />
+    <span className={cn('block h-1.5 w-full overflow-hidden rounded-[2px] bg-bg-subtle', className)} aria-hidden>
+      <span className="block h-full min-w-1 rounded-[2px]" style={{ width: `${pct}%`, backgroundColor: risk === 'baixo' ? 'var(--app-chart-income)' : RISK_TONE[risk].color }} />
     </span>
   );
 }

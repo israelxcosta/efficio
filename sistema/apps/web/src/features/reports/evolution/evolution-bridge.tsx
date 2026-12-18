@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { formatBRL, INACTIVATION_REASON_LABELS, type EvolutionChurnRef, type EvolutionClientRef, type EvolutionMonth } from '@effinance/shared';
+import { formatBRL, type EvolutionMonth, type MonthKey } from '@effinance/shared';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Bridge, type BridgeStep } from '@/components/charts/bridge';
 import { CHART_COLORS, formatMoney, Swatch } from '@/components/charts/chart-utils';
-import { cn, initials, pluralize } from '@/lib/utils';
-import { feeBridge, monthName, type BridgeRow } from './evolution-logic';
+import { cn } from '@/lib/utils';
+import { periodBridge, type BridgeRow, type PeriodMove } from './evolution-logic';
 
 const LIST_LIMIT = 5;
 
@@ -33,94 +33,64 @@ function bridgeSteps(rows: readonly BridgeRow[]): BridgeStep[] {
   });
 }
 
-/** "1 cliente entrou, ninguém saiu" / "2 entraram, 1 saiu". */
-function movesSummary(current: EvolutionMonth): string {
-  const ins = current.newClients;
-  const outs = current.churnedClients;
-  if (ins === 0 && outs === 0) return 'ninguém entrou ou saiu';
-  const inText = ins === 0 ? 'ninguém entrou' : `${pluralize(ins, 'cliente', 'clientes')} ${ins === 1 ? 'entrou' : 'entraram'}`;
-  const outText = outs === 0 ? 'ninguém saiu' : `${outs} ${outs === 1 ? 'saiu' : 'saíram'}`;
-  return `${inText}, ${outText}`;
-}
-
 /**
- * "Honorário mensal: outubro → novembro" (spec §4.3): the bridge as a list with signs and proportional
- * bars (not a waterfall chart), then who came in and who left (name, fee, reason), 5 of each with "+ N".
+ * "Honorário mensal no período": the bridge from the base of the first month of the window to the
+ * reference month (base → new → adjustments → churned → base), then who came in and who left in that
+ * span (razão social, month, fee), 5 of each with "+ N".
  */
-export function EvolutionBridgeView({ current, previous, className }: { current: EvolutionMonth; previous: EvolutionMonth | undefined; className?: string }) {
-  const rows = feeBridge(current, previous);
-  const month = monthName(current.month);
-  if (!rows || !previous) {
-    return (
-      <Card className={cn('flex min-w-0 flex-col p-4 sm:p-5', className)}>
-        <CardHeader title={`Honorário mensal de ${month}`} subtitle={formatBRL(current.recurringFees)} />
-        <p className="mt-4 text-body-sm text-muted">Sem o mês anterior na janela</p>
-      </Card>
-    );
-  }
+export function EvolutionBridgeView({ months, reference, className }: { months: readonly EvolutionMonth[]; reference: MonthKey; className?: string }) {
+  const bridge = periodBridge(months, reference);
+  const current = months.find((m) => m.month === reference);
   return (
     <Card className={cn('flex min-w-0 flex-col p-4 sm:p-5', className)}>
-      <CardHeader
-        title={`Honorário mensal: ${monthName(previous.month)} → ${month}`}
-        subtitle={`${formatBRL(previous.recurringFees)} → ${formatBRL(current.recurringFees)} · ${movesSummary(current)}`}
-      />
-      <Bridge className="mt-4" steps={bridgeSteps(rows)} ariaLabel="Ponte do honorário mensal" labelWidth="9rem" />
-      <div className="mt-4 flex flex-col gap-3 border-t border-border pt-3">
-        {current.newClients === 0 && current.churnedClients === 0 ? (
-          <p className="text-body-sm text-muted">{`Nenhum cliente entrou ou saiu em ${month}.`}</p>
-        ) : (
-          <>
-            <PeopleList title="Quem entrou" items={current.newList} empty={`Ninguém entrou em ${month}.`} kind="new" month={month} />
-            <PeopleList title="Quem saiu" items={current.churnedList} empty={`Ninguém saiu em ${month}.`} kind="churned" month={month} />
-          </>
-        )}
-      </div>
+      <CardHeader title="Honorário mensal no período" />
+      {!bridge ? (
+        <div className="mt-4 flex items-baseline justify-between gap-3 text-body-sm">
+          <span className="font-semibold text-fg">{current ? formatBRL(current.recurringFees) : '—'}</span>
+          <span className="text-muted">Sem o mês anterior na janela</span>
+        </div>
+      ) : (
+        <>
+          <Bridge className="mt-3" steps={bridgeSteps(bridge.rows)} ariaLabel="Honorário mensal no período" labelWidth="8.5rem" />
+          {bridge.joined.length || bridge.left.length ? (
+            <div className="mt-3 flex flex-col gap-4">
+              {bridge.joined.length ? <PeopleList title="Quem entrou" items={bridge.joined} kind="new" /> : null}
+              {bridge.left.length ? <PeopleList title="Quem saiu" items={bridge.left} kind="churned" /> : null}
+            </div>
+          ) : null}
+        </>
+      )}
     </Card>
   );
 }
 
-function PeopleList({
-  title,
-  items,
-  empty,
-  kind,
-  month,
-}: {
-  title: string;
-  items: readonly (EvolutionClientRef | EvolutionChurnRef)[];
-  empty: string;
-  kind: 'new' | 'churned';
-  month: string;
-}) {
+function PeopleList({ title, items, kind }: { title: string; items: readonly PeriodMove[]; kind: 'new' | 'churned' }) {
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, LIST_LIMIT);
   const more = items.length - shown.length;
   return (
     <div>
-      <p className="text-caption font-medium text-muted">{`${title} (${items.length})`}</p>
-      {items.length === 0 ? (
-        <p className="mt-1 text-body-sm text-muted">{empty}</p>
-      ) : (
-        <ul className="mt-1.5 flex flex-col gap-2">
-          {shown.map((c) => (
-            <li key={c.id} className="flex items-center gap-2.5">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-micro font-bold text-primary-soft-fg" aria-hidden>
-                {initials(c.name)}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body-sm text-fg">{c.name}</span>
-                <span className="block truncate text-micro text-muted">{'reason' in c ? INACTIVATION_REASON_LABELS[c.reason] : `contrato iniciado em ${month}`}</span>
-              </span>
-              <span className={cn('tabular flex shrink-0 items-center gap-1.5 text-body-sm font-semibold whitespace-nowrap text-fg', c.fee === 0 && 'font-normal text-muted')}>
-                {c.fee === 0 ? null : <Swatch color={kind === 'new' ? CHART_COLORS.income : CHART_COLORS.negative} />}
-                {c.fee === 0 ? 'sem vigência' : `${kind === 'new' ? '+' : '−'}${formatBRL(c.fee)}/mês`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <p className="pb-1 text-caption font-semibold text-muted">{title}</p>
+      <ul className="flex flex-col">
+        {shown.map((c) => (
+          <li key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-t border-border py-2 text-body-sm sm:grid-cols-[minmax(0,1fr)_3.5rem_auto]">
+            <span className="col-span-2 truncate font-medium text-fg sm:col-span-1" title={c.name}>
+              {c.name}
+            </span>
+            <span className="tabular text-caption text-muted">{c.monthLabel}</span>
+            <span className={cn('tabular flex items-center justify-end gap-1.5 font-semibold whitespace-nowrap text-fg', c.fee === 0 && 'font-normal text-muted')}>
+              {c.fee === 0 ? 'sem vigência' : (
+                <>
+                  <Swatch color={kind === 'new' ? CHART_COLORS.income : CHART_COLORS.negative} />
+                  {formatMoney(kind === 'new' ? c.fee : -c.fee, { plus: true })}
+                </>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
       {more > 0 ? (
-        <button type="button" onClick={() => setAll(true)} className="mt-1.5 text-caption font-medium text-brand-text hover:underline">
+        <button type="button" onClick={() => setAll(true)} className="mt-1 text-caption font-medium text-brand-text hover:underline">
           {`+ ${more}`}
         </button>
       ) : null}

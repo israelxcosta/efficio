@@ -116,6 +116,22 @@ export function monthBars(monthly: readonly DelinquencyMonth[], mode: BarMode): 
 }
 
 /**
+ * The "Com atraso" row under the chart: each month's late share and whether it is above the average of
+ * the complete months (those get a red square). The partial month and months without receivables have
+ * no rate ("—").
+ */
+export function lateRateRow(bars: readonly Pick<MonthBar, 'month' | 'onTime' | 'paidLate' | 'openLate' | 'rate' | 'partial'>[]): {
+  average: number;
+  cells: { month: MonthKey; rate: number | null; high: boolean }[];
+} {
+  const complete = bars.filter((b) => !b.partial);
+  const late = complete.reduce((sum, b) => sum + b.paidLate + b.openLate, 0);
+  const total = complete.reduce((sum, b) => sum + b.onTime + b.paidLate + b.openLate, 0);
+  const average = total > 0 ? late / total : 0;
+  return { average, cells: bars.map((b) => ({ month: b.month, rate: b.rate, high: b.rate !== null && b.rate > average + 1e-9 })) };
+}
+
+/**
  * Late share (Σ late ÷ Σ due) of the last 3 complete months and of the 3 before them; null without 6
  * complete months (the partial month never counts: it had no time to be late).
  */

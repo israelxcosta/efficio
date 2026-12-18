@@ -738,6 +738,11 @@ export interface ContactSeries {
   count: number;
   incomeValues: number[];
   expenseValues: number[];
+  /** Unpaid receivables / payables of the contact in the range (cents; 0 with `status=paid`). */
+  openIncome: number;
+  openExpense: number;
+  /** Date of the contact's latest entry in the range up to today; null when all are in the future. */
+  lastDate: ISODate | null;
 }
 
 export interface ContactReportResponse {
@@ -1001,7 +1006,12 @@ export interface DelinquencyClient {
   rework: ClientRework;
   /** Open past-due receivables, oldest first (for the collection message). */
   overdue: DelinquencyOverdueItem[];
+  /** How each receivable due in the period was paid, oldest first (the list's ribbon: one square each). */
+  payments: DelinquencyPaymentState[];
 }
+
+/** paid by the due date · paid after it · still open past it. */
+export type DelinquencyPaymentState = 'onTime' | 'paidLate' | 'openLate';
 
 /** Rework tasks of a client (tasks in categories marked `isRework`). `last12Months` includes `last90Days`. */
 export interface ReworkCounts {

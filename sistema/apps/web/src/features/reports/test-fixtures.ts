@@ -31,6 +31,7 @@ export function client(patch: Partial<DelinquencyClient>): DelinquencyClient {
     reworkPenalty: 0,
     rework: { last90Days: 0, last12Months: 0, latest: [] },
     overdue: [],
+    payments: [],
     ...patch,
   };
 }

@@ -6,6 +6,7 @@ import {
   formatChance,
   formatDays,
   lateFinding,
+  lateRateRow,
   lateTrend,
   monthBars,
   normalizeText,
@@ -143,6 +144,32 @@ describe('monthBars ("Como cada mês foi pago")', () => {
 
   it('has no rate for a month without receivables', () => {
     expect(monthBars([month('2026-09')], 'count')[0]!.rate).toBeNull();
+  });
+});
+
+describe('lateRateRow ("Com atraso" under the chart)', () => {
+  const bar = (month: string, onTime: number, late: number, partial = false) => ({
+    month: month as `${number}-${number}`,
+    onTime,
+    paidLate: late,
+    openLate: 0,
+    rate: partial || onTime + late === 0 ? null : late / (onTime + late),
+    partial,
+  });
+
+  it('marks the months above the average of the complete months; the partial month has no rate', () => {
+    const row = lateRateRow([bar('2026-08', 3, 1), bar('2026-09', 1, 3), bar('2026-10', 4, 0), bar('2026-11', 0, 5, true)]);
+    expect(row.average).toBeCloseTo(4 / 12);
+    expect(row.cells.map((c) => [c.month, c.rate, c.high])).toEqual([
+      ['2026-08', 0.25, false],
+      ['2026-09', 0.75, true],
+      ['2026-10', 0, false],
+      ['2026-11', null, false],
+    ]);
+  });
+
+  it('has no high month without receivables', () => {
+    expect(lateRateRow([bar('2026-08', 0, 0)])).toEqual({ average: 0, cells: [{ month: '2026-08', rate: null, high: false }] });
   });
 });
 

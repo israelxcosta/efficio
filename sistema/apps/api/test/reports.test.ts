@@ -73,6 +73,10 @@ describe('reports', () => {
     const lar = res.items.find((i: any) => i.contactId === landlord);
     expect(lar).toMatchObject({ name: 'Imobiliária Lar', expense: 300000, income: 0, net: -300000, count: 2 });
     expect(lar.expenseValues).toEqual([150000, 150000]);
+    // October's rent comes from the fixed series, still unpaid; the last entry is the latest one up to today.
+    expect(lar).toMatchObject({ openExpense: 150000, openIncome: 0, lastDate: '2026-10-10' });
+    const paidOnly = (await c.get('/reports/contacts?from=2026-09-01&to=2026-10-31&status=paid')).body;
+    expect(paidOnly.items.find((i: any) => i.contactId === landlord)).toMatchObject({ expense: 150000, openExpense: 0, lastDate: '2026-09-10' });
     const none = res.items.find((i: any) => i.contactId === null);
     expect(none).toMatchObject({ name: 'Sem contato', income: 1000000 });
   });

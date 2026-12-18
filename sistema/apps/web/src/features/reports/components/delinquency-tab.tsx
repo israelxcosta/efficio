@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react';
-import { AlarmClock, CalendarX2, Coins, Percent } from 'lucide-react';
 import { TrendMark } from '@/components/charts/chart-utils';
 import { addMonths, formatBRL, formatPercent, SCORE_WINDOW_MONTHS, startOfMonth, type DelinquencyClient, type DelinquencyReportResponse } from '@effinance/shared';
-import { KpiCard } from '@/components/ui/kpi-card';
+import { MetricStrip, type MetricCell } from '@/components/ui/metric-strip';
 import { ErrorState } from '@/components/ui/misc';
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn, pluralize } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { useDelinquencyReport } from '../api';
 import { collectionName } from '../delinquency-message';
 import { formatDays, lateTrend } from '../delinquency-view';
@@ -34,9 +33,9 @@ export function DelinquencyTab() {
       <DelinquencyKpis r={r} />
       {!r ? (
         <>
-          <div className="grid gap-4 xl:grid-cols-5">
-            <Skeleton className="h-[360px] rounded-xl xl:col-span-2" />
-            <Skeleton className="h-[360px] rounded-xl xl:col-span-3" />
+          <div className="grid gap-4 xl:grid-cols-12">
+            <Skeleton className="h-[360px] rounded-xl xl:col-span-5" />
+            <Skeleton className="h-[360px] rounded-xl xl:col-span-7" />
           </div>
           <Skeleton className="h-96 rounded-xl" />
         </>
@@ -44,15 +43,15 @@ export function DelinquencyTab() {
         <DelinquencyClientsEmpty />
       ) : (
         <>
-          <div className="grid gap-4 xl:grid-cols-5">
+          <div className="grid gap-4 xl:grid-cols-12">
             <PortfolioRiskCardView
-              className="xl:col-span-2"
+              className="xl:col-span-5"
               clients={r.clients}
               probability={r.summary.probability}
               from={addMonths(startOfMonth(r.to), -(SCORE_WINDOW_MONTHS - 1))}
               to={r.to}
             />
-            <div className="min-w-0 xl:col-span-3">
+            <div className="min-w-0 xl:col-span-7">
               <DelinquencyChart monthly={r.monthly} clients={r.clients} lateRate={r.summary.lateRate} />
             </div>
           </div>
@@ -64,69 +63,79 @@ export function DelinquencyTab() {
   );
 }
 
+/** "8 mensalidades": the number in ink, the word muted. */
+function N({ n, one, many }: { n: number; one: string; many: string }) {
+  return (
+    <>
+      <b className="tabular font-semibold text-fg">{n}</b> {n === 1 ? one : many}
+    </>
+  );
+}
+
 function DelinquencyKpis({ r }: { r: DelinquencyReportResponse | undefined }) {
   const s = r?.summary;
-  const loading = <Skeleton className="h-7 w-28" />;
   const worst = useMemo(() => r?.clients.reduce<DelinquencyClient | null>((w, c) => (c.maxDaysLate > (w?.maxDaysLate ?? 0) ? c : w), null) ?? null, [r]);
   const trend = useMemo(() => (r ? lateTrend(r.monthly) : null), [r]);
   const fees = s ? s.interestTotal + s.fineTotal : 0;
-  const worse = trend ? Math.round(trend.recent * 100) > Math.round(trend.previous * 100) : false;
-  const better = trend ? Math.round(trend.recent * 100) < Math.round(trend.previous * 100) : false;
-  return (
-    <div className="grid grid-cols-1 gap-3 @[420px]:grid-cols-2 @[1000px]:grid-cols-4">
-      <KpiCard
-        compact
-        icon={<CalendarX2 />}
-        label="Em atraso agora"
-        value={s ? formatBRL(s.openAmount) : loading}
-        footerContent={<span className="truncate">{s ? `${pluralize(s.openCount, 'título', 'títulos')} · ${pluralize(s.openClients, 'cliente', 'clientes')}` : '—'}</span>}
-        href="/contas-a-receber?status=overdue&modo=year"
-      />
-      <KpiCard
-        compact
-        icon={<Percent />}
-        label="Taxa de atraso"
-        value={s ? formatPercent(s.lateRate) : loading}
-        footerContent={
-          !s ? (
-            '—'
-          ) : trend ? (
-            <span className="flex min-w-0 items-center gap-1 truncate">
-              <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-fg">
-                <TrendMark direction={worse ? 'up' : better ? 'down' : 'flat'} tone={worse ? 'bad' : better ? 'good' : 'neutral'} />
-                {wholePercent(trend.recent)}
-              </span>
-              <span className="truncate">{`nos últimos 3 meses (eram ${wholePercent(trend.previous)})`}</span>
-            </span>
-          ) : (
-            <span className="truncate">{`${s.lateCount} de ${s.dueCount} mensalidades com atraso`}</span>
-          )
-        }
-      />
-      <KpiCard
-        compact
-        icon={<AlarmClock />}
-        label="Média de dias de atraso"
-        value={s ? (s.avgDaysLate === null ? 'sem atrasos' : formatDays(s.avgDaysLate)) : loading}
-        footerContent={
-          <span className="truncate">{worst ? `maior atraso: ${formatDays(worst.maxDaysLate)} · ${collectionName(worst)}` : s ? 'nenhum atraso no período' : '—'}</span>
-        }
-      />
-      <KpiCard
-        compact
-        icon={<Coins />}
-        label="Juros e multas recebidos"
-        value={s ? formatBRL(fees) : loading}
-        footerContent={
-          <span className="truncate">
-            {s
-              ? s.paidWithFeesCount > 0
-                ? `${pluralize(s.paidWithFeesCount, 'pagamento', 'pagamentos')} · juros ${formatBRL(s.interestTotal)} · multa ${formatBRL(s.fineTotal)}`
-                : 'nenhum pagamento com juros ou multa'
-              : '—'}
+  const delta = trend ? Math.round(trend.recent * 100) - Math.round(trend.previous * 100) : 0;
+  const loading = !s;
+  const cells: MetricCell[] = [
+    {
+      key: 'open',
+      label: 'Em atraso agora',
+      hero: true,
+      value: s ? formatBRL(s.openAmount) : '',
+      footer: s ? (
+        s.openCount > 0 ? (
+          <span>
+            <N n={s.openCount} one="mensalidade" many="mensalidades" /> de <N n={s.openClients} one="cliente" many="clientes" />
           </span>
-        }
-      />
-    </div>
-  );
+        ) : (
+          'nenhuma mensalidade vencida'
+        )
+      ) : undefined,
+      href: '/contas-a-receber?status=overdue&modo=year',
+      loading,
+    },
+    {
+      key: 'rate',
+      label: 'Taxa de atraso',
+      value: s ? formatPercent(s.lateRate) : '',
+      footer: !s ? undefined : trend ? (
+        <span className="inline-flex items-center gap-1.5">
+          <TrendMark direction={delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'} tone={delta > 0 ? 'bad' : delta < 0 ? 'good' : 'neutral'} />
+          <span>
+            <b className="tabular font-semibold text-fg">{wholePercent(trend.recent)}</b> {`nos últimos 3 meses (eram ${wholePercent(trend.previous)})`}
+          </span>
+        </span>
+      ) : (
+        <span>
+          <b className="tabular font-semibold text-fg">{s.lateCount}</b> {`de ${s.dueCount} mensalidades`}
+        </span>
+      ),
+      loading,
+    },
+    {
+      key: 'days',
+      label: 'Média de dias de atraso',
+      value: s ? (s.avgDaysLate === null ? '—' : formatDays(s.avgDaysLate)) : '',
+      footer: worst ? (
+        <span title={collectionName(worst)}>
+          maior: <b className="tabular font-semibold text-fg">{formatDays(worst.maxDaysLate)}</b>
+        </span>
+      ) : s ? (
+        'nenhum atraso'
+      ) : undefined,
+      loading,
+    },
+    {
+      key: 'fees',
+      label: 'Juros e multas recebidos',
+      value: s ? formatBRL(fees) : '',
+      footer: s ? s.paidWithFeesCount > 0 ? <N n={s.paidWithFeesCount} one="pagamento" many="pagamentos" /> : 'nenhum pagamento' : undefined,
+      footerTitle: s && s.paidWithFeesCount > 0 ? `juros ${formatBRL(s.interestTotal)} · multa ${formatBRL(s.fineTotal)}` : undefined,
+      loading,
+    },
+  ];
+  return <MetricStrip cells={cells} />;
 }
