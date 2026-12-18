@@ -30,7 +30,7 @@ import type { z } from 'zod';
 import { contacts, offices, type OfficeRow } from '../../db/schema';
 import { now } from '../../lib/clock';
 import { InvalidTextError, NotFoundError } from '../../lib/errors';
-import { decodeImageDataUri, toDataUri } from '../../lib/images';
+import { decodeSafeImageDataUri, IMAGE_LIMITS, LOGO_LIMITS, toDataUri } from '../../lib/images';
 import type { ScopedContext } from '../../lib/scoped-context';
 import { listFees } from '../clients/service';
 
@@ -187,7 +187,8 @@ export async function saveOffice(ctx: WriteCtx, input: OfficeInput): Promise<Off
 
 /** Sets (or, with null, removes) the logo. */
 export async function setLogo(ctx: WriteCtx, logo: string | null): Promise<OfficeBranding> {
-  const image = logo ? decodeImageDataUri(logo, MAX_OFFICE_IMAGE_BYTES, TOO_LARGE) : null;
+  // Capped to what the boleto PDF embeds (boleto-pdf.ts): an accepted logo is always printed.
+  const image = logo ? await decodeSafeImageDataUri(logo, MAX_OFFICE_IMAGE_BYTES, TOO_LARGE, LOGO_LIMITS) : null;
   await ensureOfficeRow(ctx);
   await ctx.db
     .update(offices)
@@ -219,7 +220,7 @@ export async function saveContractTemplate(ctx: WriteCtx, input: TemplateInput):
       ? undefined
       : input.watermark === null
         ? null
-        : decodeImageDataUri(input.watermark, MAX_OFFICE_IMAGE_BYTES, TOO_LARGE);
+        : await decodeSafeImageDataUri(input.watermark, MAX_OFFICE_IMAGE_BYTES, TOO_LARGE, IMAGE_LIMITS);
   await ensureOfficeRow(ctx);
   await ctx.db
     .update(offices)

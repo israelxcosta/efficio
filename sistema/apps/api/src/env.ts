@@ -116,8 +116,8 @@ const buildEnvSchema = ({ billingEnabled = BILLING_ENABLED }: EnvOptions = {}) =
       SMTP_PASSWORD: optional,
 
       /**
-       * Two-step verification required for everyone (default: on in production, off elsewhere). A
-       * session without it only reaches the enrollment until it is done (lib/auth.ts).
+       * Two-step verification required for everyone (default: on in production, off elsewhere; production
+       * refuses `false`). A session without it only reaches the enrollment until it is done (lib/auth.ts).
        */
       REQUIRE_MFA: booleanFlag,
       /**
@@ -236,6 +236,9 @@ const buildEnvSchema = ({ billingEnabled = BILLING_ENABLED }: EnvOptions = {}) =
           );
         }
         if (!e.APP_URL.startsWith('https://')) issue('APP_URL', 'must be an https URL in production');
+        // Bank data (agency, account, remessas) lives behind the login: the second factor cannot be turned
+        // off by a wrong .env line (security audit 15/12/2026, M7).
+        if (e.REQUIRE_MFA === false) issue('REQUIRE_MFA', 'cannot be turned off in production (two-step verification is mandatory)');
         if (e.CNPJ_PROVIDER === 'fake') {
           issue('CNPJ_PROVIDER', 'the fake provider is not allowed in production (fictitious companies; use brasilapi or disabled)');
         }

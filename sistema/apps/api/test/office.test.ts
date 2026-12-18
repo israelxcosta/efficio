@@ -30,7 +30,10 @@ const PNG =
 const b64 = (bytes: number[]) => Buffer.from(bytes).toString('base64');
 /** Declared PNG, actually HTML. */
 const FAKE_PNG = `data:image/png;base64,${Buffer.from('<html><script>alert(1)</script></html>').toString('base64')}`;
-const WEBP = `data:image/webp;base64,${b64([0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20])}`;
+/** A real 120×40 lossy WebP (the header carries the dimensions, checked since the audit of 15/12/2026). */
+const WEBP = 'data:image/webp;base64,UklGRlYAAABXRUJQVlA4IEoAAABwBACdASp4ACgAPtFosFKoJiSioWgBABoJaQDWIoAACzIkSJEiRVJPtk7HgAD+7ZA//mbV2J6mf+6DLOGkw2Ca5ZFNZlAAAAAAAA==';
+/** Signature and chunk name only: no dimensions to read. */
+const TRUNCATED_WEBP = `data:image/webp;base64,${b64([0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20])}`;
 
 const OFFICE = {
   document: '60.415.732/0001-74',
@@ -135,6 +138,7 @@ describe('office: registry, branding and logo', () => {
   it('images: PNG, JPG or WebP checked by signature, up to 500 KB, never SVG', async () => {
     const { ana } = await office(app);
     expect((await ana.put('/office/logo', { logo: WEBP })).status).toBe(200);
+    expect((await ana.put('/office/logo', { logo: TRUNCATED_WEBP })).status).toBe(422);
     const fake = await ana.put('/office/logo', { logo: FAKE_PNG });
     expect(fake.status).toBe(422);
     expect(fake.body.message).toMatch(/não corresponde a uma imagem/);

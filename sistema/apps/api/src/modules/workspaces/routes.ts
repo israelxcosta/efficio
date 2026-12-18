@@ -14,7 +14,6 @@ import {
   inviteInputSchema,
   memberDailyDigestSchema,
   profilePhotoInputSchema,
-  normalizePermissionOverrides,
   memberPermissionsInputSchema,
   memberRemovalQuerySchema,
   memberRoleSchema,
@@ -52,10 +51,10 @@ import {
   INVITE_TTL_MS,
   inviteUrl,
   resendInvite,
+  rotateInviteToken,
   listAudit,
   listInvites,
   listMembers,
-  INVITED_ACTION,
   listWorkspaceSummaries,
   previewInvite,
   removeMember,
@@ -80,6 +79,15 @@ const INVITE_ROLE_LABELS: Record<'partner' | 'editor' | 'viewer', string> = {
 
 export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('onRequest', app.authenticate);
+
+  /**
+   * Granting access (invite, resend an invite's link, role or permissions of a member) is a sensitive
+   * action: a stolen session must not be enough to hand the office's finance (bank data, remessas) to
+   * someone else. Password (and 2FA code) or a re-authentication of the session in the last minutes —
+   * the screen asks on the 422 `reauth_required` (security audit 15/12/2026, H2/L15-2).
+   */
+  const assertGrantStepUp = async (req: FastifyRequest) =>
+    assertStepUp(app.db, await getUserRow(app.db, req.userId), req.sessionId, {}, requestContext(req));
 
   const summaryOf = async (userId: string, workspaceId: string) =>
     (await listWorkspaceSummaries(app.db, userId, billingEnabled(app.platform))).find((w) => w.id === workspaceId)!;
@@ -154,6 +162,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   // Members, invites and permissions: the `members` key (by default the owner only, as before).
   app.patch('/current/members/:userId', { schema: { params: userParams, body: memberRoleSchema } }, async (req) => {
     assertPermission(req.access, 'members');
+    await assertGrantStepUp(req);
     const { member, from, changes } = await changeMemberRole(app.db, req.access, req.params.userId, req.body.role);
     await audit(app.db, {
       ...requestContext(req),
@@ -178,6 +187,7 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       assertPermission(req.access, 'members');
       assertSubscriptionAllowsWrite(req.access);
+      await assertGrantStepUp(req);
       const { result, from, changes } = await setMemberPermissions(app.db, req.access, req.params.userId, req.body);
       // Who (the audit row's user), when, and from/to of every effective key that changed — never names.
       await audit(app.db, {
@@ -259,9 +269,10 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post('/current/invites', { schema: { body: inviteInputSchema }, config: rateLimited(app.platform, 30, '1 hour') }, async (req, reply) => {
     assertPermission(req.access, 'members');
     assertSubscriptionAllowsWrite(req.access);
-    const { invite, token } = await createInvite(app.db, req.access, req.body);
+    await assertGrantStepUp(req);
+    // The invite and its audit row (`member.invited`, counted by the hourly cap) are written together.
+    const { invite, token } = await createInvite(app.db, req.access, req.body, requestContext(req));
     const url = await sendInviteEmail(req, invite, token);
-    await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role, overrides: normalizePermissionOverrides(invite.role, req.body.overrides ?? {}) } });
     // Without real e-mail delivery the owner shares the link by hand.
     return reply.code(201).send(app.platform.mailer.delivers ? invite : { ...invite, inviteUrl: url });
   });
@@ -289,17 +300,19 @@ export const workspaceRoutes: FastifyPluginAsyncZod = async (app) => {
   }
 
   // "Reenviar" (owner, 14/12/2026): new link and 7 more days for an invite not accepted yet. It counts
-  // against the hourly cap of invites (audited as an invite, `resent: true`).
+  // against the hourly cap of invites (audited as an invite, `resent: true`). The new link replaces the
+  // old one only after its e-mail went out: a failed send leaves the old link working (audit 15/12, L15-7).
   app.post(
     '/current/invites/:id/resend',
     { schema: { params: z.object({ id: idSchema }) }, config: rateLimited(app.platform, 30, '1 hour') },
     async (req) => {
       assertPermission(req.access, 'members');
       assertSubscriptionAllowsWrite(req.access);
-      const { invite, token } = await resendInvite(app.db, req.access, req.params.id);
-      await audit(app.db, { ...requestContext(req), action: INVITED_ACTION, workspaceId: req.workspaceId, userId: req.userId, entity: 'invite', entityId: invite.id, metadata: { role: invite.role, resent: true } });
+      await assertGrantStepUp(req);
+      const { invite, token, tokenHash } = await resendInvite(app.db, req.access, req.params.id, requestContext(req));
       const url = await sendInviteEmail(req, invite, token);
-      return app.platform.mailer.delivers ? invite : { ...invite, inviteUrl: url };
+      const renewed = await rotateInviteToken(app.db, req.access, req.params.id, tokenHash);
+      return app.platform.mailer.delivers ? renewed : { ...renewed, inviteUrl: url };
     },
   );
 

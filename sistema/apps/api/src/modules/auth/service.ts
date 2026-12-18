@@ -57,6 +57,28 @@ function timingGuardHash() {
   return dummyHash;
 }
 
+/**
+ * Whether a stored scrypt hash is below the current cost (lib/password.ts: N=2^14, r=8, p=5) and is
+ * re-hashed at the next successful login (security audit 15/12/2026, M9). Other formats (the demo's
+ * PBKDF2 alias) are left alone. Kept here, not in lib/password (swapped for the demo by an alias).
+ */
+export function outdatedPasswordHash(stored: string): boolean {
+  const [algo, n, r, p] = stored.split('$');
+  if (algo !== 'scrypt') return false;
+  return Number(n) < 16384 || Number(r) < 8 || Number(p) < 5;
+}
+
+/**
+ * A wrong password against an outdated (cheaper) hash would answer faster than an unknown e-mail (checked
+ * against a current-cost hash): the difference is spent on a throwaway hash of the missing cost, so the
+ * time does not tell which accounts exist. Null when nothing is missing.
+ */
+function timingPadHash(stored: string): string | null {
+  const [, n, r, p] = stored.split('$').map(Number);
+  const missing = Math.round(5 - ((n ?? 0) * (r ?? 0) * (p ?? 0)) / (16384 * 8));
+  return missing >= 1 ? `scrypt$16384$8$${Math.min(missing, 5)}$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAA==` : null;
+}
+
 export function isUniqueViolation(error: unknown): boolean {
   const e = error as { code?: string; cause?: { code?: string } } | null;
   return e?.code === '23505' || e?.cause?.code === '23505';
@@ -167,9 +189,18 @@ async function checkPasswordOnce(db: DbExecutor, input: LoginInput, ctx: AuditCo
     );
   const locked = (failures?.n ?? 0) >= LOGIN_MAX_FAILURES;
   const ok = await verifyPassword(input.password, row && !locked ? row.passwordHash : await timingGuardHash());
+  const pad = row && !locked && !ok && outdatedPasswordHash(row.passwordHash) ? timingPadHash(row.passwordHash) : null;
+  if (pad) await verifyPassword(input.password, pad);
   if (!row || locked || !ok) {
     await audit(db, { ...ctx, action: LOGIN_FAILED_ACTION, userId: row?.id ?? null, metadata: locked ? { locked: true } : null });
     return null;
+  }
+  if (outdatedPasswordHash(row.passwordHash)) {
+    // Same password, stronger hash. Only if the hash is still the one checked (a password change running
+    // at the same time wins); not a password change (no revocation, no notice, `passwordChangedAt` kept).
+    const passwordHash = await hashPassword(input.password);
+    await db.update(users).set({ passwordHash }).where(and(eq(users.id, row.id), eq(users.passwordHash, row.passwordHash)));
+    return { ...row, passwordHash };
   }
   return row;
 }

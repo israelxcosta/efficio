@@ -166,15 +166,16 @@ describe('senha', () => {
     expect(ra!.password_hash).not.toBe(rb!.password_hash);
   });
 
-  // DECISÃO DO DONO (pendente, 14/12/2026): subir o custo do scrypt pesa na memória do VPS (KVM 1) a cada login.
-  it('DECISÃO DO DONO: custo do scrypt (N=2^14, r=8, p=1) abaixo do mínimo OWASP (N=2^17 r=8 p=1) e sem rehash no login', async () => {
+  // Decidido na auditoria de 15/12/2026 (M9, dados bancários): N=2^14, r=8, p=5 — mínimo OWASP com os mesmos
+  // 16 MiB de memória por login; hashes antigos (p=1) são trocados no login seguinte que dá certo.
+  it('OK (corrigido 15/12/2026): custo do scrypt no mínimo OWASP (N=2^14, r=8, p=5), com rehash no login', async () => {
     const c = await signup();
     const [r] = await rows<{ password_hash: string }>(sql`select password_hash from users where id = ${c.userId}`);
     const [, n, rr, p] = r!.password_hash.split('$');
     // OWASP Password Storage: scrypt N=2^17 (128 MiB), r=8, p=1 — ou custo equivalente (N=2^14, r=8, p=5).
     const cost = Number(n) * Number(rr) * Number(p);
-    // Comportamento atual (aceito até a decisão): N=2^14, r=8, p=1.
-    expect(cost).toBe(2 ** 14 * 8 * 1);
+    expect(cost).toBe(2 ** 14 * 8 * 5);
+    expect(Number(n) * Number(rr) * 128).toBe(16 * 1024 * 1024);
   });
 
   it('OK: política mínima (10+, letras e números, sem as comuns óbvias) no cadastro, no reset e na troca', async () => {

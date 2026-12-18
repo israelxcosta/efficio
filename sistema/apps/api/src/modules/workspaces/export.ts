@@ -106,7 +106,7 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
     ? {
         contentType: photo.contentType,
         updatedAt: photo.updatedAt,
-        dataUri: toDataUri(photo.contentType, await platformDecryptBytes(db, PHOTO_KEY, access.userId, photo.content)),
+        dataUri: toDataUri(photo.contentType, await platformDecryptBytes(db, PHOTO_KEY, access.userId, photo.content), null),
       }
     : null;
   const [[workspace], members, subscription] = await Promise.all([
@@ -211,8 +211,8 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
             const { logo, contractWatermark, ...rest } = await cipher.decryptFields('offices', officeRow, OFFICE_ENCRYPTED);
             return {
               ...rest,
-              logo: logo && officeRow.logoType ? toDataUri(officeRow.logoType, logo) : null,
-              contractWatermark: contractWatermark && officeRow.contractWatermarkType ? toDataUri(officeRow.contractWatermarkType, contractWatermark) : null,
+              logo: logo && officeRow.logoType ? toDataUri(officeRow.logoType, logo, null) : null,
+              contractWatermark: contractWatermark && officeRow.contractWatermarkType ? toDataUri(officeRow.contractWatermarkType, contractWatermark, null) : null,
             };
           })()
         : null,

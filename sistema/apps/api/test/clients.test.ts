@@ -233,6 +233,17 @@ describe('deletion', () => {
     expect(series.status).toBe(201);
     expect((await c.del(`/clients/${id}`)).status).toBe(409);
   });
+
+  it('is refused with a clear message while a boleto (even settled or canceled) belongs to the client (audit 15/12/2026, DADOS15-4)', async () => {
+    const { id } = await createClient();
+    const ws = (await c.get('/auth/me')).body.workspace.id as string;
+    await admin().execute(sql`insert into boletos (workspace_id, client_id, nosso_numero, due_date, amount, status) values (${ws}, ${id}, 777, '2026-12-01', 1000, 'canceled')`);
+    const res = await c.del(`/clients/${id}`);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('Este cliente possui boletos emitidos e não pode ser excluído. Se ele deixou de ser atendido, use "Inativar".');
+    expect(res.body.details).toEqual({ boletos: 1 });
+    expect((await c.get(`/clients/${id}`)).status).toBe(200);
+  });
 });
 
 describe('suppliers', () => {

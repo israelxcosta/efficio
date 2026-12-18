@@ -86,7 +86,10 @@ describe('VPS environment (fail closed)', () => {
     expect(requireMfaOf(parseEnv({ ...base, NODE_ENV: 'test' }))).toBe(false);
     expect(jobsEnabledOf(parseEnv({ ...base, NODE_ENV: 'test' }))).toBe(false);
     expect(jobsEnabledOf(parseEnv({ ...base, NODE_ENV: 'development' }))).toBe(false);
-    expect(requireMfaOf(parseVps({ REQUIRE_MFA: 'false' }))).toBe(false);
+    // Mandatory in production (security audit 15/12/2026, M7): turning it off fails closed.
+    expect(() => parseVps({ REQUIRE_MFA: 'false' })).toThrow(/REQUIRE_MFA/);
+    expect(requireMfaOf(parseVps({ REQUIRE_MFA: 'true' }))).toBe(true);
+    expect(requireMfaOf(parseEnv({ ...base, NODE_ENV: 'development', REQUIRE_MFA: 'false' }))).toBe(false);
     expect(jobsEnabledOf(parseVps({ JOBS_ENABLED: 'false' }))).toBe(false);
     expect(() => parseVps({ REQUIRE_MFA: 'sim' })).toThrow(/REQUIRE_MFA/);
   });

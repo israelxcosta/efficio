@@ -42,6 +42,7 @@ import {
   workspaces,
   type UserRow,
 } from '../../db/schema';
+import { audit, type AuditContext } from '../../lib/audit';
 import { randomToken, sha256Hex } from '../../lib/crypto/encoding';
 import { forgetWorkspaceKey, newWorkspaceKey } from '../../lib/crypto/keyring';
 import { ConflictError, ForbiddenError, NotFoundError, TooManyRequestsError, ValidationError } from '../../lib/errors';
@@ -591,31 +592,62 @@ export async function listInvites(db: DbExecutor, access: Access): Promise<Invit
   });
 }
 
-/** Every invite e-mail counts against the same hourly cap (spam through our sender). */
-async function assertInviteBudget(db: DbExecutor, workspaceId: string): Promise<void> {
-  const [sent] = await db
-    .select({ n: count() })
-    .from(auditLogs)
-    .where(and(eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.action, INVITED_ACTION), gt(auditLogs.createdAt, sql`now() - interval '1 hour'`)));
-  if ((sent?.n ?? 0) >= MAX_INVITES_PER_HOUR) {
-    throw new TooManyRequestsError('Muitos convites enviados na última hora. Tente novamente mais tarde.');
-  }
+/**
+ * Every invite e-mail counts against the same hourly cap (spam through our sender). The count, the check
+ * and the audit row that the next count sees run in one transaction under the office's lock, so parallel
+ * requests cannot all read the same count (security audit 15/12/2026, L15-6). `record` writes what the
+ * cap counts (the invite and its `member.invited` row).
+ */
+async function withInviteBudget<T>(db: DbExecutor, workspaceId: string, record: (tx: DbExecutor) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`invites:${workspaceId}`}, 0))`);
+    const [sent] = await tx
+      .select({ n: count() })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.action, INVITED_ACTION), gt(auditLogs.createdAt, sql`now() - interval '1 hour'`)));
+    if ((sent?.n ?? 0) >= MAX_INVITES_PER_HOUR) {
+      throw new TooManyRequestsError('Muitos convites enviados na última hora. Tente novamente mais tarde.');
+    }
+    return record(tx);
+  });
 }
 
 /**
- * "Reenviar" (owner, 14/12/2026): an invite not accepted yet gets a new link (the old one stops working)
- * and 7 more days; same person, role and modules. The caller sends the e-mail.
+ * "Reenviar" (owner, 14/12/2026), step 1: counts the e-mail against the hourly cap (audited as an
+ * invite, `resent: true`) and draws the new link. The stored link is NOT changed yet: the caller sends
+ * the e-mail and then calls {@link rotateInviteToken}, so an e-mail that fails leaves the old link
+ * working (security audit 15/12/2026, L15-7).
  */
-export async function resendInvite(db: DbExecutor, access: Access, id: string): Promise<{ invite: Invite; token: string }> {
-  await assertInviteBudget(db, access.workspaceId);
-  const token = randomToken();
+export async function resendInvite(
+  db: DbExecutor,
+  access: Access,
+  id: string,
+  ctx: AuditContext = {},
+): Promise<{ invite: Invite; token: string; tokenHash: string }> {
+  return withInviteBudget(db, access.workspaceId, async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(workspaceInvites)
+      .where(and(eq(workspaceInvites.id, id), eq(workspaceInvites.workspaceId, access.workspaceId), isNull(workspaceInvites.acceptedAt)));
+    if (!row) throw new NotFoundError('Convite não encontrado');
+    await audit(tx, { ...ctx, action: INVITED_ACTION, workspaceId: access.workspaceId, userId: access.userId, entity: 'invite', entityId: row.id, metadata: { role: row.role, resent: true } });
+    const token = randomToken();
+    return { invite: toInvite(row), token, tokenHash: await sha256Hex(token) };
+  });
+}
+
+/**
+ * "Reenviar", step 2 (after the e-mail went out): the new link replaces the old one, with 7 more days;
+ * same person, role and modules. 404 when the invite was accepted or revoked meanwhile.
+ */
+export async function rotateInviteToken(db: DbExecutor, access: Access, id: string, tokenHash: string): Promise<Invite> {
   const [row] = await db
     .update(workspaceInvites)
-    .set({ tokenHash: await sha256Hex(token), expiresAt: new Date(Date.now() + INVITE_TTL_MS) })
+    .set({ tokenHash, expiresAt: new Date(Date.now() + INVITE_TTL_MS) })
     .where(and(eq(workspaceInvites.id, id), eq(workspaceInvites.workspaceId, access.workspaceId), isNull(workspaceInvites.acceptedAt)))
     .returning();
   if (!row) throw new NotFoundError('Convite não encontrado');
-  return { invite: toInvite(row), token };
+  return toInvite(row);
 }
 
 async function assertMemberSlot(db: DbExecutor, workspaceId: string, kind: WorkspaceKind, extra: number) {
@@ -631,11 +663,15 @@ async function assertMemberSlot(db: DbExecutor, workspaceId: string, kind: Works
   }
 }
 
-/** Returns the invite and the raw token (sent by e-mail; only its hash is stored). */
+/**
+ * Returns the invite and the raw token (sent by e-mail; only its hash is stored). The invite and its
+ * `member.invited` audit row are written together under the hourly cap (see {@link withInviteBudget}).
+ */
 export async function createInvite(
   db: DbExecutor,
   access: Access,
   input: { name?: string | null; email: string; role: Exclude<MemberRole, 'owner'>; overrides?: PermissionOverrides; dailyDigest?: boolean },
+  ctx: AuditContext = {},
 ): Promise<{ invite: Invite; token: string }> {
   // Nobody grants what they do not have: the invited role's defaults must be held by the requester.
   assertGrantable(access.permissions, rolePermissions(null), rolePermissions(input.role));
@@ -646,32 +682,34 @@ export async function createInvite(
     .where(and(eq(workspaceMembers.workspaceId, access.workspaceId), eq(users.email, input.email)));
   if (existing) throw new ConflictError('Esta pessoa já participa do espaço');
 
+  const overrides = normalizePermissionOverrides(input.role, input.overrides ?? {});
   // Every invite sends an e-mail with a name the owner chose: cap them (spam through our sender).
-  await assertInviteBudget(db, access.workspaceId);
+  return withInviteBudget(db, access.workspaceId, async (tx) => {
+    // A new invite to the same e-mail replaces the pending one.
+    await tx
+      .delete(workspaceInvites)
+      .where(and(eq(workspaceInvites.workspaceId, access.workspaceId), eq(workspaceInvites.email, input.email), isNull(workspaceInvites.acceptedAt)));
+    const [pending] = await tx.select({ n: count() }).from(workspaceInvites).where(pendingInvitesWhere(access.workspaceId));
+    await assertMemberSlot(tx, access.workspaceId, access.workspaceKind, 1 + (pending?.n ?? 0));
 
-  // A new invite to the same e-mail replaces the pending one.
-  await db
-    .delete(workspaceInvites)
-    .where(and(eq(workspaceInvites.workspaceId, access.workspaceId), eq(workspaceInvites.email, input.email), isNull(workspaceInvites.acceptedAt)));
-  const [pending] = await db.select({ n: count() }).from(workspaceInvites).where(pendingInvitesWhere(access.workspaceId));
-  await assertMemberSlot(db, access.workspaceId, access.workspaceKind, 1 + (pending?.n ?? 0));
-
-  const token = randomToken();
-  const [row] = await db
-    .insert(workspaceInvites)
-    .values({
-      workspaceId: access.workspaceId,
-      name: input.name ?? null,
-      email: input.email,
-      role: input.role,
-      permissionOverrides: normalizePermissionOverrides(input.role, input.overrides ?? {}),
-      dailyDigest: input.dailyDigest ?? true,
-      tokenHash: await sha256Hex(token),
-      invitedBy: access.userId,
-      expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-    })
-    .returning();
-  return { invite: toInvite(row!), token };
+    const token = randomToken();
+    const [row] = await tx
+      .insert(workspaceInvites)
+      .values({
+        workspaceId: access.workspaceId,
+        name: input.name ?? null,
+        email: input.email,
+        role: input.role,
+        permissionOverrides: overrides,
+        dailyDigest: input.dailyDigest ?? true,
+        tokenHash: await sha256Hex(token),
+        invitedBy: access.userId,
+        expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+      })
+      .returning();
+    await audit(tx, { ...ctx, action: INVITED_ACTION, workspaceId: access.workspaceId, userId: access.userId, entity: 'invite', entityId: row!.id, metadata: { role: row!.role, overrides } });
+    return { invite: toInvite(row!), token };
+  });
 }
 
 export function inviteUrl(appUrl: string, token: string): string {

@@ -33,7 +33,7 @@ import {
 import type { z } from 'zod';
 import { groupBy } from '../../lib/collections';
 import type { DbExecutor } from '../../db/client';
-import { clientFees, contacts, recurrences, tasks, transactions, type ClientFeeRow, type ContactRow } from '../../db/schema';
+import { boletos, clientFees, contacts, recurrences, tasks, transactions, type ClientFeeRow, type ContactRow } from '../../db/schema';
 import { today, todayIn } from '../../lib/clock';
 import { getCipher } from '../../lib/crypto/keyring';
 import type { FieldCipher } from '../../lib/crypto/field-cipher';
@@ -538,6 +538,19 @@ export async function deleteClient(db: DbExecutor, workspaceId: string, id: stri
     throw new ConflictError(
       'Este cliente possui tarefas vinculadas e não pode ser excluído. Se ele deixou de ser atendido, use "Inativar".',
       { tasks: withTasks?.total ?? 0 },
+    );
+  }
+  // Boletos (any status) are the record of what was charged through the bank and stay for the legal
+  // retention: the foreign key would refuse the deletion anyway, with a generic message (audit 15/12/2026,
+  // DADOS15-4).
+  const [withBoletos] = await db
+    .select({ total: countAll() })
+    .from(boletos)
+    .where(and(eq(boletos.workspaceId, workspaceId), eq(boletos.clientId, id)));
+  if ((withBoletos?.total ?? 0) > 0) {
+    throw new ConflictError(
+      'Este cliente possui boletos emitidos e não pode ser excluído. Se ele deixou de ser atendido, use "Inativar".',
+      { boletos: withBoletos?.total ?? 0 },
     );
   }
   await db.delete(contacts).where(and(eq(contacts.workspaceId, workspaceId), eq(contacts.id, id)));

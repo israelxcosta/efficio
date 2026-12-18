@@ -7,6 +7,7 @@
  */
 import { formatBRL, formatDateBR, formatDocument, type ISODate } from '@effinance/shared';
 import { PDFDocument, StandardFonts, rgb, setCharacterSpacing, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib';
+import { isSafeImage, LOGO_LIMITS } from '../../lib/images';
 import { barcodeDigits, bradescoAgencyDv, digitableLine, interleaved2of5, printedNossoNumero } from './boleto-barcode';
 import { dailyInterest } from './cnab400-bradesco';
 
@@ -174,9 +175,12 @@ export async function buildBoletosPdf(boletos: BoletoPdfData[], brand?: BoletoBr
   let brandCtx: Ctx['brand'];
   if (brand) {
     let logo: PDFImage | null = null;
+    // pdf-lib decodes the PNG on the event loop with no size limit: a logo past the upload limits (saved
+    // before them, or written straight to the table) prints the name instead (security audit 15/12, H1).
+    const safe = brand.logo ? await isSafeImage(brand.logo.type, brand.logo.bytes, LOGO_LIMITS) : false;
     try {
-      if (brand.logo?.type === 'image/png') logo = await doc.embedPng(brand.logo.bytes);
-      else if (brand.logo?.type === 'image/jpeg') logo = await doc.embedJpg(brand.logo.bytes);
+      if (safe && brand.logo?.type === 'image/png') logo = await doc.embedPng(brand.logo.bytes);
+      else if (safe && brand.logo?.type === 'image/jpeg') logo = await doc.embedJpg(brand.logo.bytes);
     } catch {
       logo = null; // a damaged image prints the name instead
     }
