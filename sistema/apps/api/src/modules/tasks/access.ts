@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq } from 'drizzle-orm';
 import {
   effectivePermissions,
+  isOpenTaskStatus,
   sanitizePermissionOverrides,
   TASK_TIME_ZONE,
   type ISODate,
@@ -22,6 +23,7 @@ import {
   type PermissionKey,
   type PermissionMap,
   type PermissionOverrides,
+  type TaskStatus,
 } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
 import { userPhotos, users, workspaceMembers } from '../../db/schema';
@@ -165,6 +167,20 @@ export function canEditTask(
   row: { assigneeId: string | null; createdBy: string | null },
 ): boolean {
   return ctx.role === 'owner' || row.assigneeId === ctx.userId || row.createdBy === ctx.userId;
+}
+
+/**
+ * Concluding is open to any member (owner, 18/12/2026: anyone may conclude a colleague's task; who did
+ * it is recorded), and so is taking back a conclusion of one's own. Other status changes follow canEditTask.
+ */
+export function canChangeStatus(
+  ctx: Pick<TaskContext, 'role' | 'userId'>,
+  row: { assigneeId: string | null; createdBy: string | null; status: TaskStatus; completedBy: string | null },
+  to: TaskStatus,
+): boolean {
+  if (canEditTask(ctx, row)) return true;
+  if (to === 'done') return isOpenTaskStatus(row.status);
+  return row.status === 'done' && row.completedBy === ctx.userId && isOpenTaskStatus(to);
 }
 
 export function assertCanEditTask(

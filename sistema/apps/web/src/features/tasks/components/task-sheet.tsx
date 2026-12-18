@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useAuth } from '@/features/auth/auth-context';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
@@ -981,12 +982,30 @@ function DetailFooter({ task, stamp, readOnly, onClose }: { task: TaskDetail; st
   const auditRecord = occurrence && task.status === 'done';
   const menu = detailActions(task, { isAdmin });
   const primary = primaryAction(task);
+  const me = useAuth().user?.id ?? null;
 
   if (readOnly) {
     // Only an inactive subscription (billing on) makes a task read-only for a member.
     return subscriptionReason ? <p className="mr-auto text-caption text-muted">{subscriptionReason}</p> : null;
   }
-  if (!task.canEdit) return <p className="mr-auto text-caption text-muted">Só o proprietário altera tarefas de outras pessoas.</p>;
+  if (!task.canEdit) {
+    // Anyone concludes a colleague's task (owner, 18/12/2026; the history records who), and may take
+    // back a conclusion of their own. Everything else stays with its responsible.
+    const mine = task.status === 'done' && Boolean(me) && task.completedBy?.id === me;
+    if (primary === 'conclude')
+      return (
+        <Button loading={status.savingId === task.id} onClick={() => void status.change(task, 'done', 'toggle')}>
+          <CircleCheck /> Concluir tarefa
+        </Button>
+      );
+    if (primary === 'reopen' && mine)
+      return (
+        <Button variant="outline" loading={status.savingId === task.id} onClick={() => void status.change(task, task.reopenStatus, 'toggle')}>
+          <RotateCcw /> Reabrir
+        </Button>
+      );
+    return <p className="mr-auto text-caption text-muted">Só o proprietário altera tarefas de outras pessoas.</p>;
+  }
   return (
     <>
       <SavedStamp state={stamp} />

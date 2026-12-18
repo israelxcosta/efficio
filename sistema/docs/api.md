@@ -557,8 +557,10 @@ Uma instância da API com PostgreSQL e Caddy na mesma máquina (kit em `deploy/`
   (`PUT /tasks/members/:userId/department`; `memberIds` em `POST/PUT /tasks/departments` quando muda
   alguém — renomear segue `registry`) e **alterar tarefa de outra pessoa**: campos, situação e
   subtarefas só para o responsável, o autor ou o proprietário (`canEditTask`, `TaskDetail.canEdit`;
-  403 "Só o proprietário do escritório altera tarefas de outras pessoas."). Comentários e anexos
-  seguem abertos a todos. Toda alteração da própria tarefa entra no histórico (subtarefas incluídas:
+  403 "Só o proprietário do escritório altera tarefas de outras pessoas."). Exceção (dono, 18/12/2026):
+  **qualquer pessoa conclui** uma tarefa aberta de outra (`PATCH /tasks/:id/status` com `done`) e pode
+  desfazer a própria conclusão (`canChangeStatus`); fica registrado em `completedBy` e no histórico.
+  Concluir com envio ao cliente continua do responsável. Comentários e anexos seguem abertos a todos. Toda alteração da própria tarefa entra no histórico (subtarefas incluídas:
   `updated` com `fields: ['subtasks']`).
 - **Financeiro só para administradores** (provisório, sem migração de papéis): administrador =
   `owner` ou `editor`; `viewer` (na interface, "Colaborador") **não lê nem grava nada financeiro**:
@@ -1579,10 +1581,19 @@ por e-mail ou WhatsApp, e cada abertura e download fica registrado (o protocolo 
   do grupo, com a mensagem copiada pela tela). `conclude: true` conclui a tarefa na mesma transação
   ("Concluir com envio por e-mail/pelo WhatsApp"). Auditado (`delivery.created`).
 - `GET /tasks/:id/deliveries` (histórico com o protocolo) e `DELETE /tasks/:id/deliveries/:deliveryId`
-  (revoga o link; `delivery.revoked`). Enviar: quem pode alterar a tarefa (responsável, quem criou ou o dono); revogar: também quem enviou.
+  (revoga o link; `delivery.revoked`). `GET /tasks/:id/deliveries/:deliveryId/receipt`: comprovante de
+  entrega em PDF (pdf-lib; mesmas permissões e escopo do histórico; 404 para outro escritório ou envio de
+  outra tarefa): escritório, cliente, tarefa, competência, enviado em/por, canal e destinatário,
+  validade/revogação, arquivos e o protocolo completo (data e hora de Brasília, ação, aparelho, IP
+  truncado), rodapé com a emissão; arquivo `Comprovante-<cliente>-<AAAA-MM-DD>.pdf`. O histórico na
+  tarefa mostra a etapa mais avançada do cliente (Enviado, Aberto, Baixado, "Baixado 2 de 3"), derivada
+  dos eventos (`DeliveryEventView.fileId`). Enviar: quem pode alterar a tarefa (responsável, quem criou ou o dono); revogar: também quem enviou.
 - Público, sem sessão: `GET /public/deliveries/:token` (escritório, cliente, tarefa, competência,
   arquivos) e `GET /public/deliveries/:token/files/:fileId` (download como anexo, só dos arquivos do
-  envio). Token só no caminho, banco guarda o SHA-256; RLS: política `task_deliveries_public_token`
+  envio) e `GET /public/deliveries/:token/zip` ("Baixar tudo", só com 2+ arquivos na página: ZIP sem
+  compressão com os arquivos que ainda existem, na ordem do envio, repetidos ganham " (2)"; nome
+  `<cliente>-<tarefa>.zip`; limite 10/min por IP; 422 se passar de 100 MB; um evento `downloaded` por
+  arquivo; gerador em `lib/zip.ts`, sem imports do Node). Token só no caminho, banco guarda o SHA-256; RLS: política `task_deliveries_public_token`
   (`app.delivery_token`, só o envio ativo). Inválido, expirado e revogado = o mesmo 404. Cada abertura
   e download grava dispositivo, navegador, sistema e IP truncado (mesmo visitante em 30 min conta uma
   vez; até 1000 registros por envio). O Caddy tira o token do log (`/d/***`, `/api/public/deliveries/***`).

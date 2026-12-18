@@ -57,7 +57,7 @@ import { contacts, taskCategories, taskComments, taskEvents, taskFlowSteps, task
 import { now } from '../../lib/clock';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../lib/errors';
 import { likePattern } from '../../lib/sql';
-import { assertCanEditTask, canEditTask, type TaskContext } from './access';
+import { assertCanEditTask, canChangeStatus, canEditTask, type TaskContext } from './access';
 import { listAttachments } from './attachments';
 import {
   decryptTaskText,
@@ -851,7 +851,9 @@ export async function changeTaskStatus(
   // (no second event, no overwriting who concluded it and when).
   await ctx.db.select({ id: tasks.id }).from(tasks).where(taskKey(ctx, id)).for('update');
   const current = await getTaskRowOrThrow(ctx, id);
-  assertCanEditTask(ctx, current);
+  // Any member concludes any open task (owner, 18/12/2026); the conclusion records who did it
+  // (completed_by and the history). Who concluded may also take it back. Anything else stays theirs.
+  if (!canChangeStatus(ctx, current, status)) assertCanEditTask(ctx, current);
   let activated: string | null = null;
   if (current.status !== status) {
     const leavingConclusion = current.status === 'done';
