@@ -38,3 +38,4 @@ sistema/.claude/skills/to-questionnaire export-ignore
 sistema/.claude/skills/wait-what export-ignore
 sistema/.claude/skills/writing-for-agents export-ignore
 sistema/.claude/skills/security-audit export-ignore
+sistema/apps/api/test/fixtures/remessa-aprovada/** binary

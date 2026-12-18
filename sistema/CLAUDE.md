@@ -77,6 +77,12 @@ Roteiro da auditoria completa (varreduras + agentes em paralelo + critério de p
 
 ## Regras
 
+- **REMESSA BRADESCO TRAVADA (decisão do dono, 18/12/2026): NUNCA altere `apps/api/src/modules/boletos/cnab400-bradesco.ts`
+  nem o que `boletos/service.ts` passa para `buildRemessa`.** O arquivo de remessa CNAB 400 foi homologado pelo
+  Bradesco. O teste `apps/api/test/remessa-aprovada.test.ts` falha se o arquivo mudar em qualquer byte ou se a
+  remessa deixar de sair idêntica ao `CB151201.REM` aprovado. Coisas novas (leitura de retorno, validações, PDF)
+  vão em outros arquivos. Só o dono autoriza mexer, e aí o banco precisa homologar de novo.
+
 - Dinheiro em centavos inteiros; datas de calendário como `YYYY-MM-DD`.
 - Clientes e fornecedores são `contacts` com `kind`; cliente com lançamentos não pode ser excluído
   (só inativado). Vigências de honorários são anuais a partir do início do contrato (`feePeriod`).
