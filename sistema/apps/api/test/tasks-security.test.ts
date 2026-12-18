@@ -178,6 +178,7 @@ const MEMBER_ROUTES = new Set([
   'DELETE /api/tasks/:id/attachments/:attachmentId',
   // Deliveries to the client (modules/deliveries): any member who works on the task.
   'GET /api/tasks/:id/deliveries',
+  'GET /api/tasks/:id/deliveries/:deliveryId/receipt',
   'POST /api/tasks/:id/deliveries',
   'DELETE /api/tasks/:id/deliveries/:deliveryId',
 ]);
