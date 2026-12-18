@@ -16,10 +16,14 @@ import { boletoMessages, buildRemessa, remessaFileName } from '../src/modules/bo
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-/** sha256 do código aprovado (commit 042512e, homologado em 15/12/2026). */
-const APPROVED_SOURCE = 'd199d77510a0711effb948351ade67871815079e1a8db0171eaee82aed57dbc0';
-/** sha256 do arquivo CB151201.REM enviado ao Bradesco e aprovado. */
-const APPROVED_FILE = '0f8e3ec23f770d4c3c6feed1ed8c70a160374f4847ca61b3fd9a3d827b88b80f';
+/**
+ * sha256 do código aprovado: layout homologado em 15/12/2026 e, em 18/12/2026, sem o 0x1A depois do trailer —
+ * o Net Empresa recusou o CB181201.REM ("tamanho do registro inválido", linha 29 = só o 0x1A). Mudança
+ * autorizada pelo dono ao pedir a correção.
+ */
+const APPROVED_SOURCE = '5077f73657476b38a94d20a0a975fe64a91e9bfdcc44e047f8158f13637a2074';
+/** sha256 do CB151201.REM aprovado (o mesmo conteúdo, terminado em CR LF, sem o 0x1A). */
+const APPROVED_FILE = '6206c944541d7fa060d1cf6037192f303388e29ae77d3e0e81a3bdff8ce24a43';
 
 describe('TRAVA: remessa CNAB 400 aprovada pelo Bradesco (não alterar)', () => {
   it('o código que monta a remessa é exatamente o aprovado', () => {
@@ -68,5 +72,8 @@ describe('TRAVA: remessa CNAB 400 aprovada pelo Bradesco (não alterar)', () => 
     });
     expect(remessaFileName(date, 1)).toBe('CB151201.REM');
     expect(Buffer.from(file, 'latin1').equals(approved), 'a remessa gerada difere do arquivo aprovado pelo banco').toBe(true);
+    // O formato que o Net Empresa aceita: só registros de 400 posições, cada um terminado em CR LF.
+    expect(file.split('\r\n').slice(0, -1).every((r) => r.length === 400)).toBe(true);
+    expect(file.endsWith('9' + ' '.repeat(393) + '000006\r\n')).toBe(true);
   });
 });

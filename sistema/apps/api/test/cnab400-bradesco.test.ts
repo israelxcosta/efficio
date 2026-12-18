@@ -35,7 +35,7 @@ const sample: RemessaInput = {
   interestMonthlyBps: 100,
   boletos: [boleto()],
 };
-const split = (file: string) => file.slice(0, -1).split('\r\n');
+const split = (file: string) => file.split('\r\n'); // ends with '' (the trailer's CR LF)
 
 describe('cnab400 bradesco', () => {
   it('DV do nosso número: exemplo do manual e os casos 0 e P', () => {
@@ -46,7 +46,10 @@ describe('cnab400 bradesco', () => {
 
   it('remessa: header, detalhe tipo 1, mensagens tipo 2 e trailer com 400 posições e CRLF', () => {
     const file = buildRemessa(sample);
-    expect(file.endsWith('\r\n\x1A')).toBe(true);
+    // Each record ends with CR LF and nothing follows the trailer: the Net Empresa refused a trailing 0x1A as a
+    // 1-byte record (owner, 18/12/2026).
+    expect(file.endsWith('\r\n')).toBe(true);
+    expect(file.includes('\x1A')).toBe(false);
     const lines = split(file);
     expect(lines.at(-1)).toBe('');
     expect(lines.slice(0, -1).every((l) => l.length === 400)).toBe(true);

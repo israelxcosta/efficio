@@ -260,7 +260,9 @@ export function buildRemessa(input: RemessaInput): string {
     }
   }
   push('9' + ' '.repeat(393));
-  return records.join('\r\n') + '\r\n\x1A';
+  // Every record ends with CR LF (0D0A). No 0x1A after the trailer: the Net Empresa validator read it as a
+  // 1-byte record and refused the file ("tamanho do registro inválido", owner 18/12/2026, CB181201.REM).
+  return records.join('\r\n') + '\r\n';
 }
 
 export function parseRetorno(text: string): Retorno {
