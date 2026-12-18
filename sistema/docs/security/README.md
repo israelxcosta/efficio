@@ -1,5 +1,8 @@
 # Segurança — auditoria de 19–20/11/2026
 
+> **Atualização de 18/12/2026:** `auditoria-2026-12-15.md` — auditoria rígida e focada nos dados bancários
+> (cobrança Bradesco): 0 crítico, 3 altos e 11 médios, todos corrigidos (v2026.12.26).
+>
 > **Atualização de 14/12/2026:** `auditoria-2026-12-13.md` auditou do zero (8 agentes + varreduras +
 > teste de invasão). 0 crítico, 1 alto (backup que falhava com anexos no banco), corrigido; nenhum
 > vazamento entre escritórios. Médios e baixos corrigidos com teste, menos 4 decisões do dono
