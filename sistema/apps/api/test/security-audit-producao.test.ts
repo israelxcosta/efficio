@@ -753,7 +753,7 @@ describe('install.sh and systemd', () => {
 
   it('backup unit: runs as efficio (not root) with no-new-privileges, private /tmp and read-only system; timer catches up after downtime', () => {
     const unit = read('deploy/systemd/efficio-backup.service');
-    for (const line of ['User=efficio', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=full']) expect(unit.split('\n')).toContain(line);
+    for (const line of ['User=efficio', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=strict']) expect(unit.split('\n')).toContain(line);
     const timer = read('deploy/systemd/efficio-backup.timer');
     expect(timer).toContain('Persistent=true');
     expect(timer).toMatch(/OnCalendar=\*-\*-\* 02,06,10,14,18,22:30:00 America\/Sao_Paulo/);
@@ -1030,7 +1030,7 @@ describe('auditoria 02/12/2026 — backup a cada 4 h, Google Drive, entregas e a
     expect(timer).toMatch(/^OnCalendar=\*-\*-\* 02,06,10,14,18,22:30:00 America\/Sao_Paulo$/m);
     expect(timer).toMatch(/^Persistent=true$/m);
     const unit = read('deploy/systemd/efficio-backup.service');
-    for (const line of ['Type=oneshot', 'User=efficio', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=full']) expect(unit).toContain(line);
+    for (const line of ['Type=oneshot', 'User=efficio', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'ProtectSystem=strict']) expect(unit).toContain(line);
   });
 
   it('.env.example: credenciais do Google vazias (nenhum segredo real versionado)', () => {

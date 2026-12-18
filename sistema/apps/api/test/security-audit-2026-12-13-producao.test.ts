@@ -385,7 +385,12 @@ describe('scripts do kit (install, gerar-segredos, atualizar, backup, restaurar,
     // do rclone guardado no VPS tem permissão de apagar. Quem tomar o servidor (ou um ransomware) apaga
     // os backups locais E os remotos. Correção: remoto só de escrita (ex.: bucket S3/B2 com Object Lock
     // ou chave sem delete) e retenção pelo ciclo de vida do provedor, não pelo servidor.
-    expect(code(script('backup.sh'))).not.toMatch(/rclone (delete|purge|sync|deletefile)/);
+    // 15/12: a retenção do remoto existe, mas vem desligada (0) e só se liga pelo .env; nunca purge/sync.
+    const b = code(script('backup.sh'));
+    expect(b).not.toMatch(/rclone (purge|sync|deletefile)/);
+    expect(b).toMatch(/ler_env RCLONE_KEEP_DAYS 0\)/);
+    expect(b).toMatch(/ler_env RCLONE_KEEP_WEEKLY_DAYS 0\)/);
+    expect(read('deploy/.env.example')).toMatch(/^RCLONE_KEEP_DAYS=0$/m);
   });
 
   it('OK (corrigido 14/12/2026): o monitor do backup vem desligado (BACKUP_PING_URL vazio): uma falha do timer passa despercebida', () => {

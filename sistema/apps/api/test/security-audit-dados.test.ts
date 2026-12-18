@@ -377,8 +377,12 @@ describe('backups (deploy/scripts)', () => {
     expect(backup).toMatch(/pg_restore --list/);
     expect(backup).toMatch(/MANTER_DIARIOS=14/);
     expect(backup).toMatch(/MANTER_SEMANAIS=8/);
-    // A cópia de fora não é apagada pelo servidor (auditoria 13/12/2026, P3): retenção pelo provedor.
-    expect(backup).not.toMatch(/rclone delete/);
+    // A cópia de fora não é apagada pelo servidor por padrão (auditoria 13/12/2026, P3): a retenção do
+    // remoto (15/12) só liga com RCLONE_KEEP_DAYS > 0 no .env.
+    expect(backup).toMatch(/RCLONE_KEEP_DAYS="\$\(ler_env RCLONE_KEEP_DAYS 0\)"/);
+    expect(backup).toMatch(/RCLONE_KEEP_WEEKLY_DAYS="\$\(ler_env RCLONE_KEEP_WEEKLY_DAYS 0\)"/);
+    expect(backup).toMatch(/\(\( dias > 0 \)\) \|\| return 0/);
+    expect(secrets).toMatch(/^RCLONE_KEEP_DAYS=0$/m);
     expect(backup).not.toMatch(/ENCRYPTION_MASTER_KEY/);
     expect(secrets).toMatch(/openssl rand -base64 32 \| tr -d '\\n' >"\$PASS_FILE"/);
     expect(secrets).toMatch(/chmod 600 "\$PASS_FILE"/);

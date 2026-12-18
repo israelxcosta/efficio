@@ -382,7 +382,7 @@ describe('D5 LGPD', () => {
     expect(await plaintextHits({ edu: 'Zqautor' })).toEqual([]);
   });
 
-  it('FALHA (Baixa): excluir um cliente que só tem boleto baixado (sem lançamentos) dá 409 genérico de "registro alterado" (FK RESTRICT), sem dizer que é o boleto', async () => {
+  it('CORRIGIDO (Baixa): excluir um cliente que só tem boleto baixado (sem lançamentos) dá 409 dizendo que é o boleto', async () => {
     docSeed += 11;
     const cl = await ana.post('/clients', { name: 'ZQA Excluivel Ltda', document: cnpj(docSeed), taxRegime: 'simples_nacional', simplesAnnex: 'III', contractStartDate: '2026-03-01' });
     expect(cl.status).toBe(201);

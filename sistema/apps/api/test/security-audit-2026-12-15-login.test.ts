@@ -260,17 +260,16 @@ describe('reautenticação nas ações bancárias', () => {
     expect(res.body.error).toBe(REAUTH.error);
   });
 
-  it('FALHA (Alta): trocar agência/conta/convênio (PUT /boletos/settings) com sessão de horas atrás NÃO pede a senha', async () => {
+  it('CORRIGIDO (Alta, H2): trocar agência/conta/convênio (PUT /boletos/settings) com sessão de horas atrás NÃO pede a senha', async () => {
     const { owner, accountId } = await bankOffice('Dona Troca');
     await ageSessions(owner.userId, 180);
     const res = await owner.put('/boletos/settings', SETTINGS(accountId, { agency: '6666', account: '999999', accountDv: '1', companyCode: '31337' }));
-    // Esperado: 422 reauth_required (e nada gravado). Obtido: 200 e os dados bancários trocados.
     expect(res.status, JSON.stringify(res.body)).toBe(REAUTH.status);
     expect(res.body.error).toBe(REAUTH.error);
     expect((await owner.get('/boletos/settings')).body.agency).toBe('1234');
   });
 
-  it('FALHA (Alta): gerar remessa (arquivo para o banco) com sessão velha não pede a senha', async () => {
+  it('CORRIGIDO (Alta, H2): gerar remessa (arquivo para o banco) com sessão velha não pede a senha', async () => {
     const { owner } = await bankOffice('Dona Remessa');
     const cl = await owner.post('/clients', {
       name: 'Empresa Remessa Ltda', tradeName: 'Empresa Remessa', document: cnpj(51_000_007), taxRegime: 'simples_nacional',
@@ -288,7 +287,7 @@ describe('reautenticação nas ações bancárias', () => {
     expect(res.body.error).toBe(REAUTH.error);
   });
 
-  it('FALHA (Alta): importar retorno (baixa automática de lançamentos) com sessão velha não pede a senha', async () => {
+  it('CORRIGIDO (Alta, H2): importar retorno (baixa automática de lançamentos) com sessão velha não pede a senha', async () => {
     const { owner } = await bankOffice('Dona Retorno');
     await ageSessions(owner.userId, 180);
     const res = await owner.post('/boletos/retorno', { name: 'CB151226.RET', content: retorno(7) });
@@ -297,7 +296,7 @@ describe('reautenticação nas ações bancárias', () => {
     expect(res.body.error).toBe(REAUTH.error);
   });
 
-  it('FALHA (Alta): recusar a remessa inteira (POST /boletos/files/:id/reject) com sessão velha não pede a senha', async () => {
+  it('CORRIGIDO (Alta, H2): recusar a remessa inteira (POST /boletos/files/:id/reject) com sessão velha não pede a senha', async () => {
     const { owner, fileId } = await bankOffice('Dona Recusa');
     await ageSessions(owner.userId, 180);
     const res = await owner.post(`/boletos/files/${fileId}/reject`);
@@ -347,7 +346,7 @@ describe('reautenticação nas ações bancárias', () => {
     expect((await owner.del(`/workspaces/current/members/${editor.userId}`)).status).toBe(204);
   });
 
-  it('FALHA (Média): trocar os dados bancários não avisa o titular por e-mail (a senha/MFA avisam; a conta de recebimento não)', async () => {
+  it('CORRIGIDO (Média, M8): trocar os dados bancários não avisa o titular por e-mail (a senha/MFA avisam; a conta de recebimento não)', async () => {
     const { owner, accountId } = await bankOffice('Dona Aviso');
     await mailIdle();
     mail.outbox.length = 0;

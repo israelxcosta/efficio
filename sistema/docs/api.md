@@ -462,7 +462,7 @@ Contrato em `packages/shared/src/saas.ts`.
   código é consumido de forma atômica (sem reuso em requisições simultâneas). Ativar exige `password`
   em `/auth/mfa/enable`, salvo login feito há menos de 15 min (`422` pede a senha). A senha errada gasta
   o mesmo orçamento da re-autenticação (10 por conta em 15 min, `auth.reauth_failed`; depois `429`).
-- **2FA obrigatória** (`REQUIRE_MFA`, padrão `true` em produção): quem entra sem 2FA recebe uma sessão
+- **2FA obrigatória** (`REQUIRE_MFA`, padrão `true` em produção, onde `false` impede a API de subir): quem entra sem 2FA recebe uma sessão
   normal (cookies), mas `authenticate` (`lib/auth.ts`) lê `users.mfa_enabled` a cada requisição e, sem
   2FA, só deixa passar as rotas marcadas `config.mfaEnrollment` — `GET /auth/me`,
   `POST /auth/mfa/setup` e `POST /auth/mfa/enable` — além de `/auth/refresh` e `/auth/logout` (sem

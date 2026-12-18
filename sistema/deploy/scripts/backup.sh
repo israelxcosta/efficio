@@ -35,8 +35,8 @@ ler_env() {
 BACKUP_DIR="$(ler_env BACKUP_DIR /opt/efficio/backups)"
 PASS_FILE="$(ler_env BACKUP_PASSPHRASE_FILE /opt/efficio/segredos/backup.senha)"
 RCLONE_REMOTE="$(ler_env RCLONE_REMOTE)"
-RCLONE_KEEP_DAYS="$(ler_env RCLONE_KEEP_DAYS 60)"
-RCLONE_KEEP_WEEKLY_DAYS="$(ler_env RCLONE_KEEP_WEEKLY_DAYS 365)"
+RCLONE_KEEP_DAYS="$(ler_env RCLONE_KEEP_DAYS 0)"
+RCLONE_KEEP_WEEKLY_DAYS="$(ler_env RCLONE_KEEP_WEEKLY_DAYS 0)"
 BACKUP_PING_URL="$(ler_env BACKUP_PING_URL)"
 MANTER_HORARIOS=18
 MANTER_DIARIOS=14
@@ -160,8 +160,8 @@ if [[ -n "$RCLONE_REMOTE" ]] && (( ANTES_DE_ATUALIZAR == 0 )) && [[ ! -e "$remot
      && { [[ "$(date +%u)" != "7" ]] || rclone copy "$final" "$RCLONE_REMOTE/semanais/"; }; then
     find "$BACKUP_DIR/diarios" -maxdepth 1 -name '.remoto-*' -delete
     : > "$remoto_hoje"
-    # Retenção do remoto (auditoria 15/12/2026): diários RCLONE_KEEP_DAYS dias, semanais
-    # RCLONE_KEEP_WEEKLY_DAYS (365). Só apaga backups vencidos; ver retencao_remota.
+    # Retenção do remoto (auditoria 15/12/2026): desligada por padrão (0 = o servidor nunca apaga a
+    # cópia de fora, decisão de 14/12). Ligada pelo .env, só apaga backups vencidos; ver retencao_remota.
     retencao_remota diarios "$RCLONE_KEEP_DAYS"
     retencao_remota semanais "$RCLONE_KEEP_WEEKLY_DAYS"
   else

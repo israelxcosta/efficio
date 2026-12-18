@@ -331,10 +331,12 @@ acesso pode ficar restrito à pasta de backups) ou o OneDrive:
 5. No `.env`: `RCLONE_REMOTE=gdrive:Efficio-backups`. Rode `sudo systemctl start efficio-backup.service`
    e confira se o arquivo apareceu no Drive. O primeiro backup do dia vai para `diarios/` e, aos
    domingos, também para `semanais/` do destino.
-6. **Retenção no destino** (feita pelo próprio `backup.sh`, depois de cada cópia que dá certo): apaga
-   do destino só `efficio-*.dump.gpg` com mais de `RCLONE_KEEP_DAYS` dias (padrão 60) em `diarios/` e
-   com mais de `RCLONE_KEEP_WEEKLY_DAYS` dias (padrão 365) em `semanais/`, sempre dentro da pasta do
-   `RCLONE_REMOTE`. O `RCLONE_REMOTE` precisa ter uma pasta (`gdrive:Efficio-backups`); `gdrive:` puro
+6. **Retenção no destino** (desligada por padrão: `RCLONE_KEEP_DAYS=0` e `RCLONE_KEEP_WEEKLY_DAYS=0`,
+   o servidor nunca apaga as cópias de fora, como decidido em 14/12/2026; quem tomar o servidor não apaga
+   os backups do Drive com a chave que fica nele). Se o Drive encher, ligue com, por exemplo,
+   `RCLONE_KEEP_DAYS=60` e `RCLONE_KEEP_WEEKLY_DAYS=365`: depois de cada cópia que dá certo, o `backup.sh`
+   apaga só `efficio-*.dump.gpg` mais velhos que esses dias em `diarios/` e `semanais/`, sempre dentro
+   da pasta do `RCLONE_REMOTE`. O `RCLONE_REMOTE` precisa ter uma pasta (`gdrive:Efficio-backups`); `gdrive:` puro
    é recusado para nunca apontar para a raiz do Drive. `0` desliga a retenção daquela pasta. Antes de
    confiar, simule: `./scripts/backup.sh --simular-retencao` (lista o que seria apagado, sem apagar;
    o mesmo vale com `RCLONE_DRY_RUN=1` no `.env`). Se o apagamento falhar (por exemplo, chave sem
@@ -347,10 +349,10 @@ ninguém os lê.
 
 ### 9.3.1 LGPD: retenção dos backups e transferência internacional
 
-- **Dados excluídos continuam nos backups por até 365 dias.** Excluir um cliente, contato, anexo
-  ou usuário no sistema não o apaga dos backups já feitos: ele some do servidor em até ~8 semanas
-  (14 diários + 8 semanais) e do Drive/OneDrive em até 60 dias (diários, `RCLONE_KEEP_DAYS`) e
-  **365 dias** (semanais). Registre esse prazo na política de privacidade e no registro de
+- **Dados excluídos continuam nos backups.** Excluir um cliente, contato, anexo ou usuário no sistema
+  não o apaga dos backups já feitos: ele some do servidor em até ~8 semanas (14 diários + 8 semanais).
+  No Drive/OneDrive fica até você apagar as cópias antigas (padrão) ou, com a retenção ligada, até
+  `RCLONE_KEEP_DAYS` dias (diários) e `RCLONE_KEEP_WEEKLY_DAYS` dias (semanais; ex.: **365 dias**). Registre esse prazo na política de privacidade e no registro de
   operações (ROPA). Num pedido de eliminação (art. 18, VI), responda que os dados saem da base na
   hora e dos backups cifrados quando eles vencerem, e que nunca voltam para a base ativa. Se um
   backup antigo for restaurado, aplique de novo as exclusões feitas depois da data dele.

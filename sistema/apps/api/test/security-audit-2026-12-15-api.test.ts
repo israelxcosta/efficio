@@ -249,20 +249,20 @@ describe('PDF do boleto', () => {
     expect(text).not.toContain('/JavaScript');
   });
 
-  it('FALHA (Média): logo PNG de 62 KB e 8000×8000 px é aceita no upload (sem teto de dimensão)', async () => {
+  it('CORRIGIDO (Média, H1): logo PNG de 62 KB e 8000×8000 px é recusada no upload (teto de dimensão)', async () => {
     const { c } = await office('Dona Logo Upload');
     const bomb = pngBomb(8000, 8000);
     expect(bomb.length).toBeLessThan(500 * 1024);
     const res = await c.put('/office/logo', { logo: `data:image/png;base64,${bomb.toString('base64')}` });
-    // Seguro: 422 (dimensão acima do teto). Hoje: 200 e a imagem fica gravada.
     expect(res.status, `upload da logo-bomba respondeu ${res.status}`).toBe(422);
   });
 
-  it('FALHA (Média): com essa logo, um GET /boletos/:id/pdf para o event loop e passa do limite de 512 MB do contêiner da API', async () => {
+  it('CORRIGIDO (Média, H1): uma logo-bomba gravada antes do teto (escrita direto no banco) não trava o GET /boletos/:id/pdf', async () => {
     const { c, ws } = await office('Dona Logo PDF');
     expect((await remessa(c)).status).toBe(201);
     const bomb = pngBomb(8000, 8000);
-    expect((await c.put('/office/logo', { logo: `data:image/png;base64,${bomb.toString('base64')}` })).status).toBe(200);
+    // O upload já recusa (teste acima); uma logo antiga, gravada antes do teto, vai direto para o banco.
+    await admin().execute(sql`update offices set logo = ${bomb}, logo_type = 'image/png' where workspace_id = ${ws}`);
     const [b] = await boletosOf(ws);
     const { result, stallMs, rssMb } = await measure(() => c.get(`/boletos/${b!.id}/pdf`));
     log(`[logo-bomba 8000x8000, ${bomb.length} bytes] status ${result.status}; event loop parado ${Math.round(stallMs)} ms; RSS +${Math.round(rssMb)} MB`);
