@@ -39,3 +39,4 @@ sistema/.claude/skills/wait-what export-ignore
 sistema/.claude/skills/writing-for-agents export-ignore
 sistema/.claude/skills/security-audit export-ignore
 sistema/apps/api/test/fixtures/remessa-aprovada/** binary
+sistema/apps/api/test/fixtures/retorno-real/** binary
