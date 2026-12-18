@@ -30,6 +30,8 @@ export interface BoletoPdfData {
   payer: { name: string; document: string; address: string; zipCode: string; city?: string | null; state?: string | null };
   items: { description: string; amount: number }[];
   reference?: string | null; // "REF 12/2026"
+  /** The client's overdue receivables outside this boleto, by competence "MM/AAAA" (owner, 18/12/2026). */
+  pending?: { competence: string; amount: number }[] | null;
 }
 
 const MM = 72 / 25.4;
@@ -370,6 +372,39 @@ function drawNotes(c: Ctx, lines: string[], top: number) {
   }
 }
 
+// "Boletos em aberto" (owner, 18/12/2026): a light red rounded box like the services strip, all text inside.
+const PENDING_FILL = rgb(0.992, 0.925, 0.925);
+const PENDING_INK = rgb(0.71, 0.14, 0.11);
+const PENDING_PAD = 3.6 * MM;
+
+type PendingLine = { text: string; strong: boolean };
+function pendingLines(c: Ctx, d: BoletoPdfData): PendingLine[] {
+  const list = (d.pending ?? []).filter((p) => p.amount > 0);
+  if (!list.length) return [];
+  const inner = WIDTH - 2 * PENDING_PAD;
+  const values = list.map((p) => `${p.competence} \u2013 ${formatBRL(p.amount)}`).join('  |  ');
+  const plain = (t: string) => wrap(t, c.font, 8.8, inner).map((text) => ({ text, strong: false }));
+  return [
+    ...plain('Constam em nosso sistema os seguintes valores pendentes:'),
+    ...wrap(values, c.bold, 8.8, inner).map((text) => ({ text, strong: true })),
+    ...plain('Entre em contato com nosso departamento financeiro para regularizar as pendências e evitar a suspensão dos serviços.'),
+  ];
+}
+const pendingHeight = (lines: PendingLine[]) => (lines.length ? PENDING_PAD + 15 + (lines.length - 1) * 12.5 + PENDING_PAD + 3 : 0);
+
+function drawPending(c: Ctx, lines: PendingLine[], top: number) {
+  if (!lines.length) return;
+  const h = pendingHeight(lines);
+  roundRect(c, LEFT, top - h, WIDTH, h, 2.4 * MM, { color: PENDING_FILL });
+  let y = top - PENDING_PAD - 8;
+  section(c, 'Boletos em aberto', LEFT + PENDING_PAD, y, PENDING_INK);
+  y -= 15;
+  for (const n of lines) {
+    c.page.drawText(n.text, { x: LEFT + PENDING_PAD, y, size: 8.8, font: n.strong ? c.bold : c.font, color: n.strong ? PENDING_INK : TEXT });
+    y -= 12.5;
+  }
+}
+
 /**
  * Vertical rhythm: fixed blocks, `n` service rows and gaps. Rows grow from 15 to `maxRow` pt first,
  * then the gaps share what is left (each up to `maxGap`); a long invoice squeezes rows then gaps.
@@ -448,10 +483,13 @@ function drawInvoice(c: Ctx, d: BoletoPdfData, _nn: string, _agency: string): nu
   hline(c, top, HAIRLINE, 0.6);
 
   const lines = notesOf(c, d);
+  const pending = pendingLines(c, d);
+  const pendingH = pendingHeight(pending);
   const items = d.items.slice(0, 10);
   const tileH = 52;
   const notesH = notesHeight(lines);
-  const gaps = [FLOW.afterHeader, FLOW.afterTiles, lines.length ? FLOW.afterServices : 0, FLOW.afterNotes];
+  // With overdue values, the box sits between the tiles and the services, in the gap they leave.
+  const gaps = [FLOW.afterHeader, pendingH ? FLOW.afterHeader + pendingH + FLOW.afterHeader : FLOW.afterTiles, lines.length ? FLOW.afterServices : 0, FLOW.afterNotes];
   // Everything below the service rows, down to the bottom margin of the sheet.
   const below =
     tileH + SERVICES_FIXED - 6 + SERVICES_HEAD_STRIP + notesH + gaps.reduce((s, g) => s + g, 0) +
@@ -479,6 +517,7 @@ function drawInvoice(c: Ctx, d: BoletoPdfData, _nn: string, _agency: string): nu
 
   // Client: whatever width the tiles leave.
   drawClient(c, d, LEFT, top, RIGHT - tilesW - 8 * MM - LEFT);
+  drawPending(c, pending, tileTop - tileH - FLOW.afterHeader);
   top = tileTop - tileH - gaps[1]!;
 
   // Services, observations.

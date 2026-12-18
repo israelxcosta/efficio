@@ -1,3 +1,4 @@
+import zlib from 'node:zlib';
 // Boletos Bradesco em lote: o banco (0046) e a configuração de cobrança.
 
 import { sql } from 'drizzle-orm';
@@ -22,6 +23,24 @@ afterAll(async () => {
 });
 
 const TABLES = ['billing_settings', 'boletos', 'boleto_items', 'boleto_files'];
+
+/** The drawn text of a pdf-lib PDF: every content stream inflated (text is written as WinAnsi hex strings). */
+function pdfTextHex(pdf: Buffer): string {
+  const raw = pdf.toString('latin1');
+  let out = '';
+  for (const m of raw.matchAll(/stream\r?\n/g)) {
+    const start = m.index! + m[0].length;
+    const end = raw.indexOf('endstream', start);
+    try {
+      out += zlib.inflateSync(pdf.subarray(start, end)).toString('latin1');
+    } catch {
+      // not a Flate stream (images, fonts)
+    }
+  }
+  return out.toUpperCase();
+}
+// WinAnsi: the en dash is 0x96.
+const hexOf = (text: string) => Buffer.from(text.replace(/\u2013/g, '\x96'), 'latin1').toString('hex').toUpperCase();
 
 describe('banco (0046)', () => {
   it('RLS: as quatro tabelas têm ENABLE + FORCE e política por escritório', async () => {
@@ -332,6 +351,25 @@ describe('remessa', () => {
 
     const other = await registerUser(app, 'Outra Dona Remessa');
     expect((await other.get(`/boletos/files/${gen.body.fileId}/download`)).status).toBe(404);
+  });
+
+  it('PDF do boleto: a fatura lista os valores vencidos do cliente fora deste boleto, por competência ("Boletos em aberto")', async () => {
+    const { c, accountId } = await setup('Dona Pendências');
+    const one = await billedClient(c);
+    await chargeOctober(c, accountId, one);
+    // Dois atrasados do cliente (agosto e setembro), não pagos e fora do boleto.
+    for (const [date, amount] of [['2026-08-10', 25000], ['2026-09-10', 27500]] as const) {
+      const t = await c.post('/transactions', { type: 'income', description: `Honorário ${date.slice(5, 7)}/2026`, amount, date, accountId, contactId: one.id });
+      expect(t.status, JSON.stringify(t.body)).toBe(201);
+    }
+    const keys = (await c.get(q())).body.items.map((i: any) => i.key);
+    expect((await c.post('/boletos/remessa', { ...PERIOD, keys })).status).toBe(201);
+    const [boleto] = (await c.get('/boletos')).body.items;
+    const pdf = await c.get(`/boletos/${boleto.id}/pdf`);
+    expect(pdf.status).toBe(200);
+    const text = pdfTextHex(Buffer.from(pdf.raw.rawPayload));
+    expect(text).toContain(hexOf('Boletos em aberto'));
+    expect(text).toContain(hexOf('08/2026 \u2013 R$ 250,00 | 09/2026 \u2013 R$ 275,00'));
   });
 
   it('PDF do boleto (empresa emite): um por boleto e o da remessa inteira; outro escritório 404; baixado não sai', async () => {

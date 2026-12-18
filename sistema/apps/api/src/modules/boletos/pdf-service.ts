@@ -6,11 +6,12 @@
  * registered, even after the collection settings changed. Office logo and contacts come from Parâmetros.
  * Files saved in clear before the cipher that do not carry the record fall back to the current settings.
  */
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { boletoPdfFileName, MAX_BOLETOS_PER_PDF } from '@effinance/shared';
 import { buildZip, uniqueZipNames, type ZipEntry } from '../../lib/zip';
 import { boletoFiles, boletoItems, boletos, offices, transactions } from '../../db/schema';
 import { isEncrypted } from '../../lib/crypto/field-cipher';
+import { executeRows } from '../../lib/sql';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { buildBoletosPdf, type BoletoBrand, type BoletoPdfData } from './boleto-pdf';
 import { dailyInterest } from './cnab400-bradesco';
@@ -29,6 +30,38 @@ function monthlyRateOf(amount: number, perDay: number, current: number): number 
   if (dailyInterest(amount, current) === perDay) return current;
   for (let bps = 0; bps <= 1000; bps++) if (dailyInterest(amount, bps) === perDay) return bps;
   return current;
+}
+
+/**
+ * "Boletos em aberto" on the invoice (owner, 18/12/2026): the client's receivables past due and unpaid on
+ * the day the PDF is made, outside the boleto being printed, summed by competence (the fee's, else the
+ * month of the due date).
+ */
+async function overdueByClient(ctx: BoletoCtx, rows: { id: string; clientId: string }[]) {
+  const boletoIds = sql.join(rows.map((r) => sql`${r.id}::uuid`), sql`, `);
+  const clientIds = sql.join([...new Set(rows.map((b) => b.clientId))].map((id) => sql`${id}::uuid`), sql`, `);
+  const found = await executeRows<{ client_id: string; boleto_id: string; competence: string; amount: string }>(
+    ctx.db,
+    sql`select t.contact_id as client_id, b.id as boleto_id,
+               coalesce(t.fee_competence, to_char(t.date, 'YYYY-MM')) as competence, sum(t.amount)::text as amount
+          from transactions t
+          join boletos b on b.workspace_id = t.workspace_id and b.client_id = t.contact_id
+         where t.workspace_id = ${ctx.workspaceId} and t.type = 'income' and t.paid = false
+           and b.id in (${boletoIds}) and t.contact_id in (${clientIds})
+           and t.date < ${ctx.today}::date
+           and not exists (select 1 from boleto_items bi
+                            where bi.workspace_id = t.workspace_id and bi.transaction_id = t.id and bi.boleto_id = b.id and bi.active)
+         group by 1, 2, 3
+         order by 3`,
+  );
+  const byBoleto = new Map<string, { competence: string; amount: number }[]>();
+  for (const r of found) {
+    const [y, m] = r.competence.split('-');
+    const list = byBoleto.get(r.boleto_id) ?? [];
+    list.push({ competence: `${m}/${y}`, amount: Number(r.amount) });
+    byBoleto.set(r.boleto_id, list);
+  }
+  return (b: { id: string }) => byBoleto.get(b.id) ?? null;
 }
 
 export interface BoletoDownload {
@@ -116,6 +149,7 @@ export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | 
     instagram: office?.instagram ?? null,
   };
   const payers = await loadPayers(ctx, [...new Set(rows.map((b) => b.clientId))]);
+  const pendingOf = await overdueByClient(ctx, rows);
   const beneficiary = { name: office?.legalName?.trim() || ctx.workspaceName, document: office?.document ?? '' };
 
   const data: BoletoPdfData[] = rows.map((b) => {
@@ -127,6 +161,7 @@ export async function boletosPdf(ctx: BoletoCtx, target: { boletoId: string } | 
       items: lines.map((i) => ({ description: i.description, amount: i.amount })),
       // Competência of the fee in the boleto (as the remessa's "REF MM/AAAA").
       reference: referenceOf(lines.find((i) => i.competence)?.competence ?? null),
+      pending: pendingOf(b),
     };
     const file = b.remessaId ? recordsOf.get(b.remessaId) : undefined;
     const rec = file?.records.get(b.nossoNumero);
