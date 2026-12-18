@@ -6,6 +6,7 @@ import { diffInDays, type ClientTotalsResponse } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
 import { contacts, transactions } from '../../db/schema';
 import { ValidationError } from '../../lib/errors';
+import { getClientContacts } from '../clients/service';
 import { ensureMaterialized } from '../transactions/series';
 
 export async function clientTotalsReport(
@@ -41,6 +42,7 @@ export async function clientTotalsReport(
       name: contacts.name,
       feeKind: transactions.feeKind,
       paid: transactions.paid,
+      date: transactions.date,
       amount: sql<number>`coalesce(sum(${transactions.amount}), 0)::bigint`.mapWith(Number),
       entries: sql<number>`count(*)::int`.mapWith(Number),
       employees: sql<number>`coalesce(max(${transactions.employees}), 0)::int`.mapWith(Number),
@@ -48,13 +50,13 @@ export async function clientTotalsReport(
     .from(transactions)
     .innerJoin(contacts, and(eq(contacts.workspaceId, transactions.workspaceId), eq(contacts.id, transactions.contactId), eq(contacts.kind, 'client')))
     .where(and(scope, q.dueDate ? eq(transactions.date, q.dueDate) : undefined))
-    .groupBy(contacts.id, contacts.name, transactions.feeKind, transactions.paid);
+    .groupBy(contacts.id, contacts.name, transactions.feeKind, transactions.paid, transactions.date);
 
   const byClient = new Map<string, ClientTotalsResponse['items'][number]>();
   for (const r of rows) {
     const item =
       byClient.get(r.clientId) ??
-      { client: { id: r.clientId, name: r.name }, fees: 0, employees: 0, employeeCount: 0, others: 0, total: 0, received: 0, open: 0, entries: 0 };
+      { client: { id: r.clientId, name: r.name }, document: null, dues: [], fees: 0, employees: 0, employeeCount: 0, others: 0, total: 0, received: 0, open: 0, entries: 0 };
     if (r.feeKind === 'fee') item.fees += r.amount;
     else if (r.feeKind === 'employees') {
       item.employees += r.amount;
@@ -64,7 +66,21 @@ export async function clientTotalsReport(
     if (r.paid) item.received += r.amount;
     else item.open += r.amount;
     item.entries += r.entries;
+    const date = String(r.date);
+    let due = item.dues.find((d) => d.date === date);
+    if (!due) {
+      due = { date, amount: 0, open: 0 };
+      item.dues.push(due);
+    }
+    due.amount += r.amount;
+    if (!r.paid) due.open += r.amount;
     byClient.set(r.clientId, item);
+  }
+  // Situation per due date (Conferência, 18/12/2026) and the CPF/CNPJ under the name (decrypted).
+  const documents = new Map((await getClientContacts(db, workspaceId, [...byClient.keys()])).map((c) => [c.id, c.document || null]));
+  for (const item of byClient.values()) {
+    item.dues.sort((a, b) => a.date.localeCompare(b.date));
+    item.document = documents.get(item.client.id) ?? null;
   }
   const items = [...byClient.values()].sort((a, b) => a.client.name.localeCompare(b.client.name, 'pt-BR'));
   const total = { fees: 0, employees: 0, others: 0, total: 0, received: 0, open: 0 };

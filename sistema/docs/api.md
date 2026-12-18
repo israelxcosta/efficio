@@ -82,7 +82,7 @@ Erros: `{ error, message, details? }` com status HTTP adequado (400, 401, 402, 4
 | GET | `/api/reports/receipts` | `receiptsReportQuerySchema` (`from`, `to`, `accountId`, `method`, `status=reconciled\|pending`) | `ReceiptsReportResponse` — entradas pela data do recebimento, por forma, conta e dia, com o total conferido com o extrato |
 | GET | `/api/reports/categories` | `categoryReportQuerySchema` | `CategoryReportResponse` |
 | GET | `/api/reports/contacts` | `contactReportQuerySchema` | `ContactReportResponse` |
-| GET | `/api/reports/client-totals` | `clientTotalsQuerySchema` (`from`, `to`, `dueDate` opcional, dentro do período) | `ClientTotalsResponse` — Conferência: total a receber por cliente pelo vencimento (honorários, empregados, outros, recebido, em aberto); `dueDates` lista todos os dias de vencimento do período (clientes e total), qualquer que seja o `dueDate` |
+| GET | `/api/reports/client-totals` | `clientTotalsQuerySchema` (`from`, `to`, `dueDate` opcional, dentro do período) | `ClientTotalsResponse` — Conferência: total a receber por cliente pelo vencimento (honorários, empregados, outros, recebido, em aberto), com o CPF/CNPJ (`document`) e cada vencimento do cliente com o valor e o que falta (`dues`, de onde a tela tira a situação); `dueDates` lista todos os dias de vencimento do período (clientes e total), qualquer que seja o `dueDate` |
 | GET | `/api/reports/comparison` | `comparisonReportQuerySchema` | `ComparisonReportResponse` |
 | GET | `/api/reports/cashflow` | `cashflowReportQuerySchema` | `CashflowReportResponse` |
 | GET | `/api/reports/delinquency?months=3..24` | `delinquencyReportQuerySchema` (padrão 12) | `DelinquencyReportResponse` — veja "Relatório de inadimplência" |

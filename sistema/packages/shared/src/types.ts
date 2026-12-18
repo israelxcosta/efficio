@@ -2879,6 +2879,13 @@ export interface ClientImportResult {
 export interface ClientTotalsResponse {
   items: {
     client: { id: string; name: string };
+    /** CPF/CNPJ of the client (decrypted; null when none). */
+    document: string | null;
+    /**
+     * Each due date of the client's receivables in the shown range, in order: the amount due that day and
+     * how much of it is still open (the screen derives the situation — received, overdue, due today, upcoming).
+     */
+    dues: { date: string; amount: number; open: number }[];
     /** Generated fees (honorários). */
     fees: number;
     /** Employee charges ("+ Empregados"). */
