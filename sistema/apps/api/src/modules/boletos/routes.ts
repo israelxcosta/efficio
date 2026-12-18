@@ -122,7 +122,9 @@ export const boletoRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/', { schema: { querystring: boletoListQuerySchema } }, async (req) => run(req, (ctx) => listBoletos(ctx, req.query)));
 
-  app.post('/:id/cancel', { schema: { params: idParams } }, async (req) => {
+  // Asking the bank to drop a registered boleto is a bank action like the others (audit 15/12): step-up.
+  app.post('/:id/cancel', { schema: { params: idParams, body: rejectRemessaSchema } }, async (req) => {
+    await stepUp(req, req.body);
     const result = await run(req, (ctx) => requestCancel(ctx, req.params.id));
     await audit(app.db, {
       ...requestContext(req),

@@ -305,6 +305,19 @@ describe('reautenticação nas ações bancárias', () => {
     expect(res.body.error).toBe(REAUTH.error);
   });
 
+  it('CORRIGIDO (H2): pedir a baixa de um boleto (POST /boletos/:id/cancel) com sessão velha pede a senha; nada muda até reautenticar', async () => {
+    const { owner } = await bankOffice('Dona Baixa');
+    const list = await owner.get('/boletos');
+    const id = (list.body.items ?? list.body)[0]?.id as string;
+    expect(id).toBeTruthy();
+    await ageSessions(owner.userId, 180);
+    const res = await owner.post(`/boletos/${id}/cancel`);
+    expect(res.status, JSON.stringify(res.body)).toBe(REAUTH.status);
+    expect(res.body.error).toBe(REAUTH.error);
+    const after = await owner.get('/boletos');
+    expect((after.body.items ?? after.body).find((b: { id: string }) => b.id === id)?.status).not.toBe('cancel_requested');
+  });
+
   it('OK (H2, corrigido): conceder acesso com sessão velha pede a senha — convidar, reenviar convite, trocar papel e permissões; nada muda até reautenticar', async () => {
     const owner = await registerUser(app, 'Dona Convida');
     const editor = await editorOf(owner);
