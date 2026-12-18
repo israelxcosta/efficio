@@ -63,7 +63,7 @@ export async function receiptsReport(db: DbExecutor, workspaceId: string, q: Rec
       .where(where)
       .groupBy(transactions.accountId),
     db
-      .select({ date: receivedOn, method: methodOf, amount: netSum, count: countAll(), reconciledCount: reconciledCountOf })
+      .select({ date: receivedOn, method: methodOf, amount: netSum, count: countAll(), reconciledCount: reconciledCountOf, reconciled: reconciledSum })
       .from(transactions)
       .where(where)
       .groupBy(sql`1`, sql`2`)
@@ -109,10 +109,11 @@ export async function receiptsReport(db: DbExecutor, workspaceId: string, q: Rec
 
   const days = new Map<ISODate, ReceiptsReportResponse['days'][number]>();
   for (const r of byDayRows) {
-    const day = days.get(r.date) ?? { date: r.date, total: 0, count: 0, byMethod: {}, reconciledCount: 0 };
+    const day = days.get(r.date) ?? { date: r.date, total: 0, count: 0, byMethod: {}, reconciledCount: 0, reconciled: 0 };
     day.total += r.amount;
     day.count += r.count;
     day.reconciledCount += r.reconciledCount;
+    day.reconciled += r.reconciled;
     const key = r.method ?? 'none';
     day.byMethod[key] = (day.byMethod[key] ?? 0) + r.amount;
     days.set(r.date, day);

@@ -56,8 +56,8 @@ describe('receipts report', () => {
       ['Caixa', 20000, 1],
     ]);
     expect(r.days).toEqual([
-      { date: '2026-03-10', total: 150000, count: 2, byMethod: { pix: 100000, bank_slip: 50000 }, reconciledCount: 0 },
-      { date: '2026-03-15', total: 20000, count: 1, byMethod: { none: 20000 }, reconciledCount: 0 },
+      { date: '2026-03-10', total: 150000, count: 2, byMethod: { pix: 100000, bank_slip: 50000 }, reconciledCount: 0, reconciled: 0 },
+      { date: '2026-03-15', total: 20000, count: 1, byMethod: { none: 20000 }, reconciledCount: 0, reconciled: 0 },
     ]);
     expect(r.items.map((t: any) => t.description)).toEqual(['Serviço avulso', 'Honorários B', 'Honorários A']);
     expect(r.truncated).toBe(false);
@@ -112,6 +112,8 @@ describe('receipts report', () => {
     const r = (await c.get('/reports/receipts?from=2026-03-01&to=2026-03-31')).body;
     expect([r.reconciled, r.reconciledCount]).toEqual([150000, 2]);
     expect(r.days.map((d: any) => [d.date, d.reconciledCount, d.count])).toEqual([['2026-03-10', 2, 2], ['2026-03-15', 0, 1]]);
+    // Valor conferido de cada dia (gráfico "Recebido por dia": cheio quando conferido, listrado quando falta).
+    expect(r.days.map((d: any) => [d.date, d.reconciled, d.total])).toEqual([['2026-03-10', 150000, 150000], ['2026-03-15', 0, 20000]]);
     expect(r.byAccount.map((g: any) => [g.label, g.reconciled])).toEqual([['Banco', 150000], ['Caixa', 0]]);
     expect(r.items.find((t: any) => t.id === a.id).reconciledAt).toEqual(expect.any(String));
     const pending = (await c.get('/reports/receipts?from=2026-03-01&to=2026-03-31&status=pending')).body;
