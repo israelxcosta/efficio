@@ -1439,7 +1439,7 @@ describe('auditoria 08/12/2026 — Tabela de serviços, cobrança ao concluir, c
     expect(trail[0]).toEqual({ n: 0 });
   });
 
-  it('cobrança ao concluir: cliente ou categoria de outro escritório na tarefa → 404; B não cobra cliente de A; tarefa alheia → 403 sem cobrança', async () => {
+  it('cobrança ao concluir: cliente ou categoria de outro escritório na tarefa → 404; B não cobra cliente de A; tarefa alheia: qualquer pessoa conclui e cobra uma vez', async () => {
     const o = await priced(25_000);
     const b = await registerUser(app, 'Dono B');
     const bClient = await createClient(b, { name: 'Cliente B Ltda' });
@@ -1455,11 +1455,15 @@ describe('auditoria 08/12/2026 — Tabela de serviços, cobrança ao concluir, c
     // A cobrança de B fica em B, com o preço de B; nada em A.
     expect((await incomeOf(bClient)).map((c) => [c.amount, c.workspace_id])).toEqual([['9900', await workspaceOf(b)]]);
     expect(await incomeOf(o.client)).toEqual([]);
-    // B tentando concluir a tarefa de A: 404. Carla concluindo tarefa de Ana (não é dela): 403. Sem cobrança.
+    // B tentando concluir a tarefa de A: 404, sem cobrança. Carla concluindo a tarefa da Ana: permitido desde
+    // 18/12/2026 (qualquer pessoa conclui; fica registrado quem) e cobra uma vez, no escritório de A.
     const anaTask = ok(await myTask(o.ana, { title: 'Da Ana', clientId: o.client, categoryId: o.category })).id as string;
     expect((await b.patch(`/tasks/${anaTask}/status`, { status: 'done' })).status).toBe(404);
-    expect((await o.carla.patch(`/tasks/${anaTask}/status`, { status: 'done' })).status).toBe(403);
     expect(await incomeOf(o.client)).toEqual([]);
+    const byCarla = await o.carla.patch(`/tasks/${anaTask}/status`, { status: 'done' });
+    expect(byCarla.status).toBe(200);
+    expect(byCarla.body.task.completedBy.id).toBe(o.carla.userId);
+    expect((await incomeOf(o.client)).map((c) => c.workspace_id)).toEqual([await workspaceOf(o.ana)]);
   });
 
   // ------------------------------------------------------------------------- certificado digital

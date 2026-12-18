@@ -821,16 +821,21 @@ describe('3. BFLA: papéis e ajustes de permissão', () => {
     }
   });
 
-  it('OK: tarefa de outra pessoa — Colaborador não edita, não conclui, não apaga anexo nem comentário alheio', async () => {
+  it('OK: tarefa de outra pessoa — Colaborador não edita, não cancela, não apaga anexo nem comentário alheio (concluir é livre desde 18/12/2026)', async () => {
     const t = w.a.task; // da Ana
     const probes: Probe[] = [
       ['PATCH', `/tasks/${t}`, { title: 'Mudada pela Carla' }],
-      ['PATCH', `/tasks/${t}/status`, { status: 'done' }],
+      ['PATCH', `/tasks/${t}/status`, { status: 'canceled' }],
       ['DELETE', `/tasks/${t}/attachments/${w.a.attachment}`],
       ['DELETE', `/tasks/${t}/comments/${w.a.comment}`],
       ['DELETE', `/tasks/${t}`],
     ];
     expect(all403(await statusOf(w.carla, probes))).toEqual([]);
+    // Concluir a tarefa alheia é permitido (fica registrado quem concluiu) e ela mesma desfaz.
+    const done = await w.carla.patch(`/tasks/${t}/status`, { status: 'done' });
+    expect(done.status).toBe(200);
+    expect(done.body.task.completedBy.id).toBe(w.carla.userId);
+    expect((await w.carla.patch(`/tasks/${t}/status`, { status: 'todo' })).status).toBe(200);
     // Nem o Sócio altera tarefa alheia (regra do dono).
     expect((await w.pedro.patch(`/tasks/${t}`, { title: 'Mudada pelo Pedro' })).status).toBe(403);
   });
