@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib';
 // "Baixar tudo" (zip of the public page) and the delivery receipt (PDF for the office).
 
 import { execFileSync } from 'node:child_process';
@@ -74,15 +75,24 @@ const send = (owner: Client, taskId: string, ids: string[]) =>
     attachmentIds: ids,
   });
 
+/**
+ * The drawn text of a pdf-lib PDF without external tools (CI has no pdftotext): every Flate content stream
+ * inflated and its `<hex> Tj` strings decoded (WinAnsi, read as Latin-1), one line per string.
+ */
 function pdfText(buf: Buffer): string {
-  const dir = mkdtempSync(join(tmpdir(), 'pdf-api-'));
-  try {
-    const file = join(dir, 'a.pdf');
-    writeFileSync(file, buf);
-    return execFileSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  const raw = buf.toString('latin1');
+  const out: string[] = [];
+  for (const m of raw.matchAll(/stream\r?\n/g)) {
+    const start = m.index! + m[0].length;
+    let content: string;
+    try {
+      content = inflateSync(buf.subarray(start, raw.indexOf('endstream', start))).toString('latin1');
+    } catch {
+      continue; // fonts and images
+    }
+    for (const t of content.matchAll(/<([0-9A-Fa-f]*)>\s*Tj/g)) out.push(Buffer.from(t[1]!, 'hex').toString('latin1'));
   }
+  return out.join('\n');
 }
 
 function unzipList(buf: Buffer) {

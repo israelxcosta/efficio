@@ -36,14 +36,22 @@ describe('zip', () => {
     try {
       const file = join(dir, 'a.zip');
       writeFileSync(file, zip);
-      const listing = execFileSync('unzip', ['-l', file], { encoding: 'utf8' });
-      expect(listing).toContain('holerite março.pdf');
-      expect(listing).toContain('vazio.txt');
-      expect(listing).toContain('3 files');
+      // Names straight from the central directory (how `unzip -l` prints UTF-8 names depends on the
+      // machine's unzip build and locale).
+      const z = Buffer.from(zip);
+      const names: string[] = [];
+      let cd = z.readUInt32LE(z.length - 22 + 16); // end of central directory → its offset
+      for (let i = 0; i < 3; i++) {
+        expect(z.readUInt32LE(cd)).toBe(0x02014b50);
+        expect(z.readUInt16LE(cd + 8) & 0x0800).toBe(0x0800); // UTF-8 flag
+        const len = z.readUInt16LE(cd + 28);
+        names.push(z.subarray(cd + 46, cd + 46 + len).toString('utf8'));
+        cd += 46 + len + z.readUInt16LE(cd + 30) + z.readUInt16LE(cd + 32);
+      }
+      expect(names).toEqual(['holerite março.pdf', 'vazio.txt', 'binario.bin']);
+      expect(execFileSync('unzip', ['-l', file], { encoding: 'utf8' })).toContain('3 files');
       expect(execFileSync('unzip', ['-tq', file], { encoding: 'utf8' })).toContain('No errors');
-      expect(execFileSync('unzip', ['-p', file, 'holerite março.pdf'], { encoding: 'utf8' })).toBe(
-        'conteúdo %PDF',
-      );
+      expect(execFileSync('unzip', ['-p', file, 'holerite*'], { encoding: 'utf8' })).toBe('conteúdo %PDF');
       expect(
         Buffer.from(
           execFileSync('unzip', ['-p', file, 'binario.bin'], { maxBuffer: 1 << 20 }),

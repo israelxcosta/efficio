@@ -131,7 +131,8 @@ describe('owner only (02/12/2026)', () => {
       expect((await who.get(`/tasks/${task.id}`)).body).toMatchObject({ canEdit: false, canReopen: false });
       expect((await who.patch(`/tasks/${task.id}`, { priority: 'high' })).status).toBe(403);
       expect((await who.patch(`/tasks/${task.id}`, { assigneeId: who.userId })).status).toBe(403);
-      expect((await who.patch(`/tasks/${task.id}/status`, { status: 'done' })).status).toBe(403);
+      // Concluding is open to anyone since 18/12/2026 (tasks-conclude-others.test.ts); other changes are not.
+      expect((await who.patch(`/tasks/${task.id}/status`, { status: 'canceled' })).status).toBe(403);
       expect((await who.post(`/tasks/${task.id}/subtasks`, { title: 'Outra' })).status).toBe(403);
       expect((await who.patch(`/tasks/${task.id}/subtasks/${sub.id}`, { done: true })).status).toBe(403);
       expect((await who.del(`/tasks/${task.id}/subtasks/${sub.id}`)).status).toBe(403);
