@@ -18,6 +18,22 @@ import { fileSummaryText } from '../logic';
 
 const KIND_LABELS: Record<BoletoFile['kind'], string> = { remessa: 'Remessa', retorno: 'Retorno' };
 
+/** The API takes up to 2 000 000 characters (one byte each in windows-1252). */
+const MAX_RETORNO_BYTES = 2_000_000;
+const RETORNO_NAME = /\.ret$/i;
+
+/**
+ * Reads the .RET picked in the browser (audit 15/12/2026, W1): checked before it is read (size, extension),
+ * then decoded as windows-1252 — CNAB is fixed width, one byte per position, and a UTF-8 decode would shift
+ * columns. Returns an error message instead of the content when the file is refused.
+ */
+export async function readRetornoFile(file: File): Promise<{ content: string } | { error: string }> {
+  if (!RETORNO_NAME.test(file.name)) return { error: 'Envie o arquivo de retorno .RET do Bradesco' };
+  if (file.size > MAX_RETORNO_BYTES) return { error: 'Arquivo maior que 2 MB: não é um retorno de cobrança' };
+  const bytes = await file.arrayBuffer();
+  return { content: new TextDecoder('windows-1252').decode(bytes) };
+}
+
 /** The toast line of an import: only the counts that are not zero. */
 export function retornoToast(r: ImportRetornoResponse): string {
   const parts: [number, string][] = [
@@ -76,39 +92,41 @@ function RejectMenu({ file }: { file: BoletoFile }) {
   const [open, setOpen] = useState(false);
   const reject = useRejectRemessa();
   if (file.kind !== 'remessa') return null;
+  // Refusing frees receivables the bank may have registered: the owner only (`office`), like the API. The
+  // gate's direct child is the trigger, so a blocked subscription disables it (audit 15/12/2026, W2).
   return (
-    <WriteGate scope="finance">
-      <div>
-        <DropdownMenu>
+    <>
+      <DropdownMenu>
+        <WriteGate scope="finance" permission="office">
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={`Ações de ${file.name}`}>
               <Ellipsis />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem icon={<Ban />} onSelect={() => setOpen(true)}>
-              Marcar como recusada
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <ConfirmDialog
-          open={open}
-          onOpenChange={setOpen}
-          title={`Marcar ${file.name} como recusada pelo banco?`}
-          confirmLabel="Marcar como recusada"
-          loading={reject.isPending}
-          onConfirm={async () => {
-            try {
-              const { rejected } = await reject.mutateAsync(file.id);
-              toast.success(rejected === 1 ? '1 boleto rejeitado' : `${rejected} boletos rejeitados`);
-              setOpen(false);
-            } catch (error) {
-              toastError(error);
-            }
-          }}
-        />
-      </div>
-    </WriteGate>
+        </WriteGate>
+        <DropdownMenuContent>
+          <DropdownMenuItem icon={<Ban />} onSelect={() => setOpen(true)}>
+            Marcar como recusada
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Marcar ${file.name} como recusada pelo banco?`}
+        confirmLabel="Marcar como recusada"
+        loading={reject.isPending}
+        onConfirm={async () => {
+          try {
+            const { rejected } = await reject.mutateAsync(file.id);
+            toast.success(rejected === 1 ? '1 boleto rejeitado' : `${rejected} boletos rejeitados`);
+            setOpen(false);
+          } catch (error) {
+            toastError(error);
+          }
+        }}
+      />
+    </>
   );
 }
 
@@ -123,8 +141,12 @@ export function FilesTab() {
     if (input.current) input.current.value = '';
     if (!file) return;
     try {
-      const content = await file.text();
-      const result = await importer.mutateAsync({ name: file.name, content });
+      const read = await readRetornoFile(file);
+      if ('error' in read) {
+        toast.error(read.error);
+        return;
+      }
+      const result = await importer.mutateAsync({ name: file.name, content: read.content });
       setRejected(result.rejected);
       toast.success(retornoToast(result));
     } catch (error) {

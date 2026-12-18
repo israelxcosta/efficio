@@ -14,16 +14,19 @@ import {
   type BoletoPreviewResponse,
   type BoletoProblem,
   type GenerateRemessaResponse,
+  MAX_BOLETO_AMOUNT,
 } from '@effinance/shared';
 import type { z } from 'zod';
 import type { DbExecutor } from '../../db/client';
 import { boletoFiles, boletoItems, boletos, billingSettings, contacts, offices, transactions } from '../../db/schema';
 import { groupBy } from '../../lib/collections';
 import { sha256Hex } from '../../lib/crypto/encoding';
-import { ValidationError, NotFoundError } from '../../lib/errors';
+import { isEncrypted, type FieldCipher } from '../../lib/crypto/field-cipher';
+import { AppError, ValidationError, NotFoundError } from '../../lib/errors';
 import type { ScopedContext } from '../../lib/scoped-context';
 import { executeRows, inChunks } from '../../lib/sql';
 import { boletoMessages, bradescoNossoNumeroDv, buildRemessa, remessaFileName, type RemessaBoleto } from './cnab400-bradesco';
+import { loadBillingRow, sealBankFields } from './settings';
 
 export type BoletoCtx = Pick<ScopedContext, 'db' | 'workspaceId' | 'cipher' | 'today' | 'userId' | 'userName'> & { workspaceName: string };
 
@@ -35,6 +38,51 @@ const PAYER_FIELDS = ['document', 'zipCode', 'street', 'number', 'complement', '
 const NOT_CONFIGURED = 'Configure a cobrança em Configurações › Cobrança';
 const NOTHING_TO_SEND = 'Nenhum boleto novo para gerar: confira a seleção e os pendentes de cada cliente';
 const MAX_NOSSO_NUMERO = 99_999_999_999;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// ---------------------------------------------------------------------------
+// Conteúdo dos arquivos (remessa/retorno): CPF/CNPJ e endereço dos pagadores, cifrados com a chave do escritório
+// (audit 15/12/2026, H3/DADOS15-1). Rows written before this change hold clear text and are still read.
+// ---------------------------------------------------------------------------
+
+const FILE_TABLE = 'boleto_files';
+const FILE_COLUMN = 'content';
+
+/** A stored file that does not decrypt (changed outside the system). */
+export class BoletoFileUnreadableError extends AppError {
+  constructor() {
+    super(409, 'boleto_file_unreadable', 'O arquivo guardado não pôde ser conferido (foi alterado fora do sistema).');
+  }
+}
+
+export async function sealFileContent(cipher: Pick<FieldCipher, 'encrypt'>, content: string): Promise<string> {
+  return (await cipher.encrypt(FILE_TABLE, FILE_COLUMN, content))!;
+}
+
+/** The file content in clear; a legacy row (clear text, starts with the CNAB header "0") is returned as is. */
+export async function openFileContent(cipher: Pick<FieldCipher, 'decrypt'>, content: string): Promise<string> {
+  if (!isEncrypted(content)) return content;
+  try {
+    return (await cipher.decrypt(FILE_TABLE, FILE_COLUMN, content))!;
+  } catch {
+    throw new BoletoFileUnreadableError();
+  }
+}
+
+/** Seals a few files written in clear before the cipher (called by the writes that already hold the settings lock). */
+export async function sealLegacyFiles(ctx: Pick<BoletoCtx, 'db' | 'workspaceId' | 'cipher'>, limit = 50): Promise<void> {
+  const legacy = await ctx.db
+    .select({ id: boletoFiles.id, content: boletoFiles.content })
+    .from(boletoFiles)
+    .where(and(eq(boletoFiles.workspaceId, ctx.workspaceId), sql`${boletoFiles.content} not like 'v1.%'`))
+    .limit(limit);
+  for (const f of legacy) {
+    await ctx.db
+      .update(boletoFiles)
+      .set({ content: await sealFileContent(ctx.cipher, f.content) })
+      .where(and(eq(boletoFiles.workspaceId, ctx.workspaceId), eq(boletoFiles.id, f.id)));
+  }
+}
 
 type Payer = { name: string; document: string; zipCode: string; address: string };
 
@@ -160,6 +208,7 @@ async function buildPreview(ctx: BoletoCtx, query: PreviewQuery): Promise<Group[
             : r.description,
     }));
     const fee = sorted.find((r) => r.feeKind === 'fee');
+    const amount = lines.reduce((sum, l) => sum + l.amount, 0);
     const discount = sorted.reduce(
       (sum, r) => sum + (r.feeKind === 'fee' && r.feeDiscountBps ? Math.round((r.amount * r.feeDiscountBps) / 10000) : 0),
       0,
@@ -168,10 +217,15 @@ async function buildPreview(ctx: BoletoCtx, query: PreviewQuery): Promise<Group[
       key: `${first.contactId}:${first.date}`,
       client: { id: first.contactId!, name: payer.name },
       dueDate: first.date,
-      amount: lines.reduce((sum, l) => sum + l.amount, 0),
+      amount,
       discount,
       lines,
-      problems: [...problemsOf(payer), ...(first.date < ctx.today ? (['past_due'] as const) : [])],
+      problems: [
+        ...problemsOf(payer),
+        ...(first.date < ctx.today ? (['past_due'] as const) : []),
+        // The barcode carries 10 digits: a bigger boleto is never sent (nor truncated) — audit 15/12, API-7.
+        ...(amount > MAX_BOLETO_AMOUNT ? (['amount_too_high'] as const) : []),
+      ],
       reference: fee ? `REF ${monthLabel(fee.feeCompetence)}` : '',
     });
   }
@@ -247,7 +301,7 @@ export function testBoletos(today: string): RemessaBoleto[] {
 }
 
 export async function buildTestFile(ctx: BoletoCtx): Promise<{ name: string; content: string }> {
-  const [settings] = await ctx.db.select().from(billingSettings).where(eq(billingSettings.workspaceId, ctx.workspaceId)).limit(1);
+  const settings = await loadBillingRow(ctx.db, ctx.cipher, ctx.workspaceId);
   if (!settings) throw new ValidationError(NOT_CONFIGURED);
   const boletosOut = testBoletos(ctx.today);
   const content = buildRemessa({
@@ -266,13 +320,29 @@ export async function buildTestFile(ctx: BoletoCtx): Promise<{ name: string; con
 
 export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Promise<GenerateRemessaResponse> {
   // The settings row is locked until COMMIT: two generations never reuse a nosso número or a sequence.
-  const [settings] = await ctx.db
-    .select()
-    .from(billingSettings)
-    .where(eq(billingSettings.workspaceId, ctx.workspaceId))
-    .limit(1)
-    .for('update');
+  const settings = await loadBillingRow(ctx.db, ctx.cipher, ctx.workspaceId, true);
   if (!settings) throw new ValidationError(NOT_CONFIGURED);
+
+  // The candidate receivables are locked before they are read (audit 15/12, M3/API-1): an edit that started
+  // first is waited for (and its new value is read); one that comes later waits and then sees the boleto
+  // (assertNotInActiveBoleto locks the same rows). Ordered by id: no deadlock between two lockers.
+  const clientIds = [...new Set(input.keys.map((k) => k.split(':')[0] ?? ''))].filter((id) => UUID.test(id));
+  if (clientIds.length > 0) {
+    await ctx.db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.workspaceId, ctx.workspaceId),
+          eq(transactions.type, 'income'),
+          eq(transactions.paid, false),
+          between(transactions.date, input.from, input.to),
+          inArray(transactions.contactId, clientIds),
+        ),
+      )
+      .orderBy(asc(transactions.id))
+      .for('update');
+  }
 
   // What changed since the preview counts: the groups are read again under the lock.
   const wanted = new Set(input.keys);
@@ -346,6 +416,8 @@ export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Prom
   await ctx.db
     .update(billingSettings)
     .set({
+      // A row saved before the cipher (0048) is sealed here: its next write must carry the encrypted values.
+      ...(await sealBankFields(ctx.cipher, settings)),
       nextNossoNumero: Number(firstNosso) + groups.length,
       nextRemessaSeq: settings.nextRemessaSeq + 1,
       updatedAt: new Date(),
@@ -359,7 +431,7 @@ export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Prom
       kind: 'remessa',
       name,
       sequence: settings.nextRemessaSeq,
-      content,
+      content: await sealFileContent(ctx.cipher, content),
       sha256: await sha256Hex(content),
       summary: { date: ctx.today, boletos: groups.length, total, cancelled: cancellations.length, from: input.from, to: input.to },
       createdBy: ctx.userId,
@@ -398,6 +470,7 @@ export async function generateRemessa(ctx: BoletoCtx, input: RemessaInput): Prom
       })),
     );
   }
+  await sealLegacyFiles(ctx);
   return { fileId: file!.id, name, boletos: groups.length, total };
 }
 
@@ -420,13 +493,17 @@ export async function listBoletoFiles(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>
   return { items: rows.map((r) => ({ ...r, createdAt: new Date(r.createdAt).toISOString() })) };
 }
 
-export async function getBoletoFile(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, id: string): Promise<{ name: string; content: string }> {
+export async function getBoletoFile(ctx: Pick<BoletoCtx, 'db' | 'workspaceId' | 'cipher'>, id: string): Promise<{ name: string; content: string }> {
   const [row] = await ctx.db
-    .select({ name: boletoFiles.name, content: boletoFiles.content })
+    .select({ name: boletoFiles.name, kind: boletoFiles.kind, content: boletoFiles.content })
     .from(boletoFiles)
     .where(and(eq(boletoFiles.workspaceId, ctx.workspaceId), eq(boletoFiles.id, id)));
   if (!row) throw new NotFoundError('Arquivo não encontrado');
-  return row;
+  let content = await openFileContent(ctx.cipher, row.content);
+  // Remessas generated before 18/12/2026 end with a 0x1A after the trailer, which the Net Empresa refuses
+  // ("tamanho do registro inválido"): they are served without it, so the file can be downloaded and sent again.
+  if (row.kind === 'remessa' && content.endsWith('\r\n\x1A')) content = content.slice(0, -1);
+  return { name: row.name, content };
 }
 
 // ---------------------------------------------------------------------------
@@ -462,8 +539,15 @@ export async function listBoletos(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, qu
     .offset((query.page - 1) * PAGE_SIZE);
   if (rows.length === 0) return { items: [], total };
   const items = await ctx.db
-    .select()
+    .select({
+      boletoId: boletoItems.boletoId,
+      transactionId: boletoItems.transactionId,
+      description: boletoItems.description,
+      amount: boletoItems.amount,
+      competence: transactions.feeCompetence,
+    })
     .from(boletoItems)
+    .leftJoin(transactions, and(eq(transactions.workspaceId, boletoItems.workspaceId), eq(transactions.id, boletoItems.transactionId)))
     .where(and(eq(boletoItems.workspaceId, ctx.workspaceId), inArray(boletoItems.boletoId, rows.map((r) => r.b.id))))
     .orderBy(asc(boletoItems.description));
   const linesOf = groupBy(items, (i) => i.boletoId);
@@ -481,6 +565,7 @@ export async function listBoletos(ctx: Pick<BoletoCtx, 'db' | 'workspaceId'>, qu
         reasons: b.reasons ?? [],
         paidAt: b.paidAt,
         paidAmount: b.paidAmount,
+        competence: (linesOf.get(b.id) ?? []).find((i) => i.competence)?.competence ?? null,
         lines: (linesOf.get(b.id) ?? []).map((i) => ({ transactionId: i.transactionId, description: i.description, amount: i.amount })),
       }),
     ),
@@ -553,6 +638,16 @@ export async function assertNotInActiveBoleto(
   change: 'edit' | 'delete',
 ): Promise<void> {
   if (transactionIds.length === 0) return;
+  // The receivables are locked first (audit 15/12, M3/API-1): a remessa being generated holds them until
+  // COMMIT, so this check waits and then sees its boleto instead of letting the value change under it.
+  for (const chunk of inChunks([...new Set(transactionIds)].sort())) {
+    await executeRows(
+      db,
+      sql`select id from transactions
+          where workspace_id = ${workspaceId} and id in (${sql.join(chunk.map((t) => sql`${t}`), sql`, `)})
+          order by id for update`,
+    );
+  }
   const hits: { nosso_numero: string }[] = [];
   for (const chunk of inChunks(transactionIds)) {
     hits.push(

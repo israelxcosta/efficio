@@ -117,14 +117,15 @@ describe('importar retorno', () => {
 
   it('liquidação no prazo com desconto: o desconto vai no honorário', async () => {
     const { c, ws, boletos, made } = await issue('Dona Retorno 3');
-    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '06', paid: 129000, discount: 6000, credit: '101126' }]));
+    // The bank's discount is bounded by the registered one (5% of the fee = R$ 50,00; audit 15/12/2026, M2).
+    const res = await send(c, retorno([{ nosso: boletos[0]!.nosso, occ: '06', paid: 130000, discount: 5000, credit: '101126' }]));
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.paid).toBe(1);
     const rows = await txs(ws);
     expect(rows.filter((r) => !r.discount_of && !r.late_fee_of).every((r) => r.paid)).toBe(true);
     const disc = rows.filter((r) => r.discount_of);
     expect(disc).toHaveLength(1);
-    expect(Number(disc[0].amount)).toBe(6000);
+    expect(Number(disc[0].amount)).toBe(5000);
     expect(disc[0]).toMatchObject({ discount_of: made[0]!.feeId });
     expect(rows.filter((r) => r.late_fee_of)).toHaveLength(0);
   });

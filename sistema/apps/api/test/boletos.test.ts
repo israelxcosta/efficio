@@ -349,7 +349,14 @@ describe('remessa', () => {
     const single = await c.get(`/boletos/${list[0].id}/pdf`);
     expect(single.status).toBe(200);
     expect(single.raw.headers['content-type']).toBe('application/pdf');
-    expect(single.raw.headers['content-disposition']).toMatch(/^attachment; filename="boleto-\d+\.pdf"$/);
+    // RAZAOSOCIAL-COMPETENCIA-VALOR-VENCIMENTO.pdf (owner, 18/12/2026).
+    const first = list[0];
+    const [dd, mm, yyyy] = [first.dueDate.slice(8, 10), first.dueDate.slice(5, 7), first.dueDate.slice(0, 4)];
+    const value = `${Math.floor(first.amount / 100)},${String(first.amount % 100).padStart(2, '0')}`;
+    expect(first.competence).toBe('2026-10');
+    expect(single.raw.headers['content-disposition']).toBe(
+      `attachment; filename="${first.client.name.toUpperCase()}-10.2026-${value}-${dd}.${mm}.${yyyy}.pdf"`,
+    );
     expect((await PDFDocument.load(single.raw.rawPayload)).getPageCount()).toBe(1);
 
     const all = await c.get(`/boletos/files/${gen.body.fileId}/pdf`);
@@ -752,8 +759,11 @@ describe('POST /boletos/test-file', () => {
     expect(res.raw.headers['content-type']).toContain('text/plain');
     expect(res.raw.headers['content-disposition']).toBe(`attachment; filename="CB${d}${m}01.TST"`);
 
+    // Ends with the trailer + CR LF, no 0x1A (the Net Empresa refused it, 18/12/2026).
+    expect(res.raw.body.endsWith('\r\n')).toBe(true);
+    expect(res.raw.body.includes('\x1A')).toBe(false);
     const lines = res.raw.body.split('\r\n');
-    expect(lines.at(-1)).toBe('\x1A');
+    expect(lines.at(-1)).toBe('');
     const records = lines.slice(0, -1);
     expect(records.every((r) => r.length === 400)).toBe(true);
     expect(records[0]!.slice(0, 11)).toBe('01REMESSA01');

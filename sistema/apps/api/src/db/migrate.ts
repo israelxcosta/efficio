@@ -26,6 +26,9 @@ export const DEFERRED_CHECKS: readonly (readonly [table: string, constraint: str
   ['tasks', 'tasks_description_chk'],
   ['task_comments', 'task_comments_text_chk'],
   ['users', 'users_mfa_secret_enc_chk'],
+  // Audit 15/12/2026 (M1): bank fields of the collection (0048). A row saved before stays in clear until its
+  // next write (boletos/settings.ts seals it); until then this one is reported as pending.
+  ['billing_settings', 'billing_settings_bank_fields_chk'],
 ];
 
 export async function validateDeferredChecks(db: ReturnType<typeof createDb>['db']) {

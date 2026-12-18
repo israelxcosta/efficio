@@ -48,7 +48,7 @@ function RowMenu({ boleto }: { boleto: Boleto }) {
   }
   async function pdf() {
     try {
-      await downloadBoletoPdf(boleto.id, boleto.nossoNumero);
+      await downloadBoletoPdf(boleto);
     } catch (error) {
       toastError(error);
     }

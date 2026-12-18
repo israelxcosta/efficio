@@ -5,6 +5,7 @@ export const PROBLEM_LABELS: Record<BoletoProblem, string> = {
   no_zip: 'Sem CEP',
   no_address: 'Sem endereço',
   past_due: 'Vencido',
+  amount_too_high: 'Valor acima do limite do boleto',
 };
 
 /** A group with a problem stays out of the remessa: no checkbox. */

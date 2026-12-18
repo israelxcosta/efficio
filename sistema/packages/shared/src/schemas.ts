@@ -2,6 +2,7 @@
 // The API validates with them and the web reuses them in react-hook-form.
 
 import { z } from 'zod';
+import { reauthenticateSchema } from './saas';
 import {
   ACCOUNT_TYPES,
   BANK_CODES,
@@ -2076,6 +2077,46 @@ export const serviceAdjustmentInputSchema = z.object({
 export type ServiceAdjustmentInput = z.input<typeof serviceAdjustmentInputSchema>;
 
 /**
+ * Step-up of the bank actions (audit 15/12/2026, H2): the current password (and the 2FA code), unless the
+ * session re-authenticated within `REAUTH_WINDOW_MINUTES` (POST /auth/reauthenticate). Optional: without
+ * them a stale session gets 422 `reauth_required` and the web asks and replays.
+ */
+const boletoStepUp = reauthenticateSchema.partial().shape;
+
+/** POST /boletos/files/:id/reject: only the step-up fields (the body may be omitted). */
+export const rejectRemessaSchema = z.object(boletoStepUp).optional();
+
+/** Highest boleto amount (cents): the barcode carries 10 digits (R$ 99.999.999,99). */
+export const MAX_BOLETO_AMOUNT = 99_999_999_99;
+
+/** Most boletos in one PDF (GET /boletos/files/:id/pdf): above it, 422 (print them one by one). */
+export const MAX_BOLETOS_PER_PDF = 200;
+
+/**
+ * Download name of ONE boleto's PDF (owner, 18/12/2026): `RAZAOSOCIAL-COMPETENCIA-VALOR-VENCIMENTO.pdf`, e.g.
+ * `PADARIA AURORA LTDA-12.2026-950,00-15.01.2027.pdf`. The payer's name in upper case, without accents and
+ * with only letters, digits and spaces (first two words when longer than 30 characters); competência
+ * `MM.AAAA` (left out when there is none); valor `950,00`; vencimento `DD.MM.AAAA`. Header-safe: only
+ * `[A-Z0-9 .,-]`.
+ */
+export function boletoPdfFileName(input: { payerName: string; competence: string | null; amount: number; dueDate: string }): string {
+  let name = input.payerName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (name.length > 30) name = name.split(' ').slice(0, 2).join(' ');
+  const competence = /^(\d{4})-(\d{2})/.exec(input.competence ?? '');
+  const cents = Math.max(0, Math.trunc(input.amount));
+  const value = `${Math.floor(cents / 100)},${String(cents % 100).padStart(2, '0')}`;
+  const [y = '', m = '', d = ''] = input.dueDate.split('-');
+  const parts = [name || 'BOLETO', ...(competence ? [`${competence[2]}.${competence[1]}`] : []), value, `${d}.${m}.${y}`];
+  return `${parts.join('-')}.pdf`;
+}
+
+/**
  * PUT /boletos/settings — the office's Bradesco collection agreement (CNAB 400). `companyCode` (código da
  * empresa / convênio) takes 1 to 20 digits and is stored left-padded with zeros to 20; `agencyDv` is optional
  * (it is not written in the CNAB detail).
@@ -2101,6 +2142,9 @@ export const billingSettingsInputSchema = z.object({
   interestMonthlyBps: z.int({ message: 'Juros inválidos' }).min(0).max(1000),
 });
 export type BillingSettingsInput = z.input<typeof billingSettingsInputSchema>;
+
+/** The body of PUT /boletos/settings: the settings plus the optional step-up fields. */
+export const billingSettingsBodySchema = billingSettingsInputSchema.extend(boletoStepUp);
 
 /** A boleto period reaches at most this many days (due dates, not issue dates). */
 export const MAX_BOLETO_PERIOD_DAYS = 400;
@@ -2138,7 +2182,7 @@ export type BoletoListQuery = z.input<typeof boletoListQuerySchema>;
 
 /** POST /boletos/remessa: the groups (`clientId:dueDate`) picked in the preview, for the same period and clients. `keys` may be empty: a remessa that only carries pending baixas. */
 export const generateRemessaSchema = z
-  .object({ ...boletoPeriod, keys: z.array(z.string().min(1).max(60)).max(5000).default([]) })
+  .object({ ...boletoPeriod, keys: z.array(z.string().min(1).max(60)).max(5000).default([]), ...boletoStepUp })
   .superRefine(checkBoletoPeriod)
   .transform((v) => ({ ...v, keys: [...new Set(v.keys)] }));
 export type GenerateRemessaInput = z.input<typeof generateRemessaSchema>;
@@ -2154,5 +2198,6 @@ export const importRetornoSchema = z.object({
       message: 'Arquivo inválido: envie o arquivo de retorno .RET (nome só com letras, números, espaço, ponto, hífen e sublinhado)',
     }),
   content: z.string().min(1).max(2_000_000, { message: 'Arquivo maior que 2 MB' }),
+  ...boletoStepUp,
 });
 export type ImportRetornoInput = z.infer<typeof importRetornoSchema>;

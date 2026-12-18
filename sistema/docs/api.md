@@ -2459,33 +2459,60 @@ tabelas `billing_settings`, `boletos`, `boleto_items`, `boleto_files`: ENABLE + 
 Corpos com `workspaceId` ou `id` são ignorados: o dono é sempre o escritório da sessão.
 
 **Permissões:** todas as rotas exigem a chave `finance` (dono, sócio e editor; a colaboradora, ou quem teve
-`finance` retirada, leva 403). Salvar a configuração (`PUT /settings`) exige também `office`. Id de outro
-escritório responde 404 e uma remessa/arquivo de teste nunca usa dados de outro escritório.
+`finance` retirada, leva 403). Salvar a configuração (`PUT /settings`) e marcar uma remessa como recusada
+(`POST /files/:id/reject`) exigem também `office` (dona). Id de outro escritório responde 404 e uma
+remessa/arquivo de teste nunca usa dados de outro escritório.
+
+**Reautenticação (auditoria 15/12/2026, H2):** `PUT /settings`, `POST /remessa`, `POST /retorno` e
+`POST /files/:id/reject` pedem a senha (e o código do 2º fator, se ligado) no próprio corpo (`password`, `code`,
+opcionais) ou uma reautenticação da sessão nos últimos `REAUTH_WINDOW_MINUTES` (`POST /auth/reauthenticate`, ou o
+login). Sem isso: 422 `reauth_required` (o web pede a senha e repete o pedido). Leitura, PDF e download não pedem.
+
+**Dados cifrados (auditoria 15/12/2026, H3 e M1; migração 0048):** agência, conta, os dígitos e o código da empresa
+de `billing_settings` e o conteúdo dos arquivos (`boleto_files.content`: CPF/CNPJ e endereço dos pagadores) ficam
+cifrados com a chave do escritório (AES-GCM, `v1.`). Um valor trocado direto no banco não decifra: a remessa, o
+retorno, o arquivo de teste e o PDF param com 409 (`billing_settings_unreadable` / `boleto_file_unreadable`) e a
+tela de cobrança mostra o campo vazio para salvar de novo. Linhas gravadas antes da 0048 (em claro) continuam
+lidas e são cifradas na próxima gravação (salvar, gerar remessa, importar retorno). O CHECK
+`billing_settings_bank_fields_chk` é NOT VALID e entra em `DEFERRED_CHECKS`: fica pendente (aviso no `migrate`)
+até a linha antiga ser regravada.
+
+**Aviso por e-mail (M8):** quando a agência, a conta, um dígito ou o código da empresa mudam (não no primeiro
+salvamento), cada dona do escritório recebe um aviso de segurança com os nomes dos campos (nunca os valores).
+
+A remessa (`cnab400-bradesco.ts` e o que `service.ts` passa a `buildRemessa`) é **travada** (homologada pelo
+Bradesco, ver `test/remessa-aprovada.test.ts`): leituras novas ficam em `retorno-bradesco.ts` e
+`remessa-leitura.ts`.
 
 | Método e rota | Permissão | O que faz |
 |---|---|---|
 | `GET /boletos/settings` | finance | Configuração de cobrança (`configured: false` e padrões se ainda não há). |
-| `PUT /boletos/settings` | finance + office | Grava agência, conta, carteira, código da empresa (convênio), emissão, conta de baixa, próximo nosso número, multa e juros. O contador nunca anda para trás (422 se <= o maior já emitido). Auditoria `billing_settings.updated` (só os nomes dos campos). |
-| `GET /boletos/preview?from&to&clientIds` | finance | Prévia: recebíveis de honorários/serviços em aberto no período, agrupados por cliente e vencimento, com pendências (`no_document`, `no_zip`, `no_address`). Quem já está num boleto ativo não entra de novo. |
-| `GET /boletos` | finance | Lista paginada de boletos (filtros `status`, `from`, `to`, `page`). |
+| `PUT /boletos/settings` | finance + office + reautenticação | Grava agência, conta, carteira, código da empresa (convênio), emissão, conta de baixa, próximo nosso número, multa e juros. O contador nunca anda para trás (422 se <= o maior já emitido). Auditoria `billing_settings.updated` (só os nomes dos campos). |
+| `GET /boletos/preview?from&to&clientIds` | finance | Prévia: recebíveis de honorários/serviços em aberto no período, agrupados por cliente e vencimento, com pendências (`no_document`, `no_zip`, `no_address`, `past_due`, `amount_too_high` — acima de R$ 99.999.999,99, o teto do código de barras: o grupo nunca vai para a remessa). Quem já está num boleto ativo não entra de novo. |
+| `GET /boletos` | finance | Lista paginada de boletos (filtros `status`, `from`, `to`, `page`); cada um traz `competence` (do honorário, se houver). |
 | `POST /boletos/:id/cancel` | finance | Pede a baixa do boleto (`cancel_requested`); a instrução 02 vai na próxima remessa. 404 se de outro escritório; 422 se não está ativo. Auditoria `boletos.cancel_requested`. |
-| `POST /boletos/remessa` | finance | Gera a remessa `CBDDMMNN.REM` dos grupos escolhidos (`keys`) mais as baixas pendentes, grava os boletos e avança nosso número e sequência sob lock (`SELECT ... FOR UPDATE`). 201 com `fileId`. 422 sem configuração, sem nada a enviar ou acima de 99 arquivos no dia. Auditoria `boletos.remessa_generated`. |
-| `GET /boletos/:id/pdf` | finance | Boleto em PDF (empresa emite), modelo do escritório (dono, 15/12/2026): em cima a **Fatura de serviços** (logo, "Faturado para", cartões arredondados Competência · Vencimento · Valor, serviços com total, observações e rodapé com WhatsApp, e-mail e Instagram de Parâmetros › Escritório; logo PNG/JPEG, WebP cai para o nome); embaixo a Ficha de Compensação no modelo do manual, código de barras 2 de 5 intercalado (103 × 13 mm, meio a 12 mm do fim da folha) e linha digitável (fator de vencimento com a nova data-base de 22/02/2025). Mesmos dados da remessa: nosso número, vencimento, valor, desconto até o vencimento, multa e juros por dia (`dailyInterest`, o mesmo valor das posições 161–173). Só boletos `sent`/`registered` (422 nos demais); outro escritório 404. |
-| `GET /boletos/files/:id/pdf` | finance | Os boletos em aberto de uma remessa num PDF só (uma página A4 cada), em ordem de nosso número. 404 para arquivo de outro escritório ou de retorno; 422 sem boleto em aberto. |
-| `POST /boletos/test-file` | finance | Arquivo de homologação `CBDDMM01.TST` com 10 pagadores fictícios (`PAGADOR TESTE n`, CPFs válidos, vencimento hoje + 10 dias), para o serviço "Cobrança Teste" do Net Empresa. Não grava nada (nenhuma linha em `boletos`, `boleto_items` ou `boleto_files`) e não avança nosso número nem sequência. Devolve o arquivo (`text/plain`, `Content-Disposition` com nome saneado). 422 sem configuração salva. |
-| `POST /boletos/retorno` | finance | Importa o `.RET` (`name`, `content`; até 3 MB) e dá a baixa. Auditoria `boletos.retorno_imported`. |
+| `POST /boletos/remessa` | finance + reautenticação | Gera a remessa `CBDDMMNN.REM` dos grupos escolhidos (`keys`) mais as baixas pendentes, grava os boletos e avança nosso número e sequência sob lock (`SELECT ... FOR UPDATE`). Os recebíveis candidatos também são travados antes de lidos; `assertNotInActiveBoleto` trava a linha do lançamento antes de conferir, então uma edição simultânea espera a remessa e é barrada (M3). 201 com `fileId`. 422 sem configuração, sem nada a enviar ou acima de 99 arquivos no dia. Auditoria `boletos.remessa_generated`. |
+| `GET /boletos/:id/pdf` | finance | Boleto em PDF (empresa emite), modelo do escritório (dono, 15/12/2026): em cima a **Fatura de serviços** (logo, "Faturado para", cartões arredondados Competência · Vencimento · Valor, serviços com total, observações e rodapé com WhatsApp, e-mail e Instagram de Parâmetros › Escritório; logo PNG/JPEG, WebP cai para o nome); embaixo a Ficha de Compensação no modelo do manual, código de barras 2 de 5 intercalado (103 × 13 mm, meio a 12 mm do fim da folha) e linha digitável (fator de vencimento com a nova data-base de 22/02/2025). Mesmos dados da remessa: nosso número, vencimento, valor, desconto até o vencimento, multa e juros por dia (`dailyInterest`, o mesmo valor das posições 161–173). Só boletos `sent`/`registered` (422 nos demais); outro escritório 404. Um boleto que foi numa remessa sai com os dados do **registro da própria remessa** (agência, conta, carteira, valor, vencimento, desconto, multa, juros e pagador — M5), mesmo depois de trocar a configuração; logo e contatos vêm de Parâmetros. Nome do arquivo (dono, 18/12/2026): `RAZAOSOCIAL-COMPETENCIA-VALOR-VENCIMENTO.pdf` (`boletoPdfFileName`: razão social do cliente em maiúsculas, sem acentos, só as duas primeiras palavras se passar de 30 caracteres; competência `MM.AAAA` se houver; `950,00`; `DD.MM.AAAA`). Limite próprio de 30 por minuto. |
+| `GET /boletos/files/:id/pdf` | finance | Os boletos em aberto de uma remessa num PDF só (uma página A4 cada), em ordem de nosso número, no máximo `MAX_BOLETOS_PER_PDF` (200; acima, 422 com mensagem — M4). 404 para arquivo de outro escritório ou de retorno; 422 sem boleto em aberto. Limite próprio de 30 por minuto. |
+| `POST /boletos/test-file` | finance | Arquivo de homologação `CBDDMM01.TST` com 10 pagadores fictícios (`PAGADOR TESTE n`, CPFs válidos, vencimento hoje + 10 dias), para o serviço "Cobrança Teste" do Net Empresa. Não grava nada (nenhuma linha em `boletos`, `boleto_items` ou `boleto_files`) e não avança nosso número nem sequência. Devolve o arquivo (`text/plain`, `Content-Disposition` com nome saneado). 422 sem configuração salva. Limite próprio de 20 por minuto. |
+| `POST /boletos/retorno` | finance + reautenticação | Importa o `.RET` (`name`, `content`; até 3 MB) e dá a baixa. Auditoria `boletos.retorno_imported`. |
 | `GET /boletos/files` | finance | Remessas e retornos do escritório (sem o conteúdo). |
-| `GET /boletos/files/:id/download` | finance | Baixa o arquivo como `text/plain`. 404 se de outro escritório. |
+| `POST /boletos/files/:id/reject` | finance + office + reautenticação | O banco recusou a remessa inteira: os boletos ainda `sent` viram `rejected` e liberam os recebíveis. Auditoria `boletos.remessa_rejected`. |
+| `GET /boletos/files/:id/download` | finance | Baixa o arquivo (decifrado) como `text/plain`. 404 se de outro escritório. |
 
 **Regras do retorno** (`modules/boletos/retorno.ts`):
 
 - O código da empresa do arquivo precisa ser o da configuração (zeros à esquerda ignorados); senão 422
-  ("retorno de outro convênio"). O mesmo arquivo (SHA-256) importado de novo dá 409.
+  ("retorno de outro convênio"). O mesmo arquivo (SHA-256 dos registros) importado de novo dá 409.
+- Leitura estrita (`retorno-bradesco.ts`, M2/DADOS15-3): só registros 0 (primeira linha), 1, 3 (rateio) e 9 de até
+  400 posições; campos numéricos só com dígitos e datas válidas (sinal, texto, NaN e Infinity dão 422). Só os
+  registros (completados a 400 posições) ficam guardados, cifrados.
 - Só mexe em boletos do próprio escritório, achados pelo nosso número; nosso número desconhecido conta em `unknown`.
 - Ocorrência 02 registra (`sent` -> `registered`); 03 e 24 rejeitam e liberam os recebíveis; 09 e 10 dão a baixa
   (`canceled`) e liberam os recebíveis; 27 (baixa recusada) volta a `registered`.
 - 06, 15, 17 e 66 são liquidação: dão baixa nos recebíveis do boleto como a baixa manual (forma `bank_slip`),
   na data do pagamento (não do crédito), com desconto e juros/multa do banco. Pago a menos, a mais em dia ou
-  desconto fora do prazo não é lançado: o boleto fica `paid_divergent` e conta em `divergent`.
-  A liquidação 17 de um boleto já baixado também vira `paid_divergent`.
+  desconto fora do prazo não é lançado: o boleto fica `paid_divergent` e conta em `divergent`. O desconto do
+  banco não pode passar do registrado no boleto e pago + desconto tem de cobrir o valor (senão divergente).
+  A liquidação de um boleto já baixado ou de uma remessa marcada como recusada também vira `paid_divergent` (M6).
 - Ocorrências repetidas ou fora de ordem não repetem a baixa (idempotente).

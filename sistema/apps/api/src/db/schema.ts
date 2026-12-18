@@ -2403,12 +2403,13 @@ export const billingSettings = pgTable(
       columns: [t.workspaceId, t.accountId],
       foreignColumns: [accounts.workspaceId, accounts.id],
     }).onDelete('restrict'),
-    check('billing_settings_agency_chk', sql`${t.agency} ~ '^[0-9]{4}$'`),
-    check('billing_settings_agency_dv_chk', sql`${t.agencyDv} is null or ${t.agencyDv} ~ '^[0-9X]$'`),
-    check('billing_settings_account_chk', sql`${t.account} ~ '^[0-9]{1,7}$'`),
-    check('billing_settings_account_dv_chk', sql`${t.accountDv} ~ '^[0-9P]$'`),
+    // Agency, account, DVs and convênio are FieldCipher ciphertext (0048, audit 15/12/2026 M1; formats checked by
+    // the API). NOT VALID: rows saved before stay in clear until their next write (boletos/settings.ts).
+    check(
+      'billing_settings_bank_fields_chk',
+      sql`${t.agency} ~ ${sql.raw(`'${ENCRYPTED_FIELD_PATTERN}'`)} and (${t.agencyDv} is null or ${t.agencyDv} ~ ${sql.raw(`'${ENCRYPTED_FIELD_PATTERN}'`)}) and ${t.account} ~ ${sql.raw(`'${ENCRYPTED_FIELD_PATTERN}'`)} and ${t.accountDv} ~ ${sql.raw(`'${ENCRYPTED_FIELD_PATTERN}'`)} and ${t.companyCode} ~ ${sql.raw(`'${ENCRYPTED_FIELD_PATTERN}'`)}`,
+    ),
     check('billing_settings_carteira_chk', sql`${t.carteira} ~ '^[0-9]{2}$'`),
-    check('billing_settings_company_code_chk', sql`${t.companyCode} ~ '^[0-9]{20}$'`),
     check('billing_settings_issuer_chk', sql`${t.issuer} in ('company', 'bank')`),
     check('billing_settings_nosso_numero_chk', sql`${t.nextNossoNumero} between 1 and 99999999999`),
     check('billing_settings_remessa_seq_chk', sql`${t.nextRemessaSeq} >= 1`),

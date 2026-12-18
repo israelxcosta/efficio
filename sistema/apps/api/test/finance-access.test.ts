@@ -222,8 +222,10 @@ describe('finance restricted to administrators', () => {
     }
 
     // Administrators keep everything (non-existent ids/empty bodies: 404/400/422, never 403).
-    // Exception: saving the boleto settings also needs `office` (owner's key), which an editor lacks by default.
-    for (const { method, path } of financial.filter((r) => !(r.method === 'PUT' && r.path === '/api/boletos/settings'))) {
+    // Exception: saving the boleto settings and refusing a remessa (audit 15/12/2026, M6) also need `office` (owner's
+    // key), which an editor lacks by default.
+    const ownerOnly = new Set(['PUT /api/boletos/settings', 'POST /api/boletos/files/:id/reject']);
+    for (const { method, path } of financial.filter((r) => !ownerOnly.has(`${r.method} ${r.path}`))) {
       const res = await call(editor, method, concrete(path));
       expect(res.status, `${method} ${path}`).not.toBe(403);
     }

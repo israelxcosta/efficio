@@ -1727,8 +1727,12 @@ describe('auditoria 15/12/2026 — /boletos (cobrança Bradesco)', () => {
     const body = await settingsOf(b, { agency: '9999', workspaceId: a.ws, id: randomUUID() });
     const res = await b.put('/boletos/settings', body);
     expect([200, 400]).toContain(res.status);
-    expect((await settingsRow(a.ws))).toMatchObject({ agency: '1234', workspace_id: a.ws });
-    if (res.status === 200) expect((await settingsRow(bWs))).toMatchObject({ agency: '9999', workspace_id: bWs });
-    expect([...(await admin().execute(sql`select workspace_id from billing_settings where agency = '9999'`))].every((r: any) => r.workspace_id === bWs)).toBe(true);
+    // The bank fields are encrypted since 0048 (audit 15/12/2026, M1): compared through each owner's GET.
+    expect((await settingsRow(a.ws))).toMatchObject({ workspace_id: a.ws });
+    expect((await a.ana.get('/boletos/settings')).body.agency).toBe('1234');
+    if (res.status === 200) {
+      expect((await settingsRow(bWs))).toMatchObject({ workspace_id: bWs });
+      expect((await b.get('/boletos/settings')).body.agency).toBe('9999');
+    }
   });
 });

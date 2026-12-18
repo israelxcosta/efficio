@@ -2914,8 +2914,11 @@ export interface BillingSettings {
   interestMonthlyBps: number;
 }
 
-/** Why a client cannot be billed yet (its groups appear in the preview but stay out of the remessa). */
-export type BoletoProblem = 'no_document' | 'no_zip' | 'no_address' | 'past_due';
+/**
+ * Why a client cannot be billed yet (its groups appear in the preview but stay out of the remessa).
+ * `amount_too_high`: the group passes MAX_BOLETO_AMOUNT (the barcode has 10 digits).
+ */
+export type BoletoProblem = 'no_document' | 'no_zip' | 'no_address' | 'past_due' | 'amount_too_high';
 
 /** One boleto to be: a client's open receivables of one due date. `key` = `clientId:dueDate`. */
 export interface BoletoPreview {
@@ -2946,6 +2949,8 @@ export interface Boleto {
   reasons: string[];
   paidAt: ISODate | null;
   paidAmount: number | null;
+  /** Competência (YYYY-MM) of the fee the boleto carries, if any (the PDF download name). */
+  competence: string | null;
   /** `transactionId` is null once the transaction was deleted after the baixa. */
   lines: { transactionId: string | null; description: string; amount: number }[];
 }

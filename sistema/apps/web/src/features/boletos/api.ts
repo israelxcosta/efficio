@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { boletoPdfFileName } from '@effinance/shared';
 import type {
   BillingSettings,
   Client,
@@ -91,9 +92,10 @@ export async function downloadBoletoFile(id: string, fallbackName: string): Prom
   saveBlob(blob, fileName);
 }
 
-/** Boleto em PDF (empresa emite): one boleto. */
-export async function downloadBoletoPdf(id: string, nossoNumero: number | string): Promise<void> {
-  const { blob, fileName } = await apiDownload(`/boletos/${id}/pdf`, {}, `boleto-${nossoNumero}.pdf`);
+/** Boleto em PDF (empresa emite): one boleto, named RAZAOSOCIAL-COMPETENCIA-VALOR-VENCIMENTO.pdf (the server's name first). */
+export async function downloadBoletoPdf(boleto: Pick<Boleto, 'id' | 'client' | 'competence' | 'amount' | 'dueDate'>): Promise<void> {
+  const fallback = boletoPdfFileName({ payerName: boleto.client.name, competence: boleto.competence, amount: boleto.amount, dueDate: boleto.dueDate });
+  const { blob, fileName } = await apiDownload(`/boletos/${boleto.id}/pdf`, {}, fallback);
   saveBlob(blob, fileName);
 }
 

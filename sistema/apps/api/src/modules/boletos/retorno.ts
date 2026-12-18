@@ -3,45 +3,53 @@
 
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { earnsDiscount, type ImportRetornoInput, type ImportRetornoResponse } from '@effinance/shared';
-import { billingSettings, boletoFiles, boletoItems, boletos, contacts, transactions } from '../../db/schema';
+import { boletoFiles, boletoItems, boletos, contacts, transactions } from '../../db/schema';
 import { sha256Hex } from '../../lib/crypto/encoding';
 import { ConflictError, ValidationError } from '../../lib/errors';
 import { inChunks } from '../../lib/sql';
 import { setPaid } from '../transactions/service';
-import { parseRetorno, type RetornoItem } from './cnab400-bradesco';
-import { nossoNumeroLabel, type BoletoCtx } from './service';
+import type { RetornoItem } from './cnab400-bradesco';
+import { InvalidRetornoError, parseRetornoStrict, type StrictRetorno } from './retorno-bradesco';
+import { nossoNumeroLabel, sealFileContent, sealLegacyFiles, type BoletoCtx } from './service';
+import { loadBillingRow } from './settings';
 
 type BoletoRow = typeof boletos.$inferSelect;
 
 const ACTIVE = ['sent', 'registered', 'cancel_requested'] as const;
+/**
+ * A payment for a boleto that is no longer collectable: baixado (paid at the counter after the baixa) or in a
+ * remessa marked as refused by hand while the bank had registered it (audit 15/12, M6/AUTHZ-1512-01). The
+ * money came in: the boleto is shown as divergent, never as unknown.
+ */
+const NOT_COLLECTABLE = ['canceled', 'rejected'] as const;
 const PAID_OCCURRENCES = new Set(['06', '15', '17', '66']);
 const noLeadingZeros = (v: string) => v.replace(/^0+/, '');
 
 /** The summary plus the id of the stored retorno file (the route audits it and answers without it). */
 export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): Promise<ImportRetornoResponse & { fileId: string }> {
   // Locked until COMMIT: two imports of the same file never both settle the boletos.
-  const [settings] = await ctx.db
-    .select()
-    .from(billingSettings)
-    .where(eq(billingSettings.workspaceId, ctx.workspaceId))
-    .limit(1)
-    .for('update');
+  const settings = await loadBillingRow(ctx.db, ctx.cipher, ctx.workspaceId, true);
   if (!settings) throw new ValidationError('Configure a cobrança em Configurações › Cobrança');
 
-  let retorno;
+  let retorno: StrictRetorno;
   try {
-    retorno = parseRetorno(input.content);
-  } catch {
-    throw new ValidationError('Arquivo de retorno inválido: envie o arquivo .RET de cobrança CNAB 400 do Bradesco');
+    retorno = parseRetornoStrict(input.content);
+  } catch (error) {
+    const detail = error instanceof InvalidRetornoError ? ` (${error.message.replace(/^Arquivo invalido: /, '')})` : '';
+    throw new ValidationError(`Arquivo de retorno inválido: envie o arquivo .RET de cobrança CNAB 400 do Bradesco${detail}`);
   }
   if (noLeadingZeros(retorno.companyCode) !== noLeadingZeros(settings.companyCode)) {
     throw new ValidationError('Este retorno é de outro convênio: o código da empresa do arquivo não é o da configuração de cobrança');
   }
-  const sha256 = await sha256Hex(input.content);
+  // Only the CNAB records are kept (DADOS15-3). Files imported before were hashed as uploaded: both count.
+  const sha256 = await sha256Hex(retorno.records);
+  const rawSha256 = await sha256Hex(input.content);
   const [dup] = await ctx.db
     .select({ id: boletoFiles.id })
     .from(boletoFiles)
-    .where(and(eq(boletoFiles.workspaceId, ctx.workspaceId), eq(boletoFiles.kind, 'retorno'), eq(boletoFiles.sha256, sha256)))
+    .where(
+      and(eq(boletoFiles.workspaceId, ctx.workspaceId), eq(boletoFiles.kind, 'retorno'), inArray(boletoFiles.sha256, [sha256, rawSha256])),
+    )
     .limit(1);
   if (dup) throw new ConflictError('Este arquivo de retorno já foi importado');
 
@@ -90,11 +98,11 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
     } else if (occ === '27' && isStatus(b, ['cancel_requested'])) {
       await setStatus(b, { status: 'registered', reasons: item.reasons });
       out.cancelRejected++;
-    } else if (PAID_OCCURRENCES.has(occ) && (isStatus(b, ACTIVE) || isStatus(b, ['canceled']))) {
-      // Paid at the counter after the baixa: money came in for a boleto that is no longer collectable.
-      if (b.status !== 'canceled' && (await settle(ctx, settings.accountId, b, item))) out.paid++;
+    } else if (PAID_OCCURRENCES.has(occ) && (isStatus(b, ACTIVE) || isStatus(b, NOT_COLLECTABLE))) {
+      // Money came in for a boleto that is no longer collectable (baixado or refused by hand): divergent.
+      if (isStatus(b, ACTIVE) && (await settle(ctx, settings.accountId, b, item))) out.paid++;
       else {
-        if (b.status === 'canceled') await markDivergent(ctx, b, item);
+        if (isStatus(b, NOT_COLLECTABLE)) await markDivergent(ctx, b, item);
         out.divergent++;
       }
     } else {
@@ -108,7 +116,7 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
       workspaceId: ctx.workspaceId,
       kind: 'retorno',
       name: input.name,
-      content: input.content,
+      content: await sealFileContent(ctx.cipher, retorno.records),
       sha256,
       summary: {
         date: retorno.date,
@@ -124,6 +132,7 @@ export async function importRetorno(ctx: BoletoCtx, input: ImportRetornoInput): 
       createdByName: ctx.userName,
     })
     .returning({ id: boletoFiles.id });
+  await sealLegacyFiles(ctx);
   return { ...out, fileId: file!.id };
 }
 
@@ -146,8 +155,15 @@ async function settle(ctx: BoletoCtx, accountId: string | null, b: BoletoRow, it
   const discount = item.discount;
   const extra = item.paid - (b.amount - discount);
   const late = paidAt > b.dueDate;
+  // The bank's figures are bounded by what was registered (audit 15/12, M2/API-2/PT-02): finite, never
+  // negative, a discount no bigger than the boleto's, and paid + discount covering the amount.
+  const sane = [item.paid, discount, item.interest].every((v) => Number.isSafeInteger(v) && v >= 0) && discount <= b.discount;
   const bookable =
-    extra >= 0 && (discount === 0 || earnsDiscount(b.dueDate, paidAt)) && (extra === 0 || (late && discount === 0));
+    sane &&
+    item.paid + discount >= b.amount &&
+    extra >= 0 &&
+    (discount === 0 || earnsDiscount(b.dueDate, paidAt)) &&
+    (extra === 0 || (late && discount === 0));
   if (!bookable) {
     await markDivergent(ctx, b, item, paidAt);
     return false;

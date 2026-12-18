@@ -62,6 +62,7 @@ import { PHOTO_KEY } from '../profile/service';
 import { getCipher } from '../../lib/crypto/keyring';
 import { withTenant } from '../../lib/tenant';
 import { CONTACT_ALL_ENCRYPTED_FIELDS } from '../contacts/service';
+import { openBillingRow } from '../boletos/settings';
 import { exportOpenFinance } from '../open-finance/service';
 import {
   ATTACHMENT_NAME,
@@ -318,7 +319,8 @@ export async function exportWorkspace(db: DbExecutor, access: Access, billingEna
         recurringRows.map(async (r) => ({ ...r, description: await decryptTaskText(cipher, RECURRING_DESCRIPTION, r.description) })),
       ),
       recurringTaskClients: recurringClientRows,
-      billingSettings: billingRows,
+      // Agency/account/convênio decrypted like the other fields (boletos/settings.ts, audit 15/12 M1).
+      billingSettings: await Promise.all(billingRows.map((r) => openBillingRow(cipher, r))),
       boletos: boletoRows,
       boletoItems: boletoItemRows,
       boletoFiles: boletoFileRows,
