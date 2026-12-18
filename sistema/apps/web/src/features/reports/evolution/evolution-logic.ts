@@ -1,8 +1,10 @@
-// Pure logic of Relatórios › Evolução (spec §4): the finding of the month, the KPIs against the
-// previous month, the bridge of the monthly fee and the month-by-month rows. The API sends the months
+// Pure logic of Relatórios › Evolução (spec §4): the finding of the month (charts' aria), the KPIs
+// against the previous month, the bridges of the monthly fee (month and whole window) and the
+// month-by-month rows. The API sends the months
 // already aggregated (GET /reports/evolution); everything here is unit-tested.
 
 import { EVOLUTION_METRIC_LABELS, formatBRL, formatMonthKey, MONTH_NAMES, type EvolutionMonth, type MonthKey } from '@effinance/shared';
+import { csvMoney, toCsv } from '@/lib/csv';
 
 const MINUS = '−';
 const percent1 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -74,90 +76,90 @@ export function evolutionFinding(months: readonly EvolutionMonth[], ref: MonthKe
   return `${name}: ${base} · ${fees}`;
 }
 
-export interface KpiPart {
-  text: string;
-  /** Colour of a change that is good or bad news (only the base, the fees and what came in). */
-  tone?: 'success' | 'danger';
+export type KpiTrend = { direction: 'up' | 'down' | 'flat'; tone: 'good' | 'bad' | 'neutral' };
+
+/**
+ * The comparison line under a KPI (pattern §10): a triangle (the only coloured part), the change in
+ * bold ink and the rest in muted ink: "▲ +15,8% vs novembro", "= igual a novembro".
+ */
+export interface KpiCompare {
+  trend: KpiTrend;
+  strong: string;
+  rest: string;
 }
 
 export interface EvolutionKpi {
   key: 'activeClients' | 'recurringFees' | 'averageFee' | 'billed';
   label: string;
   value: string;
-  /** The footer in one line (`parts` joined). */
+  /** Null when there is nothing to compare with; then `note` says why. */
+  compare: KpiCompare | null;
+  note?: string;
+  /** The footer in one line (for titles and aria). */
   footer: string;
-  parts: KpiPart[];
-  trend: 'up' | 'down' | 'flat';
 }
 
-const trendOf = (diff: number): EvolutionKpi['trend'] => (diff > 0 ? 'up' : diff < 0 ? 'down' : 'flat');
-const toneOf = (diff: number): KpiPart['tone'] => (diff > 0 ? 'success' : diff < 0 ? 'danger' : undefined);
-const kpi = (key: EvolutionKpi['key'], label: string, value: string, parts: KpiPart[], trend: EvolutionKpi['trend']): EvolutionKpi => ({
-  key,
-  label,
-  value,
-  parts,
-  footer: parts.map((p) => p.text).join(''),
-  trend,
-});
+const FLAT: KpiTrend = { direction: 'flat', tone: 'neutral' };
+/** Up or down, good or bad (`neutral` keeps the triangle grey: a lower average is not bad news by itself). */
+const trendOf = (diff: number, tone: 'signed' | 'neutral' = 'signed'): KpiTrend =>
+  diff === 0 ? FLAT : { direction: diff > 0 ? 'up' : 'down', tone: tone === 'neutral' ? 'neutral' : diff > 0 ? 'good' : 'bad' };
+
+function kpi(key: EvolutionKpi['key'], label: string, value: string, compare: KpiCompare | null, note?: string): EvolutionKpi {
+  return { key, label, value, compare, note, footer: compare ? `${compare.strong} ${compare.rest}` : (note ?? '') };
+}
+
+/** "= igual a novembro". */
+const same = (previous: EvolutionMonth): KpiCompare => ({ trend: FLAT, strong: 'igual', rest: `a ${monthName(previous.month)}` });
 
 /**
- * The 4 KPIs of the reference month (spec §4.3) against the month before it: clients (with the moves),
- * monthly fee, average fee and billed (with what came in: "até hoje" and no % in the partial month).
+ * The 4 KPIs of the reference month against the month before it (the monthly fee first: it is the
+ * health of the portfolio). Each one has a short comparison: "igual a novembro", "−1 vs setembro",
+ * "+15,8% vs novembro"; the colour lives on the triangle only.
  */
 export function evolutionKpis(months: readonly EvolutionMonth[], ref: MonthKey): EvolutionKpi[] {
   const { current, previous } = pick(months, ref);
   if (!current) return [];
-  const vs = previous ? ` vs ${monthName(previous.month)}` : '';
-  const noPrevious = 'sem o mês anterior na janela';
-
-  // Clientes ativos.
-  const activeDiff = previous ? current.activeClients - previous.activeClients : 0;
-  const activeParts: KpiPart[] = !previous
-    ? [{ text: movesText(current) }]
-    : activeDiff === 0
-      ? [{ text: `igual a ${monthName(previous.month)} · ${movesText(current)}` }]
-      : [{ text: signedCount(activeDiff), tone: toneOf(activeDiff) }, { text: `${vs} · ${movesText(current)}` }];
-  if (current.partial) activeParts.push({ text: ' · parcial' });
+  const vs = previous ? `vs ${monthName(previous.month)}` : '';
+  const none = 'sem o mês anterior na janela';
 
   // Honorário mensal recorrente.
   const feesDiff = previous ? current.recurringFees - previous.recurringFees : 0;
-  const feesParts: KpiPart[] = !previous
-    ? [{ text: noPrevious }]
+  const fees: KpiCompare | null = !previous
+    ? null
     : feesDiff === 0
-      ? [{ text: `igual a ${monthName(previous.month)}` }]
-      : [{ text: moneyChange(current.recurringFees, previous.recurringFees), tone: toneOf(feesDiff) }, { text: vs }];
+      ? same(previous)
+      : { trend: trendOf(feesDiff), strong: moneyChange(current.recurringFees, previous.recurringFees), rest: vs };
 
-  // Ticket médio (in ink: a lower average is not bad news by itself).
+  // Clientes ativos.
+  const activeDiff = previous ? current.activeClients - previous.activeClients : 0;
+  const active: KpiCompare | null = !previous ? null : activeDiff === 0 ? same(previous) : { trend: trendOf(activeDiff), strong: signedCount(activeDiff), rest: vs };
+
+  // Ticket médio (grey triangle: a lower average is not bad news by itself).
   const average = current.clientsWithFee > 0 ? current.averageFee : null;
   const previousAverage = previous && previous.clientsWithFee > 0 ? previous.averageFee : null;
-  const coverage = average !== null && current.clientsWithFee < current.activeClients ? ` · ${current.clientsWithFee} de ${current.activeClients} com vigência` : '';
-  const ticketText =
-    average === null
-      ? 'nenhum cliente com vigência'
-      : !previous
-        ? noPrevious
-        : previousAverage === null
-          ? `sem vigência em ${monthName(previous.month)}${coverage}`
-          : average === previousAverage
-            ? `igual a ${monthName(previous.month)}${coverage}`
-            : `${signedPercent((average - previousAverage) / previousAverage)}${vs}${coverage}`;
-  const ticketTrend = average !== null && previousAverage !== null ? trendOf(average - previousAverage) : 'flat';
+  const ticket: KpiCompare | null =
+    average === null || !previous || previousAverage === null
+      ? null
+      : average === previousAverage
+        ? same(previous)
+        : { trend: trendOf(average - previousAverage, 'neutral'), strong: signedPercent((average - previousAverage) / previousAverage), rest: vs };
+  const ticketNote = average === null ? 'nenhum cliente com vigência' : previous ? `sem vigência em ${monthName(previous.month)}` : none;
 
-  // Faturado no mês, with what came in.
-  const received = current.partial
-    ? `recebido ${formatBRL(current.received)} até hoje`
-    : current.billed > 0
-      ? `recebido ${wholePercent(current.received / current.billed)}`
-      : `recebido ${formatBRL(current.received)}`;
+  // Faturado no mês.
   const billedDiff = previous ? current.billed - previous.billed : 0;
-  const billedChange = !previous ? '' : previous.billed === 0 ? '' : billedDiff === 0 ? ` · igual a ${monthName(previous.month)}` : ` · ${signedPercent(billedDiff / previous.billed)}${vs}`;
+  const billed: KpiCompare | null =
+    !previous || previous.billed === 0
+      ? null
+      : billedDiff === 0
+        ? same(previous)
+        : { trend: trendOf(billedDiff), strong: signedPercent(billedDiff / previous.billed), rest: vs };
+  const billedNote = !previous ? none : `sem faturamento em ${monthName(previous.month)}`;
 
   return [
-    kpi('activeClients', EVOLUTION_METRIC_LABELS.activeClients, String(current.activeClients), activeParts, trendOf(activeDiff)),
-    kpi('recurringFees', EVOLUTION_METRIC_LABELS.recurringFees, formatBRL(current.recurringFees), feesParts, trendOf(feesDiff)),
-    kpi('averageFee', EVOLUTION_METRIC_LABELS.averageFee, average === null ? '—' : formatBRL(average), [{ text: ticketText }], ticketTrend),
-    kpi('billed', 'Faturado no mês', formatBRL(current.billed), [{ text: `${received}${billedChange}` }], previous ? trendOf(billedDiff) : 'flat'),
+    kpi('recurringFees', EVOLUTION_METRIC_LABELS.recurringFees, formatBRL(current.recurringFees), fees, none),
+    kpi('activeClients', EVOLUTION_METRIC_LABELS.activeClients, String(current.activeClients), active, none),
+    kpi('averageFee', EVOLUTION_METRIC_LABELS.averageFee, average === null ? '—' : formatBRL(average), ticket, ticketNote),
+    kpi('billed', 'Faturado no mês', formatBRL(current.billed), billed, billedNote),
   ];
 }
 
@@ -184,6 +186,81 @@ export function feeBridge(current: EvolutionMonth, previous: EvolutionMonth | un
     { key: 'churned', label: `Encerrados (${current.churnedClients})`, amount: churned },
     { key: 'current', label: `Base de ${monthName(current.month)}`, amount: current.recurringFees },
   ];
+}
+
+export interface PeriodMove {
+  id: string;
+  name: string;
+  month: MonthKey;
+  /** "Fev/26". */
+  monthLabel: string;
+  /** The fee the client brought (new) or had at the end of the previous month (churned); 0 = no fee period. */
+  fee: number;
+}
+
+export interface PeriodBridge {
+  /** Base of the first month → new → adjustments → churned → base of the reference month. */
+  rows: BridgeRow[];
+  /** Who came in and who left after the first month, up to the reference one: largest fee first. */
+  joined: PeriodMove[];
+  left: PeriodMove[];
+}
+
+const byFee = (a: PeriodMove, b: PeriodMove) => b.fee - a.fee || a.month.localeCompare(b.month) || a.name.localeCompare(b.name, 'pt-BR');
+
+/**
+ * Bridge of the monthly fee over the whole window ("Honorário mensal no período"): from the base of the
+ * first month to the base of the reference month. New and churned sum the moves of the months after the
+ * first one (the first month's moves are already in its base); adjustments are the rest, so the bridge
+ * equals the sum of the monthly bridges (`feeBridge`). Null when the reference is the first month.
+ */
+export function periodBridge(months: readonly EvolutionMonth[], ref: MonthKey): PeriodBridge | null {
+  const end = months.findIndex((x) => x.month === ref);
+  if (end <= 0) return null;
+  const first = months[0]!;
+  const last = months[end]!;
+  const span = months.slice(1, end + 1);
+  const move = (month: MonthKey) => (c: { id: string; name: string; fee: number }): PeriodMove => ({
+    id: `${month}:${c.id}`,
+    name: c.name,
+    month,
+    monthLabel: formatMonthKey(month, 'short'),
+    fee: c.fee,
+  });
+  const joined = span.flatMap((x) => x.newList.map(move(x.month))).sort(byFee);
+  const left = span.flatMap((x) => x.churnedList.map(move(x.month))).sort(byFee);
+  const added = joined.reduce((sum, c) => sum + c.fee, 0);
+  const churned = left.reduce((sum, c) => sum + c.fee, 0);
+  const newCount = span.reduce((sum, x) => sum + x.newClients, 0);
+  const churnedCount = span.reduce((sum, x) => sum + x.churnedClients, 0);
+  return {
+    rows: [
+      { key: 'previous', label: formatMonthKey(first.month, 'short'), amount: first.recurringFees },
+      { key: 'new', label: `Novos (${newCount})`, amount: added },
+      { key: 'adjustment', label: 'Reajustes', amount: last.recurringFees - first.recurringFees - added + churned },
+      { key: 'churned', label: `Encerrados (${churnedCount})`, amount: churned },
+      { key: 'current', label: formatMonthKey(last.month, 'short'), amount: last.recurringFees },
+    ],
+    joined,
+    left,
+  };
+}
+
+/**
+ * Status chip of "Faturado e recebido por mês" for the first months with nothing billed nor received:
+ * "Jan/26 sem faturamento", "Jan e Fev/26 sem faturamento", "Jan a Mar/26 …", "Dez/25 a Fev/26 …".
+ * Null when the first month already has money (or no month has any).
+ */
+export function noBillingLabel(months: readonly EvolutionMonth[]): string | null {
+  let n = 0;
+  while (n < months.length && months[n]!.billed === 0 && months[n]!.received === 0) n++;
+  if (n === 0 || n === months.length) return null;
+  const a = formatMonthKey(months[0]!.month, 'short');
+  const b = formatMonthKey(months[n - 1]!.month, 'short');
+  if (n === 1) return `${a} sem faturamento`;
+  const sameYear = a.slice(4) === b.slice(4);
+  const head = sameYear ? a.slice(0, 3) : a;
+  return `${head} ${n === 2 ? 'e' : 'a'} ${b} sem faturamento`;
 }
 
 export interface EvolutionRow {
@@ -253,4 +330,22 @@ export function moneyFinding(months: readonly EvolutionMonth[], ref: MonthKey): 
   const last = months.at(-1);
   if (last && last.partial && last.month !== current.month) parts.push(`${monthName(last.month)} parcial (até ${day(last.asOf)})`);
   return parts.join(' · ');
+}
+
+/** "Mês a mês" as CSV (the table's columns, newest first; amounts as numbers). */
+export function evolutionCsv(rows: readonly EvolutionRow[]): string {
+  return toCsv(
+    ['Mês', 'Ativos', 'Novos', 'Encerrados', 'Honorário mensal', 'Variação do honorário', 'Ticket médio', 'Faturado', 'Recebido'],
+    rows.map((r) => [
+      `${r.label}${r.partial ? ' (parcial)' : ''}`,
+      r.activeClients,
+      r.newClients,
+      r.churnedClients,
+      csvMoney(r.recurringFees),
+      r.feesChange === null ? '' : csvMoney(r.feesChange),
+      r.averageFee === null ? '' : csvMoney(r.averageFee),
+      csvMoney(r.billed),
+      csvMoney(r.received),
+    ]),
+  );
 }

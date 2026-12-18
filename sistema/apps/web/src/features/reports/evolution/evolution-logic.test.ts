@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatBRL, type EvolutionMonth } from '@effinance/shared';
-import { evolutionFinding, evolutionKpis, evolutionRows, feeBridge, moneyFinding, signedCount, signedMoney, signedPercent } from './evolution-logic';
-import { m, withLists } from './test-fixtures';
+import { evolutionCsv, evolutionFinding, evolutionKpis, evolutionRows, feeBridge, moneyFinding, noBillingLabel, periodBridge, signedCount, signedMoney, signedPercent } from './evolution-logic';
+import { evolutionMonth, m, withLists } from './test-fixtures';
 
 const [aug, sep, oct] = m as [EvolutionMonth, EvolutionMonth, EvolutionMonth];
 /** October like September: same base, same fees. */
@@ -42,37 +42,33 @@ describe('evolutionFinding', () => {
 });
 
 describe('evolutionKpis', () => {
-  it('compares the reference month with the previous one, marking the partial month', () => {
-    expect(evolutionKpis(m, '2026-10').map((k) => [k.key, k.label, k.value, k.footer, k.trend])).toEqual([
-      ['activeClients', 'Clientes ativos', '3', '−1 vs setembro · 0 novos, 1 encerrado · parcial', 'down'],
-      ['recurringFees', 'Honorário mensal recorrente', formatBRL(160_000), `${signedMoney(-30_000)} (−15,8%) vs setembro`, 'down'],
-      ['averageFee', 'Ticket médio', formatBRL(80_000), '+26,3% vs setembro · 2 de 3 com vigência', 'up'],
-      ['billed', 'Faturado no mês', formatBRL(140_000), `recebido ${formatBRL(159_300)} até hoje · −12,5% vs setembro`, 'down'],
+  it('puts the monthly fee first and compares each figure with the previous month', () => {
+    expect(evolutionKpis(m, '2026-10').map((k) => [k.key, k.label, k.value, k.footer, k.compare?.trend])).toEqual([
+      ['recurringFees', 'Honorário mensal recorrente', formatBRL(160_000), `${signedMoney(-30_000)} (−15,8%) vs setembro`, { direction: 'down', tone: 'bad' }],
+      ['activeClients', 'Clientes ativos', '3', '−1 vs setembro', { direction: 'down', tone: 'bad' }],
+      ['averageFee', 'Ticket médio', formatBRL(80_000), '+26,3% vs setembro', { direction: 'up', tone: 'neutral' }],
+      ['billed', 'Faturado no mês', formatBRL(140_000), '−12,5% vs setembro', { direction: 'down', tone: 'bad' }],
     ]);
   });
 
-  it('says when the base and the fee held', () => {
-    const [active, fees] = evolutionKpis(flat, '2026-10');
-    expect(active!.footer).toBe('igual a setembro · 0 novos, 0 encerrados');
-    expect(fees!.footer).toBe('igual a setembro');
+  it('says "igual" when a figure held, with a flat mark', () => {
+    const [fees, active] = evolutionKpis(flat, '2026-10');
+    expect(fees!.compare).toEqual({ trend: { direction: 'flat', tone: 'neutral' }, strong: 'igual', rest: 'a setembro' });
+    expect(active!.footer).toBe('igual a setembro');
   });
 
-  it('gives the received share of a complete month', () => {
-    expect(evolutionKpis(m, '2026-09')[3]!.footer).toBe('recebido 69% · +3.100,0% vs agosto');
+  it('keeps the change in ink: bold text, colour only on the trend', () => {
+    const fees = evolutionKpis(m, '2026-09')[0]!;
+    expect(fees.compare).toEqual({ trend: { direction: 'up', tone: 'good' }, strong: `${signedMoney(30_000)} (+18,8%)`, rest: 'vs agosto' });
+    expect(evolutionKpis(m, '2026-09')[3]!.footer).toBe('+3.100,0% vs agosto');
   });
 
-  it('colours only the change of the base and of the fees', () => {
-    const [active, fees, ticket] = evolutionKpis(m, '2026-10');
-    expect(active!.parts[0]).toEqual({ text: '−1', tone: 'danger' });
-    expect(fees!.parts[0]).toEqual({ text: `${signedMoney(-30_000)} (−15,8%)`, tone: 'danger' });
-    expect(ticket!.parts.every((p) => !p.tone)).toBe(true);
-  });
-
-  it('shows the values without comparison in the first month, and "—" without fee periods', () => {
+  it('has no comparison in the first month, and "—" without fee periods', () => {
     const first = evolutionKpis(m, '2026-08');
-    expect(first.map((k) => k.footer)).toEqual(['1 novo, 0 encerrados', 'sem o mês anterior na janela', 'sem o mês anterior na janela', 'recebido 100%']);
-    expect(first.every((k) => k.trend === 'flat')).toBe(true);
-    expect(evolutionKpis(noFees, '2026-10')[2]).toMatchObject({ value: '—', footer: 'nenhum cliente com vigência' });
+    expect(first.every((k) => k.compare === null)).toBe(true);
+    expect(first.map((k) => k.footer)).toEqual(Array(4).fill('sem o mês anterior na janela'));
+    expect(evolutionKpis(noFees, '2026-10')[2]).toMatchObject({ value: '—', compare: null, footer: 'nenhum cliente com vigência' });
+    expect(evolutionKpis([{ ...aug, billed: 0 }, sep], '2026-09')[3]).toMatchObject({ compare: null, footer: 'sem faturamento em agosto' });
   });
 });
 
@@ -121,5 +117,71 @@ describe('moneyFinding', () => {
     expect(moneyFinding(m, '2026-09')).toBe('Setembro: recebido 69% do faturado · faturado +3.100,0% vs agosto · outubro parcial (até 20/10)');
     expect(moneyFinding(m, '2026-10')).toBe(`Outubro até 20/10: recebido ${formatBRL(159_300)} · faturado −12,5% vs setembro`);
     expect(moneyFinding(m, '2026-08')).toBe('Agosto: recebido 100% do faturado · outubro parcial (até 20/10)');
+  });
+});
+
+describe('periodBridge', () => {
+  /** Jan → Apr: one in in February (+500), a renewal of +100 in March, one out in April (−300 it had in March). */
+  const year = [
+    evolutionMonth({ month: '2026-01', activeClients: 2, recurringFees: 200_000, clientsWithFee: 2, averageFee: 100_000, newList: [{ id: 'jan', name: 'Entrou em janeiro', fee: 100_000 }] }),
+    evolutionMonth({ month: '2026-02', activeClients: 3, recurringFees: 250_000, newList: [{ id: 'b', name: 'Beta Ltda', fee: 50_000 }] }),
+    evolutionMonth({ month: '2026-03', activeClients: 4, recurringFees: 290_000, newList: [{ id: 'c', name: 'Gama Ltda', fee: 0 }, { id: 'd', name: 'Delta Ltda', fee: 30_000 }] }),
+    evolutionMonth({ month: '2026-04', activeClients: 3, recurringFees: 260_000, churnedList: [{ id: 'd', name: 'Delta Ltda', fee: 30_000, reason: 'contract_end' }] }),
+  ];
+
+  it('goes from the base of the first month to the reference month, with who came in and who left', () => {
+    const bridge = periodBridge(year, '2026-04')!;
+    expect(bridge.rows).toEqual([
+      { key: 'previous', label: 'Jan/26', amount: 200_000 },
+      { key: 'new', label: 'Novos (3)', amount: 80_000 },
+      { key: 'adjustment', label: 'Reajustes', amount: 10_000 },
+      { key: 'churned', label: 'Encerrados (1)', amount: 30_000 },
+      { key: 'current', label: 'Abr/26', amount: 260_000 },
+    ]);
+    // The first month's moves are already in its base; largest fee first.
+    expect(bridge.joined.map((c) => [c.name, c.monthLabel, c.fee])).toEqual([
+      ['Beta Ltda', 'Fev/26', 50_000],
+      ['Delta Ltda', 'Mar/26', 30_000],
+      ['Gama Ltda', 'Mar/26', 0],
+    ]);
+    expect(bridge.left.map((c) => [c.name, c.monthLabel, c.fee])).toEqual([['Delta Ltda', 'Abr/26', 30_000]]);
+  });
+
+  it('equals the sum of the monthly bridges', () => {
+    const rows = periodBridge(year, '2026-04')!.rows;
+    const by = Object.fromEntries(rows.map((r) => [r.key, r.amount]));
+    const monthly = year.slice(1).map((x, i) => Object.fromEntries(feeBridge(x, year[i])!.map((r) => [r.key, r.amount])));
+    for (const key of ['new', 'adjustment', 'churned'] as const) expect(by[key]).toBe(monthly.reduce((sum, b) => sum + b[key]!, 0));
+    expect(by.previous! + by.new! + by.adjustment! - by.churned!).toBe(by.current);
+  });
+
+  it('stops at the reference month and has no bridge for the first one', () => {
+    expect(periodBridge(year, '2026-02')!.rows.at(-1)).toEqual({ key: 'current', label: 'Fev/26', amount: 250_000 });
+    expect(periodBridge(year, '2026-02')!.left).toEqual([]);
+    expect(periodBridge(year, '2026-01')).toBeNull();
+  });
+});
+
+describe('noBillingLabel', () => {
+  const at = (month: string, billed = 0, received = 0) => evolutionMonth({ month: month as `${number}-${number}`, billed, received });
+  it('names the first months without money', () => {
+    expect(noBillingLabel([at('2026-01'), at('2026-02'), at('2026-03', 100)])).toBe('Jan e Fev/26 sem faturamento');
+    expect(noBillingLabel([at('2026-01'), at('2026-02'), at('2026-03'), at('2026-04', 0, 5)])).toBe('Jan a Mar/26 sem faturamento');
+    expect(noBillingLabel([at('2025-12'), at('2026-01'), at('2026-02', 1)])).toBe('Dez/25 e Jan/26 sem faturamento');
+    expect(noBillingLabel([at('2026-01'), at('2026-02', 1)])).toBe('Jan/26 sem faturamento');
+  });
+
+  it('says nothing when the first month has money or no month has any', () => {
+    expect(noBillingLabel(m)).toBeNull();
+    expect(noBillingLabel([at('2026-01'), at('2026-02')])).toBeNull();
+  });
+});
+
+describe('evolutionCsv', () => {
+  it('exports the table, newest first, with amounts as numbers', () => {
+    const lines = evolutionCsv(evolutionRows(m)).replace('\uFEFF', '').trim().split('\r\n');
+    expect(lines[0]).toBe('"Mês";"Ativos";"Novos";"Encerrados";"Honorário mensal";"Variação do honorário";"Ticket médio";"Faturado";"Recebido"');
+    expect(lines[1]).toBe('"Out/26 (parcial)";"3";"0";"1";"1600,00";"-300,00";"800,00";"1400,00";"1593,00"');
+    expect(lines[3]).toBe('"Ago/26";"2";"1";"0";"1600,00";"";"800,00";"50,00";"50,00"');
   });
 });

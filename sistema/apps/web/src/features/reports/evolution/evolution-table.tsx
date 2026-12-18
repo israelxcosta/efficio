@@ -1,46 +1,74 @@
 import { useState, type ReactNode } from 'react';
 import { Popover } from 'radix-ui';
-import { formatBRL, INACTIVATION_REASON_LABELS, type MonthKey } from '@effinance/shared';
+import { formatBRL, formatDateBR, INACTIVATION_REASON_LABELS, type ISODate, type MonthKey } from '@effinance/shared';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader } from '@/components/ui/card';
+import { NegativeMark } from '@/components/charts/chart-utils';
 import { cn } from '@/lib/utils';
 import { popoverMotion } from '@/lib/motion';
 import { monthName, signedCount, signedMoney, type EvolutionRow } from './evolution-logic';
 
 const MOBILE_ROWS = 6;
-const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
 const money = (cents: number) => (cents === 0 ? '—' : formatBRL(cents));
-const changeTone = (n: number) => (n > 0 ? 'text-success' : n < 0 ? 'text-danger' : 'text-muted');
+
+/** A count in the table: 0 in grey. */
+function Count({ n }: { n: number }) {
+  return <span className={n === 0 ? 'text-subtle' : undefined}>{n}</span>;
+}
+
+/** Change of the monthly fee: "igual" in grey, "+R$ 950,00", and a red square before a fall. */
+function FeeChange({ value }: { value: number | null }) {
+  if (value === null) return <span className="text-subtle">—</span>;
+  if (value === 0) return <span className="text-subtle">igual</span>;
+  return (
+    <span className="inline-flex items-center gap-2 font-semibold text-fg">
+      {value < 0 ? <NegativeMark label="caiu" /> : null}
+      {signedMoney(value)}
+    </span>
+  );
+}
 
 /**
- * "Mês a mês" (spec §4.3): a semantic table, newest first, each row against the one below (the oldest
- * shows "—" in the changes); the reference month is highlighted and a row click makes it the reference.
- * Novos/Encerrados open the names. Below `md` it becomes a list by month.
+ * "Mês a mês": a semantic table, newest first, each row against the one below (the oldest shows "—"
+ * in the change); the reference month is shaded and a row click makes it the reference. Novos and
+ * Encerrados open the names. Below `md` it becomes a list by month.
  */
-export function EvolutionTableView({ rows, active, onPick, className }: { rows: readonly EvolutionRow[]; active: MonthKey; onPick: (month: MonthKey) => void; className?: string }) {
+export function EvolutionTableView({
+  rows,
+  active,
+  onPick,
+  today,
+  className,
+}: {
+  rows: readonly EvolutionRow[];
+  active: MonthKey;
+  onPick: (month: MonthKey) => void;
+  /** "Dados de 15/12/2026". */
+  today?: ISODate;
+  className?: string;
+}) {
   const [all, setAll] = useState(false);
   const mobileRows = all ? rows : rows.slice(0, MOBILE_ROWS);
   return (
     <Card className={cn('overflow-hidden print:break-inside-avoid', className)}>
       <div className="p-4 sm:p-5">
-        <CardHeader title="Mês a mês" />
+        <CardHeader title="Mês a mês" action={today ? <Badge size="md">{`Dados de ${formatDateBR(today)}`}</Badge> : undefined} />
       </div>
 
-      <div className="hidden md:block print:block">
+      <div className="hidden px-1 pb-2 md:block print:block">
         <table className="w-full text-body-sm">
           <caption className="sr-only">Evolução da carteira mês a mês</caption>
           <thead>
-            <tr className="border-y border-border bg-surface-muted text-right text-caption font-medium text-muted">
+            <tr className="border-b border-border text-right text-caption font-medium text-muted">
               <th scope="col" className="px-4 py-2 text-left font-medium">Mês</th>
               <th scope="col" className="px-3 py-2 font-medium">Ativos</th>
               <th scope="col" className="px-3 py-2 font-medium">Novos</th>
               <th scope="col" className="px-3 py-2 font-medium">Encerrados</th>
-              <th scope="col" className="px-3 py-2 font-medium">Variação</th>
               <th scope="col" className="px-3 py-2 font-medium">Honorário mensal</th>
-              <th scope="col" className="px-3 py-2 font-medium">Δ honorário</th>
+              <th scope="col" className="px-3 py-2 font-medium">Variação do honorário</th>
               <th scope="col" className="hidden px-3 py-2 font-medium lg:table-cell">Ticket médio</th>
               <th scope="col" className="px-3 py-2 font-medium">Faturado</th>
-              <th scope="col" className="px-3 py-2 font-medium">Recebido</th>
-              <th scope="col" className="px-4 py-2 font-medium">% recebido</th>
+              <th scope="col" className="px-4 py-2 font-medium">Recebido</th>
             </tr>
           </thead>
           <tbody>
@@ -51,16 +79,20 @@ export function EvolutionTableView({ rows, active, onPick, className }: { rows: 
                   key={r.month}
                   aria-current={current ? 'true' : undefined}
                   onClick={() => onPick(r.month)}
-                  className={cn('tabular cursor-pointer border-b border-border text-right last:border-0 hover:bg-surface-muted/60', current && 'bg-primary-soft/50 hover:bg-primary-soft/60')}
+                  className={cn('tabular cursor-pointer border-b border-border text-right text-fg last:border-0 hover:bg-surface-muted/60', current && 'bg-surface-muted hover:bg-surface-muted')}
                 >
-                  <th scope="row" className="px-4 py-2.5 text-left font-medium whitespace-nowrap text-fg">
+                  <th scope="row" className="px-4 py-2.5 text-left font-semibold whitespace-nowrap text-fg">
                     <button type="button" onClick={(e) => (e.stopPropagation(), onPick(r.month))} className="rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-brand-500/25">
                       {r.label}
                     </button>
-                    {r.partial ? <span className="ml-1 text-caption font-normal text-muted">· parcial</span> : null}
-                    {current ? <span className="ml-1.5 inline-flex h-5 items-center rounded-full bg-primary-soft px-2 text-mini font-semibold text-primary-soft-fg">referência</span> : null}
+                    {r.partial ? (
+                      <Badge size="sm" className="ml-2 border border-border bg-surface font-medium text-fg">
+                        parcial
+                      </Badge>
+                    ) : null}
+                    {current ? <span className="sr-only"> (referência)</span> : null}
                   </th>
-                  <td className="px-3 py-2.5 font-semibold text-fg">{r.activeClients}</td>
+                  <td className="px-3 py-2.5 font-semibold">{r.activeClients}</td>
                   <td className="px-3 py-2.5">
                     <NamesButton count={r.newClients} title={`Novos em ${monthName(r.month)}`} items={r.source.newList.map((c) => ({ id: c.id, name: c.name, detail: c.fee ? `${formatBRL(c.fee)}/mês` : 'sem vigência' }))} />
                   </td>
@@ -71,18 +103,13 @@ export function EvolutionTableView({ rows, active, onPick, className }: { rows: 
                       items={r.source.churnedList.map((c) => ({ id: c.id, name: c.name, detail: INACTIVATION_REASON_LABELS[c.reason] }))}
                     />
                   </td>
-                  <td className={cn('px-3 py-2.5', r.first ? 'text-muted' : changeTone(r.netChange))}>{r.first ? '—' : signedCount(r.netChange)}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-fg">{formatBRL(r.recurringFees)}</td>
-                  <td className={cn('px-3 py-2.5 whitespace-nowrap', r.feesChange === null ? 'text-muted' : changeTone(r.feesChange))}>
-                    {r.feesChange === null ? '—' : r.feesChange === 0 ? 'igual' : signedMoney(r.feesChange)}
+                  <td className="px-3 py-2.5 font-semibold whitespace-nowrap">{formatBRL(r.recurringFees)}</td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    <FeeChange value={r.feesChange} />
                   </td>
-                  <td className="hidden px-3 py-2.5 whitespace-nowrap text-muted lg:table-cell">{r.averageFee === null ? '—' : formatBRL(r.averageFee)}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-muted">{money(r.billed)}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-fg">
-                    {money(r.received)}
-                    {r.partial && r.received > 0 ? <span className="block text-micro text-muted">até hoje</span> : null}
-                  </td>
-                  <td className="px-4 py-2.5 text-muted">{r.receivedShare === null ? '—' : percent(r.receivedShare)}</td>
+                  <td className="hidden px-3 py-2.5 whitespace-nowrap lg:table-cell">{r.averageFee === null ? <span className="text-subtle">—</span> : formatBRL(r.averageFee)}</td>
+                  <td className={cn('px-3 py-2.5 whitespace-nowrap', r.billed === 0 && 'text-subtle')}>{money(r.billed)}</td>
+                  <td className={cn('px-4 py-2.5 whitespace-nowrap', r.received === 0 && 'text-subtle')}>{money(r.received)}</td>
                 </tr>
               );
             })}
@@ -90,35 +117,40 @@ export function EvolutionTableView({ rows, active, onPick, className }: { rows: 
         </table>
       </div>
 
-      {/* Phones: one block per month (Mês, Ativos with the change, Honorário with the change, Recebido/Faturado). */}
+      {/* Phones: one block per month (Ativos with the moves, Honorário with the change, Faturado and Recebido). */}
       <ul className="divide-y divide-border border-t border-border md:hidden print:hidden">
         {mobileRows.map((r) => {
           const current = r.month === active;
           return (
-            <li key={r.month} className={cn(current && 'bg-primary-soft/50')}>
+            <li key={r.month} className={cn(current && 'bg-surface-muted')}>
               <button type="button" onClick={() => onPick(r.month)} aria-current={current ? 'true' : undefined} className="flex w-full flex-col gap-1.5 px-4 py-3 text-left">
-                <span className="flex items-center justify-between gap-2">
-                  <span className="text-body-sm font-semibold text-fg">
-                    {r.label}
-                    {r.partial ? <span className="font-normal text-muted"> · parcial</span> : null}
-                  </span>
-                  {current ? <span className="inline-flex h-5 items-center rounded-full bg-primary-soft px-2 text-mini font-semibold text-primary-soft-fg">referência</span> : null}
+                <span className="flex items-center gap-2 text-body-sm font-semibold text-fg">
+                  {r.label}
+                  {r.partial ? (
+                    <Badge size="sm" className="border border-border bg-surface font-medium text-fg">
+                      parcial
+                    </Badge>
+                  ) : null}
+                  {current ? <span className="sr-only"> (referência)</span> : null}
                 </span>
                 <MobileLine label="Ativos">
                   <span className="font-semibold text-fg">{r.activeClients}</span>
-                  {r.first ? null : <span className={cn('ml-1', changeTone(r.netChange))}>{`(${signedCount(r.netChange)})`}</span>}
+                  {r.newClients || r.churnedClients ? <span className="block text-micro text-muted">{`${signedCount(r.newClients)} novos · ${r.churnedClients ? signedCount(-r.churnedClients) : 0} encerrados`}</span> : null}
                 </MobileLine>
                 <MobileLine label="Honorário mensal">
                   <span className="font-semibold text-fg">{formatBRL(r.recurringFees)}</span>
                   {r.feesChange !== null && r.feesChange !== 0 ? (
-                    <span className={cn('block text-micro', changeTone(r.feesChange))}>{`${signedMoney(r.feesChange)} vs mês anterior`}</span>
+                    <span className="flex items-center justify-end gap-1.5 text-micro text-muted">
+                      {r.feesChange < 0 ? <NegativeMark label="caiu" /> : null}
+                      {signedMoney(r.feesChange)}
+                    </span>
                   ) : null}
                 </MobileLine>
+                <MobileLine label="Faturado">
+                  <span className={r.billed === 0 ? 'text-subtle' : 'text-fg'}>{money(r.billed)}</span>
+                </MobileLine>
                 <MobileLine label="Recebido">
-                  <span className="font-semibold text-fg">{money(r.received)}</span>
-                  {r.billed > 0 ? (
-                    <span className="block text-micro text-muted">{`${r.receivedShare === null ? '' : `${percent(r.receivedShare)} de `}${formatBRL(r.billed)} faturado${r.partial ? ' · até hoje' : ''}`}</span>
-                  ) : null}
+                  <span className={r.received === 0 ? 'text-subtle' : 'font-semibold text-fg'}>{money(r.received)}</span>
                 </MobileLine>
               </button>
             </li>
@@ -147,7 +179,7 @@ function MobileLine({ label, children }: { label: string; children: ReactNode })
 
 /** The count of Novos/Encerrados; a button with the names when there is any. */
 function NamesButton({ count, title, items }: { count: number; title: string; items: { id: string; name: string; detail: string }[] }) {
-  if (count === 0 || items.length === 0) return <span className="text-muted">{count}</span>;
+  if (count === 0 || items.length === 0) return <Count n={count} />;
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
@@ -155,7 +187,7 @@ function NamesButton({ count, title, items }: { count: number; title: string; it
           type="button"
           onClick={(e) => e.stopPropagation()}
           aria-label={`${title}: ${count}`}
-          className="rounded-sm font-semibold text-fg underline decoration-dotted underline-offset-4 outline-none hover:text-brand-text focus-visible:ring-[3px] focus-visible:ring-brand-500/25"
+          className="rounded-sm font-semibold text-fg underline decoration-border-strong underline-offset-4 outline-none hover:text-brand-text focus-visible:ring-[3px] focus-visible:ring-brand-500/25"
         >
           {count}
         </button>
