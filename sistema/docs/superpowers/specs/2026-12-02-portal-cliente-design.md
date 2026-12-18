@@ -1,8 +1,9 @@
-# Portal do cliente — projeto (ARQUIVADO, 03/12/2026)
+# Portal do cliente — projeto (RETOMADO em 18/12/2026)
 
-> **Pausado pelo dono em 03/12/2026** ("pause esse projeto, deixe arquivado por enquanto"). O projeto
-> abaixo e as telas em `docs/prototipos/portal-cliente/2026-12/` ficam guardados como estão; nada foi
-> construído. Ao retomar: revisar as decisões da seção 8, aprovar o documento e montar o plano da F0.
+> **Retomado pelo dono em 18/12/2026** ("vamos começar o projeto do portal"). Estava arquivado desde
+> 03/12. As telas em `docs/prototipos/portal-cliente/2026-12/` continuam valendo como esboço; nada foi
+> construído ainda. A seção 12 lista o que mudou no sistema desde 03/12 e as decisões novas que o dono
+> precisa confirmar antes do plano da F0.
 
 ## 1. Intenção
 
@@ -217,3 +218,35 @@ Espaço da conta Google do escritório (15 GB grátis ou o do plano Workspace); 
 deixa arquivos temporários no servidor até reconectar; arquivo apagado à mão no Drive some do portal; limite diário de e-mails do SMTP da Hostinger; clientes que
 continuam no WhatsApp (baixa manual); marcação errada (reduzido pela opção B); fila por departamento
 obrigatória; calendário limitado a +2 competências; sem antivírus nos uploads.
+
+## 12. Atualização de 18/12/2026 (retomada)
+
+**O que mudou no sistema desde 03/12 e muda o portal**
+
+- **Cobrança Bradesco (boletos):** o escritório já gera a remessa CNAB 400 (homologada) e o boleto em PDF
+  com a fatura (logo, serviços, "Boletos em aberto"). O portal pode mostrar ao cliente **os boletos dos
+  honorários** (2ª via em PDF e situação paga/em aberto), o que hoje a seção 4 proíbe ("honorários e
+  financeiro nunca aparecem"). Decisão nova do dono.
+- **Entregas ao cliente:** link de 30 dias com protocolo, "Baixar tudo" (ZIP), comprovante de entrega em
+  PDF e situação Enviado/Aberto/Baixado. A pasta Documentos do portal reaproveita esse protocolo
+  (cada download registrado) e o mesmo download em ZIP.
+- **Google Drive:** a cópia dos anexos no Drive já existe (pasta `<CLIENTE>/<DEPARTAMENTO>/<ANO>/<MM - MÊS>`,
+  uma pasta por envio, recriação de pasta apagada). Falta a decisão 6: o Drive virar o endereço principal
+  e o conteúdo local ser apagado após a cópia. Isso continua na F0.
+- **Segurança:** quatro auditorias (a última, de 15/12, focada em dados bancários) com 0 crítico em
+  aberto; duas etapas obrigatórias em produção; reautenticação nas ações sensíveis; dados pessoais
+  cifrados por campo; RLS por escritório. O portal é a **primeira porta aberta para pessoas de fora do
+  escritório**: a F0 começa por um modelo de ameaças do portal e termina com teste de invasão próprio
+  (cliente A tentando ver B, link de pedido adivinhado, upload malicioso, sessão da equipe × do portal).
+- **Visual:** as telas de 03/12 usam o verde-limão da landing e textos coloridos (verde/âmbar). O sistema
+  adotou depois o padrão azul-marinho com texto sem cor (selos com quadradinho de cor). Decisão nova:
+  manter a cara da landing no portal ou alinhar ao padrão do sistema.
+- **Gestão:** grupos de empresas, conclusão por qualquer membro (registrada), recorrentes por regime e
+  grupo. Nada disso muda o desenho do portal; as recorrentes ganham a marca "Aparece no portal".
+
+**Decisões novas pedidas ao dono (18/12)**
+
+1. Boletos dos honorários no portal (2ª via e situação)?
+2. Visual do portal: cara da landing (limão) ou padrão do sistema (azul-marinho)?
+3. Ordem de entrega: F0 + F1 (ver) primeiro, como está, ou F0 + F2 (pendências/pedido automático) antes?
+4. Termo de uso e política de privacidade do portal: redigidos pelo construtor para revisão do dono.
