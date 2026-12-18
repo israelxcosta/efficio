@@ -1240,6 +1240,8 @@ export interface ReceiptsDay {
   byMethod: Partial<Record<PaymentMethod | 'none', number>>;
   /** How many of the day's receipts were checked against the statement. */
   reconciledCount: number;
+  /** Part of `total` already checked against the statement. */
+  reconciled: number;
 }
 
 export interface ReceiptsReportResponse {
