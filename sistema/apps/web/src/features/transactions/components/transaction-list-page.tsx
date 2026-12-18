@@ -177,6 +177,7 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
   const categorySelect = (sm: boolean) => (
     <Select size_={sm ? 'sm' : 'md'} value={categoryId} onChange={(e) => update({ categoria: e.target.value })} aria-label={sm ? 'Categoria' : undefined}>
       <option value="">Todas as categorias</option>
+      <option value="none">Sem categoria</option>
       {(categories.data ?? []).map((c) => (
         <option key={c.id} value={c.id}>
           {c.name}

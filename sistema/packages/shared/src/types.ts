@@ -1276,6 +1276,11 @@ export interface OverviewReportResponse {
   topExpenses: Transaction[];
   topCategories: CategoryAmount[];
   insights: Insight[];
+  /**
+   * The 6 months ending in the month of `to`, oldest first (competence basis, paid and open, like the
+   * totals above): the "Receitas e despesas" trend of Relatórios › Visão geral.
+   */
+  months: MonthSummary[];
 }
 
 export interface SearchResponse {

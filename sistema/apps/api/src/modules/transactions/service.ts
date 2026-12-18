@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
   addDays,
   addMonths,
@@ -104,7 +104,8 @@ function buildFilters(workspaceId: string, q: TransactionQuery): SQL[] {
     where.push(or(eq(transactions.accountId, q.accountId), eq(transactions.toAccountId, q.accountId))!);
   }
   if (q.creditCardId) where.push(eq(transactions.creditCardId, q.creditCardId));
-  if (q.categoryId) {
+  if (q.categoryId === 'none') where.push(isNull(transactions.categoryId));
+  else if (q.categoryId) {
     where.push(or(eq(transactions.categoryId, q.categoryId), eq(transactions.subcategoryId, q.categoryId))!);
   }
   if (q.contactId) where.push(eq(transactions.contactId, q.contactId));

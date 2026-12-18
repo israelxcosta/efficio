@@ -125,6 +125,21 @@ describe('reports', () => {
     ]);
     expect(res.topExpenses[0]).toMatchObject({ description: 'Aluguel', amount: 150000 });
     expect(res.insights.map((i: any) => i.title)).toContain('Gastos com Administrativo subiram 60%');
+    // The trend: the 6 months ending in the month of `to`, paid and open (like the totals).
+    expect(res.months.map((m: any) => [m.month, m.income, m.expense, m.net])).toEqual([
+      ['2026-05', 0, 0, 0],
+      ['2026-06', 0, 0, 0],
+      ['2026-07', 0, 0, 0],
+      ['2026-08', 0, 0, 0],
+      ['2026-09', 500000, 200000, 300000],
+      ['2026-10', 500000, 230000, 270000],
+    ]);
+  });
+
+  it('overview trend ends in the month of `to`, whatever the length of the range', async () => {
+    const res = (await c.get('/reports/overview?from=2026-09-20&to=2026-11-10')).body;
+    expect(res.months.map((m: any) => m.month)).toEqual(['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']);
+    expect(res.months.at(-1)).toMatchObject({ month: '2026-11', income: 500000, expense: 150000 });
   });
 
   it('dashboard summary, health score and insights', async () => {

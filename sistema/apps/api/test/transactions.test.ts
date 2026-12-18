@@ -416,6 +416,16 @@ describe('paid toggle and balances', () => {
     const bySub = await c.get(`/transactions?categoryId=${cat.subcategories[0]!.id}`);
     expect(bySub.body.total).toBe(5);
   });
+
+  it('lists the entries without a category with categoryId=none ("Classificar")', async () => {
+    const cat = await firstCategory(c, 'expense', 'Administrativo');
+    await c.post('/transactions', { type: 'expense', description: 'Com categoria', amount: 1000, date: '2026-10-01', categoryId: cat.id });
+    await c.post('/transactions', { type: 'expense', description: 'Sem categoria', amount: 2000, date: '2026-10-02' });
+    const res = await c.get('/transactions?type=expense&categoryId=none');
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((t: any) => t.description)).toEqual(['Sem categoria']);
+    expect((await c.get('/transactions?categoryId=nada')).status).toBe(400);
+  });
 });
 
 describe('discount for paying on time', () => {

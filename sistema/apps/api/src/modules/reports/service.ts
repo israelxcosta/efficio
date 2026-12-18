@@ -2,6 +2,7 @@ import { and, between, desc, eq, inArray, isNotNull, or, sql, type SQL } from 'd
 import {
   PAYMENT_METHOD_LABELS,
   addDays,
+  addMonthKey,
   diffInDays,
   enumeratePeriods,
   getInvoiceDates,
@@ -15,6 +16,7 @@ import {
   type Granularity,
   type IconName,
   type ISODate,
+  type MonthKey,
   type OverviewReportResponse,
   type PaymentMethod,
   type PeriodTotals,
@@ -35,6 +37,7 @@ import { getAccountOrThrow, getCategoryOrThrow } from '../common/ownership';
 import { balanceAt, cashAccounts, effectOn } from '../statement/service';
 import { toTransactions } from '../transactions/mapper';
 import { ensureMaterialized } from '../transactions/series';
+import { monthSummaries } from '../dashboard/service';
 import { buildInsights, type CategoryTotal } from './insights';
 
 const UNCATEGORIZED = { name: 'Sem categoria', icon: 'tag' as IconName, color: '#9A9EA5' };
@@ -433,7 +436,8 @@ export async function overviewReport(
   const prevFrom = addDays(prevTo, -(days - 1));
   const where = competenceWhere(workspaceId, q.from, q.to, 'all');
 
-  const [totals, split, methods, top, catTotals, prevCatTotals, cats] = await Promise.all([
+  const lastMonth = q.to.slice(0, 7) as MonthKey;
+  const [totals, split, methods, top, catTotals, prevCatTotals, cats, months] = await Promise.all([
     periodTotals(db, workspaceId, q.from, q.to, 'all'),
     db
       .select({ kind: transactions.recurrenceKind, amount: sumOf(transactions.amount) })
@@ -457,6 +461,8 @@ export async function overviewReport(
     totalsByCategory(db, workspaceId, q.from, q.to, 'expense'),
     totalsByCategory(db, workspaceId, prevFrom, prevTo, 'expense'),
     categoryMap(db, workspaceId),
+    // The trend chart (6 months ending in the month of `to`), whatever the length of the range.
+    monthSummaries(db, workspaceId, addMonthKey(lastMonth, -5), lastMonth),
   ]);
 
   const byKind = new Map(split.map((s) => [s.kind, s.amount]));
@@ -496,5 +502,6 @@ export async function overviewReport(
       fixedExpense,
       previousLabel: 'período anterior',
     }),
+    months,
   };
 }

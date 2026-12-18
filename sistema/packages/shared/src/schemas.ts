@@ -978,7 +978,8 @@ export const transactionQuerySchema = paginationQuerySchema.extend({
   status: z.enum(TRANSACTION_STATUSES).default('all'),
   accountId: idSchema.optional(),
   creditCardId: idSchema.optional(),
-  categoryId: idSchema.optional(),
+  /** A category (or subcategory) id, or `none` for the entries without a category ("Classificar"). */
+  categoryId: z.union([idSchema, z.literal('none')]).optional(),
   contactId: idSchema.optional(),
   recurrenceKind: z.enum(RECURRENCE_KINDS).optional(),
   /** `TRANSACTION_ORIGINS` (integrations.ts, which imports this module — kept in sync by a type check there). */
