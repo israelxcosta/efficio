@@ -130,7 +130,7 @@ export function PeriodFilter({ value, activeMonth, onChange, onMonthChange }: Pe
   );
 }
 
-function Stepper({
+export function Stepper({
   label,
   unit,
   onStep,
