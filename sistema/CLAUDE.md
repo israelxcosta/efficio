@@ -83,6 +83,9 @@ Roteiro da auditoria completa (varreduras + agentes em paralelo + critério de p
   remessa deixar de sair idêntica ao `CB151201.REM` aprovado. Coisas novas (leitura de retorno, validações, PDF)
   vão em outros arquivos. Só o dono autoriza mexer, e aí o banco precisa homologar de novo.
 
+- **Copiar só números** (decisão do dono, 19/12/2026): toda ação de copiar um dado numérico do sistema (CPF/CNPJ,
+  inscrições, telefone, CEP, linha digitável, nosso número, agência/conta) copia só os dígitos, sem pontos, barras
+  ou traços. Links, e-mails e textos copiam como estão.
 - Dinheiro em centavos inteiros; datas de calendário como `YYYY-MM-DD`.
 - Clientes e fornecedores são `contacts` com `kind`; cliente com lançamentos não pode ser excluído
   (só inativado). Vigências de honorários são anuais a partir do início do contrato (`feePeriod`).
