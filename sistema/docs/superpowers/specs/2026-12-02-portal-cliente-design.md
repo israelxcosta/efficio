@@ -1,9 +1,10 @@
-# Portal do cliente — projeto (RETOMADO em 18/12/2026)
+# Portal do cliente — projeto (PAUSADO de novo em 19/12/2026)
 
-> **Retomado pelo dono em 18/12/2026** ("vamos começar o projeto do portal"). Estava arquivado desde
-> 03/12. As telas em `docs/prototipos/portal-cliente/2026-12/` continuam valendo como esboço; nada foi
-> construído ainda. A seção 12 lista o que mudou no sistema desde 03/12 e as decisões novas que o dono
-> precisa confirmar antes do plano da F0.
+> **Pausado pelo dono em 19/12/2026** ("vamos pausar o portal e focar em outras demandas"). Ficam guardados: este
+> projeto (seção 12 com as decisões pedidas em 18/12, sem resposta), o esboço de 03/12 em
+> `docs/prototipos/portal-cliente/2026-12/` e o esboço refeito com impeccable + hallmark em
+> `docs/prototipos/portal-cliente/2026-12-18/` (13 telas e DESIGN.md). Nada foi construído. Ao retomar: o dono
+> decide os boletos no portal e aprova a direção visual; depois, o plano da F0.
 
 ## 1. Intenção
 
