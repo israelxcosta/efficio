@@ -169,3 +169,26 @@ describe('B4: interest and fines in their own category', () => {
     expect(await brunoCategories()).toBe(before);
   });
 });
+
+describe('conta vencida paga com as taxas do fornecedor (dono, 19/12/2026)', () => {
+  it('o valor pago acima do original vira um lançamento "Juros e multa" em Despesas financeiras; não junto com juros/multa', async () => {
+    const bill = await c.post('/transactions', { type: 'expense', description: 'Sistemas IOB', amount: 89_736, date: '2026-09-25', accountId: account });
+    expect(bill.status).toBe(201);
+    const id = bill.body[0].id as string;
+    expect(
+      (await c.patch(`/transactions/${id}/paid`, { paid: true, paidAt: '2026-10-07', lateFee: 2_000, interest: 100 })).status,
+    ).toBe(422);
+    const paid = await c.patch(`/transactions/${id}/paid`, { paid: true, paidAt: '2026-10-07', lateFee: 2_000 });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(200);
+    const rows = await executeRows<{ description: string; amount: string; late_fee_kind: string; paid: boolean }>(
+      admin(),
+      sql`select description, amount::text, late_fee_kind, paid from transactions where late_fee_of = ${id}`,
+    );
+    expect(rows).toEqual([{ description: 'Juros e multa — Sistemas IOB', amount: '2000', late_fee_kind: 'interest', paid: true }]);
+    const category = await firstCategory(c, 'expense', LATE_FEE_CATEGORY.expense.name);
+    expect(category.subcategories.map((s) => s.name)).toContain(LATE_FEE_CATEGORY.expense.lateFee);
+    // Valor pago igual ao original: nada lançado (e o que havia sai).
+    expect((await c.patch(`/transactions/${id}/paid`, { paid: true, paidAt: '2026-10-07', lateFee: 0 })).status).toBe(200);
+    expect(await executeRows(admin(), sql`select 1 from transactions where late_fee_of = ${id}`)).toEqual([]);
+  });
+});

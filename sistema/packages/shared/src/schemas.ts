@@ -964,6 +964,11 @@ export const setPaidSchema = z.object({
   interest: lateFeeAmountSchema.optional(),
   fine: lateFeeAmountSchema.optional(),
   /**
+   * Paid after the due date with the supplier's own rates (owner, 19/12/2026): the amount paid above the
+   * original, recorded as one "Juros e multa" row. Not with `interest`/`fine`.
+   */
+  lateFee: lateFeeAmountSchema.optional(),
+  /**
    * Received by the due date: discount granted (desconto por pontualidade), at most the amount. It
    * becomes a paid expense linked to this one ("Descontos concedidos"); sending it again replaces it.
    */

@@ -670,9 +670,14 @@ function lateFeeAmounts(
   row: TransactionRow,
   patch: Partial<NewTransactionRow>,
   input: SetPaidInput,
-): { kind: LateFeeKind; amount: number }[] | undefined {
-  if (input.interest === undefined && input.fine === undefined) return undefined;
-  const amounts = { interest: input.interest ?? 0, fine: input.fine ?? 0 };
+): { kind: LateFeeKind; amount: number; label?: string }[] | undefined {
+  if (input.lateFee !== undefined && (input.interest !== undefined || input.fine !== undefined)) {
+    throw new ValidationError('Informe o valor pago ou os juros e a multa, não os dois');
+  }
+  if (input.interest === undefined && input.fine === undefined && input.lateFee === undefined) return undefined;
+  // "Valor pago" (owner, 19/12/2026): the difference is one "Juros e multa" row, kept as interest.
+  const combined = input.lateFee !== undefined;
+  const amounts = combined ? { interest: input.lateFee ?? 0, fine: 0 } : { interest: input.interest ?? 0, fine: input.fine ?? 0 };
   if (amounts.interest === 0 && amounts.fine === 0) return [];
   if (!input.paid) throw new ValidationError('Juros e multa só são lançados ao confirmar o pagamento');
   if (row.type === 'transfer' || row.creditCardId) {
@@ -681,7 +686,11 @@ function lateFeeAmounts(
   if (row.lateFeeOf) throw new ValidationError('Este lançamento já é de juros ou multa');
   if (row.discountOf) throw new ValidationError('Este lançamento é de desconto concedido');
   if (patch.paidAt! <= row.date) throw new ValidationError('Juros e multa só valem para pagamento depois do vencimento');
-  return LATE_FEE_KINDS.filter((kind) => amounts[kind] > 0).map((kind) => ({ kind, amount: amounts[kind] }));
+  return LATE_FEE_KINDS.filter((kind) => amounts[kind] > 0).map((kind) => ({
+    kind,
+    amount: amounts[kind],
+    ...(combined ? { label: 'Juros e multa' } : {}),
+  }));
 }
 
 /**
@@ -694,16 +703,16 @@ async function lateFeeRows(
   tx: DbExecutor,
   row: TransactionRow,
   patch: Partial<NewTransactionRow>,
-  fees: { kind: LateFeeKind; amount: number }[],
+  fees: { kind: LateFeeKind; amount: number; label?: string }[],
 ): Promise<NewTransactionRow[]> {
   const type = row.type === 'income' ? 'income' : 'expense';
   const target = LATE_FEE_CATEGORY[type];
   const { categoryId, subcategories } = await ensureCategoryPath(tx, row.workspaceId, type, target.name, [target.lateFee]);
   const paidAt = patch.paidAt!;
-  return fees.map(({ kind, amount }) => ({
+  return fees.map(({ kind, amount, label }) => ({
     workspaceId: row.workspaceId,
     type: row.type,
-    description: `${LATE_FEE_KIND_LABELS[kind]} — ${row.description}`,
+    description: `${label ?? LATE_FEE_KIND_LABELS[kind]} — ${row.description}`,
     amount,
     date: paidAt,
     paid: true,
@@ -763,7 +772,7 @@ function discountAmountOf(row: TransactionRow, patch: Partial<NewTransactionRow>
   if (row.type !== 'income' || row.creditCardId || row.lateFeeOf) {
     throw new ValidationError('O desconto por pontualidade vale só para contas a receber');
   }
-  if ((input.interest ?? 0) > 0 || (input.fine ?? 0) > 0) {
+  if ((input.interest ?? 0) > 0 || (input.fine ?? 0) > 0 || (input.lateFee ?? 0) > 0) {
     throw new ValidationError('Desconto e juros/multa não podem ser lançados juntos');
   }
   if (!earnsDiscount(row.date, patch.paidAt!)) {

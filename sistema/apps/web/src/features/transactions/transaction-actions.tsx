@@ -184,11 +184,12 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
             paymentMethod: extra.paymentMethod,
             interest: extra.interest,
             fine: extra.fine,
+            lateFee: extra.lateFee,
             discount: extra.discount,
           },
         });
         const label = tx.type === 'income' ? (paid ? 'Recebimento confirmado' : 'Marcado como a receber') : paid ? 'Pagamento confirmado' : 'Marcado como pendente';
-        const fees = (extra.interest ?? 0) + (extra.fine ?? 0);
+        const fees = (extra.interest ?? 0) + (extra.fine ?? 0) + (extra.lateFee ?? 0);
         const description =
           fees > 0
             ? `Juros e multa de ${formatBRL(fees)} lançados.`
@@ -359,6 +360,8 @@ interface PaymentExtra {
   /** Late payment: interest (juros) and fine (multa) in cents. */
   interest?: number;
   fine?: number;
+  /** Late bill paid with the supplier's own rates: the amount paid above the original (one "Juros e multa"). */
+  lateFee?: number;
   /** Received by the due date: discount granted in cents (desconto por pontualidade). */
   discount?: number;
 }
@@ -382,6 +385,8 @@ function ConfirmPaymentDialog({
   const [paidAt, setPaidAt] = useState(todayISO());
   const [interest, setInterest] = useState(0);
   const [fine, setFine] = useState(0);
+  // A late bill (owner, 19/12/2026): the amount actually paid; the difference is the supplier's interest and fine.
+  const [paidAmount, setPaidAmount] = useState(0);
   const [giveDiscount, setGiveDiscount] = useState(true);
   const [discount, setDiscount] = useState(0);
   const income = tx?.type === 'income';
@@ -389,7 +394,9 @@ function ConfirmPaymentDialog({
   const discountBps = income ? (tx?.feeDiscountBps ?? 0) : 0;
   const discountable = Boolean(tx && discountBps > 0 && earnsDiscount(tx.date, paidAt));
   const granted = discountable && giveDiscount ? Math.min(discount, tx?.amount ?? 0) : 0;
-  const total = (tx?.amount ?? 0) + (late > 0 ? interest + fine : 0) - granted;
+  const byPaidAmount = !income && late > 0;
+  const lateFee = byPaidAmount ? paidAmount - (tx?.amount ?? 0) : 0;
+  const total = byPaidAmount ? paidAmount : (tx?.amount ?? 0) + (late > 0 ? interest + fine : 0) - granted;
 
   // Each opening starts clean: today, no late fees and the client's discount suggested.
   useEffect(() => {
@@ -399,6 +406,7 @@ function ConfirmPaymentDialog({
     setPaidAt(todayISO());
     setInterest(0);
     setFine(0);
+    setPaidAmount(tx.amount);
     setGiveDiscount(true);
     setDiscount(discountAmount(tx.amount, tx.type === 'income' ? tx.feeDiscountBps : 0));
   }, [tx]);
@@ -424,12 +432,13 @@ function ConfirmPaymentDialog({
               Cancelar
             </Button>
             <Button
+              disabled={byPaidAmount && lateFee < 0}
               onClick={() =>
                 onConfirm({
                   accountId: tx?.accountId ? undefined : accountId || null,
                   ...(income && method ? { paymentMethod: method } : {}),
                   paidAt,
-                  ...(late > 0 ? { interest, fine } : {}),
+                  ...(byPaidAmount ? { lateFee: Math.max(0, lateFee) } : late > 0 ? { interest, fine } : {}),
                   ...(discountable ? { discount: granted } : {}),
                 })
               }
@@ -469,7 +478,20 @@ function ConfirmPaymentDialog({
         <Field label={income ? 'Recebido em' : 'Pago em'}>
           <Input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
         </Field>
-        {late > 0 ? (
+        {byPaidAmount ? (
+          <div className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning-soft/40 p-3">
+            <p className="text-caption font-semibold text-fg">{late === 1 ? '1 dia de atraso' : `${late} dias de atraso`}</p>
+            <Field label="Valor pago" error={lateFee < 0 ? 'Menor que o valor da conta' : undefined}>
+              <MoneyInput value={paidAmount} onChange={setPaidAmount} />
+            </Field>
+            {lateFee > 0 ? (
+              <p className="flex items-center justify-between border-t border-border pt-2 text-caption">
+                <span className="text-muted">Juros e multa</span>
+                <span className="tabular font-semibold text-fg">{formatBRL(lateFee)}</span>
+              </p>
+            ) : null}
+          </div>
+        ) : late > 0 ? (
           <div className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning-soft/40 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-caption font-semibold text-fg">
