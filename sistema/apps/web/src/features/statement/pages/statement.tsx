@@ -4,7 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Download, FileUp, ScrollText } from 'lucid
 import { displayCompanyName, formatDateBR } from '@effinance/shared';
 import { saveBlob } from '@/lib/api';
 import { csvMoney, toCsv } from '@/lib/csv';
-import { ACCOUNT_TYPE_LABELS, formatBRL, type StatementEntry } from '@effinance/shared';
+import { ACCOUNT_TYPE_LABELS, formatBRL, TRANSACTION_SORT_FIELDS, type StatementEntry, type TransactionSortField } from '@effinance/shared';
 import { Card } from '@/components/ui/card';
 import { BankLogo } from '@/components/ui/bank-logo';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { ErrorState, MiniStatGroup, Money, PageHeader } from '@/components/ui/mi
 import { PeriodNavigator } from '@/components/ui/period-navigator';
 import { useScreenPeriod } from '@/lib/active-month';
 import { Select } from '@/components/ui/select';
+import { SortButton, SortSelect } from '@/components/ui/sort-button';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
@@ -24,8 +25,12 @@ import { DensityToggle } from '@/components/ui/density-toggle';
 import { useListDensity } from '@/lib/list-density';
 import { useStatement } from '../api';
 import { useScreenAccount } from '@/features/transactions/screen-account';
+import { sortTransactions, TX_SORT_LABELS, type TxSort } from '@/features/transactions/list-sort';
+import { useListSort } from '@/features/transactions/use-list-sort';
 import { WriteGate } from '@/features/auth/permissions';
 import { useImportActions } from '@/features/imports/import-actions';
+
+const CHRONOLOGICAL: TxSort = { field: 'date', dir: 'asc' };
 
 export default function StatementPage() {
   const [params, setParams] = useSearchParams();
@@ -46,6 +51,11 @@ export default function StatementPage() {
   }
   const { period, setPeriod } = useScreenPeriod(params, update);
   const range = periodRange(period);
+  // Order (19/12/2026): by date (default) the days keep their groups, "Saldo do dia" and the running
+  // balance of each row; any other column is one running list with the date in place of the balance
+  // (a running balance only means something in date order). The totals on top do not change.
+  const { sort, setSort, sortBy, dirOf } = useListSort(params, update, CHRONOLOGICAL, TRANSACTION_SORT_FIELDS);
+  const byDate = sort.field === 'date';
 
   const accounts = useAccounts();
   const statement = useStatement({ accountId: accountId || undefined, from: range.from, to: range.to, includePending });
@@ -80,6 +90,16 @@ export default function StatementPage() {
     }
     return [...map.entries()];
   }, [data]);
+  // "Valor" ranks by the signed effect on the account(s) (`entry.amount`: outflows negative, transfers
+  // between the accounts shown 0), so the biggest value is the biggest inflow.
+  const sorted = useMemo(
+    () =>
+      byDate
+        ? null
+        : sortTransactions(data?.entries ?? [], sort, { tx: (e) => e.transaction, amount: (e) => e.amount, date: (e) => e.transaction.effectiveDate }),
+    [data, byDate, sort],
+  );
+  const head = (field: TransactionSortField) => <SortButton label={TX_SORT_LABELS[field]} dir={dirOf(field)} onClick={() => sortBy(field)} />;
 
   const account = data?.account ?? accounts.data?.find((a) => a.id === accountId) ?? null;
 
@@ -142,7 +162,7 @@ export default function StatementPage() {
         <BalanceTile label="Saldo previsto" value={data?.projectedClosingBalance} loading={statement.isPending} className="col-span-2 lg:col-span-1" />
       </MiniStatGroup>
 
-      <Card className="overflow-hidden">
+      <Card className="@container overflow-hidden">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <div>
             <h2 className="text-title-sm font-semibold">{account ? account.name : 'Todas as contas'}</h2>
@@ -152,6 +172,30 @@ export default function StatementPage() {
           </div>
           {data ? <span className="text-mini text-muted">{data.entries.length} movimentações</span> : null}
         </div>
+        {groups.length > 0 ? (
+          <>
+            <div className="hidden items-center gap-3 border-b border-border px-5.5 py-2.5 text-mini font-medium text-muted @xl:flex">
+              <span className="w-9" />
+              <span className="flex min-w-0 flex-1 items-center gap-4">
+                {head('date')}
+                {head('description')}
+                {head('category')}
+                {head('contact')}
+              </span>
+              <span className="hidden w-44 @3xl:block">{head('account')}</span>
+              <span className="flex w-32 justify-end">{head('amount')}</span>
+              <span className="w-8" />
+            </div>
+            <SortSelect
+              fields={TRANSACTION_SORT_FIELDS}
+              labels={TX_SORT_LABELS}
+              field={sort.field}
+              dir={sort.dir}
+              onChange={setSort}
+              className="border-b border-border px-3 py-2.5 @xl:hidden"
+            />
+          </>
+        ) : null}
         <div className="p-1.5">
           {statement.isPending ? (
             <SkeletonRows rows={7} className="p-3" />
@@ -180,39 +224,58 @@ export default function StatementPage() {
             />
           ) : (
             <div data-density={density} className={cn(statement.isPlaceholderData && 'opacity-60 transition-opacity')}>
-              {groups.map(([date, entries]) => {
-                const last = entries[entries.length - 1]!;
-                return (
-                  <section key={date} aria-label={dayHeader(date)}>
-                    <div className="sticky top-[72px] z-[1] flex items-center justify-between bg-surface/95 px-4 pt-4 pb-2 backdrop-blur">
-                      <span className="eyebrow text-muted">{dayHeader(date)}</span>
-                      <span className="text-mini text-muted">
-                        Saldo do dia <span className="tabular font-semibold text-fg">{formatBRL(last.balanceAfter)}</span>
-                      </span>
-                    </div>
-                    {entries.map((e) => (
-                      <TransactionRow
-                        key={e.transaction.id}
-                        tx={e.transaction}
-                        amount={e.amount}
-                        showDue={false}
-                        muted={e.pending}
-                        trailing={
-                          <p className="tabular text-micro text-subtle">
-                            {e.pending ? 'previsto · ' : ''}
-                            {formatBRL(e.balanceAfter)}
-                          </p>
-                        }
-                      />
-                    ))}
-                  </section>
-                );
-              })}
+              {sorted
+                ? sorted.map((e) => (
+                    <StatementRow
+                      key={e.transaction.id}
+                      entry={e}
+                      note={
+                        <time dateTime={e.transaction.effectiveDate} title={dayHeader(e.transaction.effectiveDate)}>
+                          {formatDateBR(e.transaction.effectiveDate)}
+                        </time>
+                      }
+                    />
+                  ))
+                : (sort.dir === 'desc' ? [...groups].reverse() : groups).map(([date, entries]) => {
+                    // The day's balance is the one after its last entry in time, whatever the order shown.
+                    const last = entries[entries.length - 1]!;
+                    return (
+                      <section key={date} aria-label={dayHeader(date)}>
+                        <div className="sticky top-[72px] z-[1] flex items-center justify-between bg-surface/95 px-4 pt-4 pb-2 backdrop-blur">
+                          <span className="eyebrow text-muted">{dayHeader(date)}</span>
+                          <span className="text-mini text-muted">
+                            Saldo do dia <span className="tabular font-semibold text-fg">{formatBRL(last.balanceAfter)}</span>
+                          </span>
+                        </div>
+                        {(sort.dir === 'desc' ? [...entries].reverse() : entries).map((e) => (
+                          <StatementRow key={e.transaction.id} entry={e} note={formatBRL(e.balanceAfter)} />
+                        ))}
+                      </section>
+                    );
+                  })}
             </div>
           )}
         </div>
       </Card>
     </div>
+  );
+}
+
+/** A statement line: under the amount, the running balance (date order) or the date (any other order). */
+function StatementRow({ entry: e, note }: { entry: StatementEntry; note: React.ReactNode }) {
+  return (
+    <TransactionRow
+      tx={e.transaction}
+      amount={e.amount}
+      showDue={false}
+      muted={e.pending}
+      trailing={
+        <p className="tabular text-micro text-subtle">
+          {e.pending ? 'previsto · ' : ''}
+          {note}
+        </p>
+      }
+    />
   );
 }
 

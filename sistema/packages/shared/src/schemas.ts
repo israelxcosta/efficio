@@ -977,6 +977,25 @@ export const setPaidSchema = z.object({
 });
 export type SetPaidInput = z.infer<typeof setPaidSchema>;
 
+/** Columns the transaction lists sort by (API: `sort`; web: `?ordem=`). */
+export const TRANSACTION_SORT_FIELDS = ['date', 'description', 'category', 'contact', 'account', 'amount'] as const;
+export type TransactionSortField = (typeof TRANSACTION_SORT_FIELDS)[number];
+export const TRANSACTION_SORTS = [
+  'date_asc',
+  'date_desc',
+  'description_asc',
+  'description_desc',
+  'category_asc',
+  'category_desc',
+  'contact_asc',
+  'contact_desc',
+  'account_asc',
+  'account_desc',
+  'amount_asc',
+  'amount_desc',
+] as const satisfies readonly `${TransactionSortField}_${'asc' | 'desc'}`[];
+export type TransactionSort = (typeof TRANSACTION_SORTS)[number];
+
 export const transactionQuerySchema = paginationQuerySchema.extend({
   type: z.enum(['income', 'expense', 'transfer']).optional(),
   from: isoDateSchema.optional(),
@@ -991,7 +1010,11 @@ export const transactionQuerySchema = paginationQuerySchema.extend({
   /** `TRANSACTION_ORIGINS` (integrations.ts, which imports this module — kept in sync by a type check there). */
   origin: z.enum(['manual', 'file', 'open_finance']).optional(),
   search: z.string().trim().max(80).optional(),
-  sort: z.enum(['date_asc', 'date_desc', 'amount_desc', 'amount_asc', 'description_asc', 'description_desc']).default('date_asc'),
+  /**
+   * `<column>_<asc|desc>` (Contas a pagar/receber, 14/12/2026; categoria, cliente/fornecedor e conta,
+   * 19/12/2026). Texts compare without case or accents; rows without the field go last either way.
+   */
+  sort: z.enum(TRANSACTION_SORTS).default('date_asc'),
 });
 export type TransactionQuery = z.input<typeof transactionQuerySchema>;
 

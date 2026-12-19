@@ -62,7 +62,7 @@ Erros: `{ error, message, details? }` com status HTTP adequado (400, 401, 402, 4
 | PUT | `/api/clients/:id/fees/:feeId` | `clientFeeInputSchema` | `ClientFee` |
 | DELETE | `/api/clients/:id/fees/:feeId` | — | 204; 422 se não for a vigência mais recente |
 | GET | `/api/cnpj/:cnpj` | `cnpjParamsSchema` (14 dígitos válidos) | `CnpjLookupResult`; 404 não encontrado, 502 Receita indisponível, 503 desabilitado — quem cadastra: `finance`, `registry` ou `office` (fase 3; 403 sem nenhuma) |
-| GET | `/api/transactions` | `transactionQuerySchema` (inclui `origin`: `manual` \| `file` \| `open_finance`) | `TransactionListResponse` |
+| GET | `/api/transactions` | `transactionQuerySchema` (inclui `origin`: `manual` \| `file` \| `open_finance`; `sort` `<coluna>_asc\|desc` com coluna `date` (padrão `date_asc`), `description`, `category`, `contact`, `account` (o cartão da compra no cartão, senão a conta) ou `amount`: textos sem diferenciar maiúsculas nem acentos, sem o dado vai para o fim nos dois sentidos, empates por data) | `TransactionListResponse` |
 | GET | `/api/transactions/:id` | — | `Transaction` |
 | POST | `/api/transactions` | `transactionInputSchema` | `Transaction[]` (201) — todas as ocorrências criadas (e todas as partes, se dividido) |
 | PUT | `/api/transactions/:id?scope=one\|future\|all` | `transactionUpdateSchema` | `Transaction` |

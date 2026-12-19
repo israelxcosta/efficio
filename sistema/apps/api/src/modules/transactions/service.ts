@@ -21,6 +21,7 @@ import {
   type Transaction,
   type TransactionInputParsed,
   type TransactionListResponse,
+  type TransactionSortField,
   type transactionQuerySchema,
   type transactionUpdateSchema,
 } from '@effinance/shared';
@@ -28,6 +29,9 @@ import type { PartialPaymentInput } from '@effinance/shared';
 import type { z } from 'zod';
 import type { DbExecutor } from '../../db/client';
 import {
+  accounts,
+  categories,
+  contacts,
   creditCards,
   recurrences,
   transactions,
@@ -38,7 +42,7 @@ import {
 } from '../../db/schema';
 import { today } from '../../lib/clock';
 import { ValidationError } from '../../lib/errors';
-import { countAll, likePattern, sumOf } from '../../lib/sql';
+import { countAll, foldedText, likePattern, sumOf } from '../../lib/sql';
 import {
   getAccountOrThrow,
   getTransactionOrThrow,
@@ -119,6 +123,43 @@ function buildFilters(workspaceId: string, q: TransactionQuery): SQL[] {
   return where;
 }
 
+/**
+ * ORDER BY of the lists (`sort`). Texts compare without case or accents; category, contact and
+ * account are looked up by id (names are not encrypted) and rows without one go last either way.
+ * Ties go by date, then creation, so pages never shuffle.
+ */
+function transactionOrder(sort: TransactionQuery['sort']): SQL[] {
+  const [field, dir] = sort.split('_') as [TransactionSortField, 'asc' | 'desc'];
+  const by = (expr: SQL) => (dir === 'asc' ? sql`${expr} asc nulls last` : sql`${expr} desc nulls last`);
+  const chronological = [asc(transactions.date), asc(transactions.createdAt)];
+  switch (field) {
+    case 'date':
+      return dir === 'asc' ? chronological : [desc(transactions.date), desc(transactions.createdAt)];
+    case 'amount':
+      return [by(sql`${transactions.amount}`), ...chronological];
+    case 'description':
+      return [by(foldedText(transactions.description)), ...chronological];
+    case 'category':
+      return [
+        by(foldedText(sql`(select c.name from ${categories} c where c.id = ${transactions.categoryId})`)),
+        by(foldedText(sql`(select s.name from ${categories} s where s.id = ${transactions.subcategoryId})`)),
+        ...chronological,
+      ];
+    case 'contact':
+      return [by(foldedText(sql`(select ct.name from ${contacts} ct where ct.id = ${transactions.contactId})`)), ...chronological];
+    case 'account':
+      // As the list shows it: the card of a card purchase, else the account.
+      return [
+        by(
+          foldedText(
+            sql`coalesce((select cc.name from ${creditCards} cc where cc.id = ${transactions.creditCardId}), (select a.name from ${accounts} a where a.id = ${transactions.accountId}))`,
+          ),
+        ),
+        ...chronological,
+      ];
+  }
+}
+
 export async function listTransactions(
   db: DbExecutor,
   workspaceId: string,
@@ -128,18 +169,7 @@ export async function listTransactions(
   const where = and(...buildFilters(workspaceId, q));
   const now = today();
 
-  const order =
-    q.sort === 'date_desc'
-      ? [desc(transactions.date), desc(transactions.createdAt)]
-      : q.sort === 'amount_desc'
-        ? [desc(transactions.amount), asc(transactions.date)]
-        : q.sort === 'amount_asc'
-          ? [asc(transactions.amount), asc(transactions.date)]
-          : q.sort === 'description_asc'
-            ? [asc(sql`lower(${transactions.description})`), asc(transactions.date)]
-            : q.sort === 'description_desc'
-              ? [desc(sql`lower(${transactions.description})`), asc(transactions.date)]
-              : [asc(transactions.date), asc(transactions.createdAt)];
+  const order = transactionOrder(q.sort);
 
   const [rows, [summary]] = await Promise.all([
     db

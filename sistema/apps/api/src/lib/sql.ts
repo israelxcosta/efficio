@@ -10,6 +10,17 @@ export function countAll() {
   return sql<number>`count(*)`.mapWith(Number);
 }
 
+const ACCENTED = 'áàâãäåéèêëíìîïóòôõöúùûüçñýÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑÝ';
+const PLAIN = 'aaaaaaeeeeiiiiooooouuuucnyAAAAAAEEEEIIIIOOOOOUUUUCNY';
+
+/**
+ * A text as an alphabetical sort key, without case or accents ("Ângela" sorts with "angela"). The
+ * accents go before `lower`, which only folds ASCII under the C locale (and under PGlite).
+ */
+export function foldedText(expr: SQL | unknown) {
+  return sql`lower(translate(${expr}, ${ACCENTED}, ${PLAIN}))`;
+}
+
 /** Escapes LIKE wildcards in user input. */
 export function likePattern(term: string) {
   return `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

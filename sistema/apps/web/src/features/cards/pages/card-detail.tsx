@@ -10,6 +10,7 @@ import {
   formatDateBR,
   formatMonthKey,
   type InvoiceSummary,
+  type TransactionSortField,
 } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -18,10 +19,13 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState, MiniStat, MiniStatGroup } from '@/components/ui/misc';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
+import { SortButton, SortSelect } from '@/components/ui/sort-button';
 import { axisProps, moneyAxisFormatter, MoneyTooltip, StripeDefs } from '@/components/charts/chart-utils';
 import { chartMotion } from '@/components/charts/chart-motion';
 import { useTransactionActions } from '@/features/transactions/transaction-actions';
 import { TransactionRow } from '@/features/transactions/components/transaction-row';
+import { sortTransactions, TX_SORT_LABELS, type TxSort } from '@/features/transactions/list-sort';
+import { useListSort } from '@/features/transactions/use-list-sort';
 import { useCards, useInvoice, useInvoices } from '../api';
 import { CardVisual } from '../card-visual';
 import { CardSheet } from '../card-sheet';
@@ -30,6 +34,9 @@ import { INVOICE_TONE } from './cards';
 import { WriteGate } from '@/features/auth/permissions';
 import { useImportActions } from '@/features/imports/import-actions';
 import { isCurrentMonth, setActiveMonth, useActiveMonth } from '@/lib/active-month';
+
+const BY_DATE: TxSort = { field: 'date', dir: 'asc' };
+const SORT_FIELDS: TransactionSortField[] = ['date', 'description', 'category', 'amount'];
 
 export default function CardDetailPage() {
   const { id = '' } = useParams();
@@ -51,6 +58,20 @@ export default function CardDetailPage() {
   const invoices = useInvoices(card ? id : undefined, range);
   const [editing, setEditing] = useState(false);
   const [paying, setPaying] = useState<InvoiceSummary | null>(null);
+  // Order of the purchases (19/12/2026): ?ordem=; default, by date (the API's order).
+  const { sort, setSort, sortBy, dirOf, isDefault } = useListSort(
+    params,
+    (patch) => {
+      const next = new URLSearchParams(params);
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === null) next.delete(k);
+        else next.set(k, v);
+      }
+      setParams(next, { replace: true });
+    },
+    BY_DATE,
+    SORT_FIELDS,
+  );
 
   if (cards.isPending) return <Skeleton className="h-96 rounded-xl" />;
   if (cards.isError) return <ErrorState error={cards.error} onRetry={() => cards.refetch()} />;
@@ -74,6 +95,10 @@ export default function CardDetailPage() {
   };
   const usage = card.limit ? card.usedLimit / card.limit : 0;
   const inv = invoice.data;
+  // Purchases rank by their value (a refund counts as negative).
+  const purchases =
+    !inv || isDefault ? (inv?.transactions ?? []) : sortTransactions(inv.transactions, sort, { tx: (t) => t, amount: (t) => (t.type === 'income' ? -t.amount : t.amount) });
+  const head = (field: TransactionSortField) => <SortButton label={TX_SORT_LABELS[field]} dir={dirOf(field)} onClick={() => sortBy(field)} />;
   const chartData = (invoices.data ?? []).map((i) => ({
     ...i,
     label: formatMonthKey(i.month, 'short'),
@@ -150,7 +175,7 @@ export default function CardDetailPage() {
         </Card>
       </div>
 
-      <Card className="overflow-hidden">
+      <Card className="@container overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-5">
           <div className="flex items-center gap-2">
             <Button variant="outline" size="icon-sm" onClick={() => setMonth(addMonthKey(month, -1))} aria-label="Fatura anterior"><ChevronLeft /></Button>
@@ -177,6 +202,28 @@ export default function CardDetailPage() {
             </MiniStatGroup>
           </div>
         ) : null}
+        {inv && inv.transactions.length > 0 ? (
+          <>
+            <div className="hidden items-center gap-3 border-b border-border px-5.5 py-2.5 text-mini font-medium text-muted @xl:flex">
+              <span className="w-9" />
+              <span className="flex min-w-0 flex-1 items-center gap-4">
+                {head('date')}
+                {head('description')}
+                {head('category')}
+              </span>
+              <span className="flex w-32 justify-end">{head('amount')}</span>
+              <span className="w-8" />
+            </div>
+            <SortSelect
+              fields={SORT_FIELDS}
+              labels={TX_SORT_LABELS}
+              field={sort.field}
+              dir={sort.dir}
+              onChange={setSort}
+              className="border-b border-border px-3 py-2.5 @xl:hidden"
+            />
+          </>
+        ) : null}
         <div className="p-1.5">
           {invoice.isPending ? (
             <SkeletonRows rows={5} className="p-3" />
@@ -186,7 +233,7 @@ export default function CardDetailPage() {
             <EmptyState className="m-3" icon={<CardIcon />} title="Nenhuma compra nesta fatura" description="Compras e parcelas lançadas neste cartão aparecem aqui." />
           ) : (
             <>
-              {inv?.transactions.map((t) => <TransactionRow key={t.id} tx={t} showDue={false} />)}
+              {purchases.map((t) => <TransactionRow key={t.id} tx={t} showDue={false} />)}
               {inv?.payments.length ? (
                 <div className="mt-2 border-t border-border pt-2">
                   <p className="eyebrow px-4 py-2 text-muted">Pagamentos</p>

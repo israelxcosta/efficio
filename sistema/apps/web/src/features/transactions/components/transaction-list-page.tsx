@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import { ChevronLeft, ChevronRight, Download, Plus, Receipt, Search, HandCoins, SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { mergeEmployeeCharges, type MergedRow } from '../merge-employees';
-import { formatBRL, todayISO, type Transaction, type TransactionListResponse } from '@effinance/shared';
+import { formatBRL, todayISO, TRANSACTION_SORT_FIELDS, type Transaction, type TransactionListResponse, type TransactionSortField } from '@effinance/shared';
 import { api, saveBlob } from '@/lib/api';
 import { toastError } from '@/lib/notify';
 import { transactionsCsv } from '../transactions-csv';
@@ -18,7 +18,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Sheet } from '@/components/ui/sheet';
 import { SkeletonRows } from '@/components/ui/skeleton';
-import { SortButton as ColumnSortButton } from '@/components/ui/sort-button';
+import { SortButton as ColumnSortButton, SortSelect } from '@/components/ui/sort-button';
 import { PERIOD_MODE_LABELS, periodRange, type PeriodMode } from '@/lib/period';
 import { useAccounts } from '@/features/accounts/api';
 import { useCards } from '@/features/cards/api';
@@ -26,6 +26,8 @@ import { useCategories } from '@/features/categories/api';
 import { useContactOptions } from '@/features/contacts/api';
 import { contactOptions } from '@/features/contacts/contact-options';
 import { useTransactions } from '../api';
+import { TX_SORT_LABELS, type TxSort } from '../list-sort';
+import { useListSort } from '../use-list-sort';
 import { useTransactionActions } from '../transaction-actions';
 import { TransactionRow } from './transaction-row';
 import { BulkSettleDialog, SelectionBar, settleable } from './bulk-settle';
@@ -40,6 +42,7 @@ const PAGE_SIZE = 50;
 /** Rows in one CSV export (the filters narrow it down). */
 const EXPORT_LIMIT = 5000;
 const PERIOD_MODES: PeriodMode[] = ['day', 'week', 'month', 'year'];
+const DEFAULT_SORT: TxSort = { field: 'date', dir: 'asc' };
 
 function useDebounced<T>(value: T, ms = 300): T {
   const [v, setV] = useState(value);
@@ -69,8 +72,6 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
   // `origem` (older) is the account/card.
   const source = params.get('origem') ?? '';
   const page = Number(params.get('pagina') ?? '1') || 1;
-  // Ordem da lista (14/12/2026): ?ordem=description_asc etc.; padrão, vencimento crescente.
-  const sort: ListSort = (['description_asc', 'description_desc', 'date_asc', 'date_desc', 'amount_asc', 'amount_desc'] as const).find((v) => v === params.get('ordem')) ?? 'date_asc';
   const [searchInput, setSearchInput] = useState(params.get('busca') ?? '');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const search = useDebounced(searchInput.trim());
@@ -85,10 +86,9 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
     setParams(next, { replace: true });
   }
   const { period, setPeriod } = useScreenPeriod(params, update);
-  function changeSort(field: SortField) {
-    const next: ListSort = sort === `${field}_asc` ? `${field}_desc` : `${field}_asc`;
-    update({ ordem: next === 'date_asc' ? null : next });
-  }
+  // Order of the list (14/12/2026; categoria, cliente/fornecedor e conta, 19/12/2026): ?ordem=amount_desc
+  // etc.; default, due date ascending. The list is paged, so the API sorts it.
+  const { sort, setSort, sortBy, dirOf } = useListSort(params, update, DEFAULT_SORT, TRANSACTION_SORT_FIELDS);
 
   useEffect(() => {
     if ((params.get('busca') ?? '') !== search) update({ busca: search || null });
@@ -112,9 +112,9 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
       origin: BILLS_ORIGIN,
       page,
       pageSize: PAGE_SIZE,
-      sort,
+      sort: `${sort.field}_${sort.dir}` as const,
     }),
-    [type, status, range.from, range.to, categoryId, contactId, sourceKind, sourceId, search, page, sort],
+    [type, status, range.from, range.to, categoryId, contactId, sourceKind, sourceId, search, page, sort.field, sort.dir],
   );
   const list = useTransactions(query);
   // The totals of the period (paid included) stay on the cards while the list shows only what is open.
@@ -170,6 +170,11 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
   };
   const totalPages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1;
 
+  const contactLabel = isExpense ? 'Fornecedor' : 'Cliente';
+  const sortLabels = { ...TX_SORT_LABELS, date: 'Vencimento', contact: contactLabel, account: 'Conta / Cartão' };
+  const head = (field: TransactionSortField, className?: string) => (
+    <ColumnSortButton label={sortLabels[field]} dir={dirOf(field)} onClick={() => sortBy(field)} className={className} />
+  );
   const labels = isExpense
     ? { title: 'Contas a pagar', paid: 'Pago', paidPlural: 'Pagos', pending: 'A pagar', new: 'Nova despesa', empty: 'Nenhuma conta a pagar neste período' }
     : { title: 'Contas a receber', paid: 'Recebido', paidPlural: 'Recebidos', pending: 'A receber', new: 'Nova receita', empty: 'Nenhuma conta a receber neste período' };
@@ -371,8 +376,10 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
             />
           ) : null}
           <span className="w-9">Status</span>
-          <span className="flex flex-1 items-center gap-3">
-            <SortButton label="Descrição" field="description" sort={sort} onSort={changeSort} />
+          <span className="flex min-w-0 flex-1 items-center gap-4">
+            {head('description')}
+            {head('category')}
+            {head('contact')}
             <WriteGate>
               <Button
                 variant={selecting ? 'soft' : 'ghost'}
@@ -388,15 +395,20 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
             </WriteGate>
             <DensityToggle className="mr-2" />
           </span>
-          <span className="hidden w-44 @3xl:block">Conta / Cartão</span>
-          <span className="flex w-36 justify-end">
-            <SortButton label="Vencimento" field="date" sort={sort} onSort={changeSort} />
-          </span>
-          <span className="flex w-32 justify-end">
-            <SortButton label="Valor" field="amount" sort={sort} onSort={changeSort} />
-          </span>
+          <span className="hidden w-44 @3xl:block">{head('account')}</span>
+          <span className="flex w-36 justify-end">{head('date')}</span>
+          <span className="flex w-32 justify-end">{head('amount')}</span>
           <span className="w-8" />
         </div>
+        {/* Narrow lists have no column heads: the order is a select. */}
+        <SortSelect
+          fields={TRANSACTION_SORT_FIELDS}
+          labels={sortLabels}
+          field={sort.field}
+          dir={sort.dir}
+          onChange={setSort}
+          className="border-b border-border px-3 py-2.5 @xl:hidden"
+        />
         <div className="p-1.5">
           {list.isPending ? (
             <SkeletonRows rows={6} className="p-3" />
@@ -479,13 +491,4 @@ export function TransactionListPage({ type, actions: extraActions }: Transaction
       </Card>
     </div>
   );
-}
-
-type SortField = 'description' | 'date' | 'amount';
-type ListSort = `${SortField}_${'asc' | 'desc'}`;
-
-/** Header with ↑/↓ (14/12/2026): click sorts by the column; again, the other way. */
-function SortButton({ label, field, sort, onSort }: { label: string; field: SortField; sort: ListSort; onSort: (field: SortField) => void }) {
-  const dir = sort.startsWith(`${field}_`) ? (sort.endsWith('_asc') ? 'asc' : 'desc') : null;
-  return <ColumnSortButton label={label} dir={dir} onClick={() => onSort(field)} />;
 }
