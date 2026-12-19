@@ -28,6 +28,7 @@ import {
   regimeGroupIncludeSchema,
   regimeGroupParamsSchema,
   regimeGroupRestoreSchema,
+  type RecurringTask,
   type RegimeGroupChangeResponse,
   subtaskInputSchema,
   subtaskUpdateSchema,
@@ -55,7 +56,7 @@ import { requirePermission } from '../../lib/permissions';
 import { rateLimited } from '../../lib/platform';
 import { requestContext } from '../../lib/request-context';
 import { idParams } from '../common/params';
-import { requireOwner, requireTaskPermission, runTasks, taskGuards } from './access';
+import { requireOwner, requireTaskPermission, runTasks, taskGuards, type TaskContext } from './access';
 import { addAttachment, deleteAttachment, downloadAttachment, listAttachments } from './attachments';
 import { syncAttachment } from '../drive/service';
 import { runInBackground } from '../open-finance/webhooks';
@@ -90,6 +91,7 @@ import {
 } from './regime-groups';
 import {
   createRecurring,
+  RECURRING_ATTACHMENT_RULE_ACTION,
   deleteRecurring,
   generateOccurrences,
   getRecurring,
@@ -279,10 +281,28 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/recurring', { schema: { querystring: recurringTaskQuerySchema } }, async (req) =>
     run(req, (ctx) => listRecurring(ctx, req.query)),
   );
+  // "Anexo obrigatório para concluir" turned on/off (the owner's alone): ids and the value in the audit trail.
+  const saveRecurring = async (req: FastifyRequest, save: (ctx: TaskContext, onChange: (v: boolean) => void) => Promise<RecurringTask>) => {
+    const rule: { changed: boolean | null } = { changed: null };
+    const result = await runTasks(app.db, req, (ctx) => save(ctx, (v) => (rule.changed = v)));
+    if (rule.changed !== null) {
+      await audit(app.db, {
+        ...requestContext(req),
+        action: RECURRING_ATTACHMENT_RULE_ACTION,
+        workspaceId: req.workspaceId,
+        userId: req.userId,
+        entity: 'recurring_task',
+        entityId: result.id,
+        metadata: { requireAttachment: rule.changed },
+      });
+    }
+    return result;
+  };
   app.post(
     '/recurring',
     { ...registry, schema: { body: recurringTaskInputSchema } },
-    async (req, reply) => reply.code(201).send(await run(req, (ctx) => createRecurring(ctx, req.body))),
+    async (req, reply) =>
+      reply.code(201).send(await saveRecurring(req, (ctx, onAttachmentRuleChange) => createRecurring(ctx, req.body, { onAttachmentRuleChange }))),
   );
   app.post(
     '/recurring/generate',
@@ -295,7 +315,8 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
   app.put(
     '/recurring/:id',
     { ...registry, schema: { params: idParams, body: recurringTaskInputSchema } },
-    async (req) => run(req, (ctx) => updateRecurring(ctx, req.params.id, req.body)),
+    async (req) =>
+      saveRecurring(req, (ctx, onAttachmentRuleChange) => updateRecurring(ctx, req.params.id, req.body, { onAttachmentRuleChange })),
   );
   app.delete('/recurring/:id', { ...deleteRegistry, schema: { params: idParams } }, async (req, reply) => {
     await run(req, (ctx) => deleteRecurring(ctx, req.params.id));

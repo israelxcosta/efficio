@@ -344,6 +344,13 @@
       "when": 1797596980324,
       "tag": "0048_billing_cipher",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797704965556,
+      "tag": "0049_require_attachment",
+      "breakpoints": true
     }
   ]
 }

@@ -1477,6 +1477,12 @@ export const recurringTaskInputSchema = z
     excludedClientIds: z.array(idSchema).max(5000).default([]),
     startCompetence: monthKeySchema.nullish().transform((v) => v ?? null),
     endCompetence: monthKeySchema.nullish().transform((v) => v ?? null),
+    /**
+     * "Anexo obrigatório para concluir": an occurrence concludes only with at least one attachment. Only
+     * the owner changes it (403 otherwise). Optional: absent on creation = false; absent on an edit keeps
+     * the stored value (forms of earlier versions).
+     */
+    requireAttachment: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.regimes.length === 0 && v.groupIds.length === 0 && v.clientIds.length === 0) {

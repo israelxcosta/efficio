@@ -1475,6 +1475,11 @@ export const recurringTasks = pgTable(
      * applying a group again finds it instead of creating a twin. Null for recurring tasks made by hand.
      */
     catalogKey: text(),
+    /**
+     * "Anexo obrigatório para concluir" (migration 0049): an occurrence goes to `done` only with at least
+     * one attachment. Only the owner changes it (modules/tasks/recurring.ts).
+     */
+    requireAttachment: boolean().notNull().default(false),
     createdBy: uuid().references(() => users.id, { onDelete: 'set null' }),
     createdByName: text().notNull(),
     createdAt: createdAt(),

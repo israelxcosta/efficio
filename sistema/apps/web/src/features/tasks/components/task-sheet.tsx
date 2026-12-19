@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '@/features/auth/auth-context';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -69,7 +69,7 @@ import { commentTime, dateTimeBR } from '../format';
 import { SHEET_PARAMS, statusFromParam, withSheetParams } from '../task-links';
 import { useTaskStatusChange } from '../use-task-status';
 import { assigneeSourceText, competenceName, referenceLabel } from '../occurrence';
-import { detailActions, primaryAction } from '../actions';
+import { conclusionBlockedReason, detailActions, primaryAction } from '../actions';
 import { AttachmentList } from './attachments';
 import { FlowStepper } from './flow-stepper';
 import { INTERNAL, ClientPicker, MemberPicker } from './pickers';
@@ -983,6 +983,26 @@ function DetailFooter({ task, stamp, readOnly, onClose }: { task: TaskDetail; st
   const menu = detailActions(task, { isAdmin });
   const primary = primaryAction(task);
   const me = useAuth().user?.id ?? null;
+  // "Anexo obrigatório para concluir": held (with the state notice) until the task has an attachment.
+  const blocked = conclusionBlockedReason(task);
+  const noticeId = useId();
+  const concludeButton = (
+    <>
+      {blocked ? (
+        <span id={noticeId} className="text-caption font-medium text-warning">
+          {blocked}
+        </span>
+      ) : null}
+      <Button
+        disabled={Boolean(blocked)}
+        aria-describedby={blocked ? noticeId : undefined}
+        loading={status.savingId === task.id}
+        onClick={() => void status.change(task, 'done', 'toggle')}
+      >
+        <CircleCheck /> Concluir tarefa
+      </Button>
+    </>
+  );
 
   if (readOnly) {
     // Only an inactive subscription (billing on) makes a task read-only for a member.
@@ -992,12 +1012,7 @@ function DetailFooter({ task, stamp, readOnly, onClose }: { task: TaskDetail; st
     // Anyone concludes a colleague's task (owner, 18/12/2026; the history records who), and may take
     // back a conclusion of their own. Everything else stays with its responsible.
     const mine = task.status === 'done' && Boolean(me) && task.completedBy?.id === me;
-    if (primary === 'conclude')
-      return (
-        <Button loading={status.savingId === task.id} onClick={() => void status.change(task, 'done', 'toggle')}>
-          <CircleCheck /> Concluir tarefa
-        </Button>
-      );
+    if (primary === 'conclude') return concludeButton;
     if (primary === 'reopen' && mine)
       return (
         <Button variant="outline" loading={status.savingId === task.id} onClick={() => void status.change(task, task.reopenStatus, 'toggle')}>
@@ -1081,9 +1096,7 @@ function DetailFooter({ task, stamp, readOnly, onClose }: { task: TaskDetail; st
           </DropdownMenu>
         </div>
       ) : (
-        <Button loading={status.savingId === task.id} onClick={() => void status.change(task, 'done', 'toggle')}>
-          <CircleCheck /> Concluir tarefa
-        </Button>
+        concludeButton
       )}
       {canDeliver ? (
         <DeliveryDialog

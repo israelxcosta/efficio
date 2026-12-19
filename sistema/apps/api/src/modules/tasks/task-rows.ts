@@ -70,6 +70,7 @@ function rowQuery(ctx: Pick<TaskContext, 'db' | 'workspaceId'>) {
       categoryIcon: taskCategories.icon,
       categoryColor: taskCategories.color,
       recurringPeriod: recurringTasks.period,
+      recurringRequireAttachment: recurringTasks.requireAttachment,
       flowId: taskFlows.id,
       flowTitle: taskFlows.title,
       flowPosition: taskFlowSteps.position,
@@ -187,6 +188,7 @@ export function toTask(ctx: Pick<TaskContext, 'members' | 'today'>, row: TaskQue
             situation: occurrenceSituationOf(t, ctx.today),
           }
         : null,
+    requiresAttachment: row.recurringRequireAttachment === true,
     createdBy: personRef(ctx, t.createdBy, t.createdByName),
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),

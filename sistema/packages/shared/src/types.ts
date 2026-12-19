@@ -1509,6 +1509,11 @@ export interface Task {
   flow: TaskFlowRef | null;
   /** Set when the task is a recurring occurrence. */
   occurrence: TaskOccurrenceRef | null;
+  /**
+   * An occurrence of a recurring task with "Anexo obrigatório para concluir" on (as the recurring task is
+   * now): it concludes only with at least one attachment (422 otherwise). False for any other task.
+   */
+  requiresAttachment: boolean;
   createdBy: TaskPersonRef | null;
   createdAt: string;
   updatedAt: string;
@@ -1782,6 +1787,8 @@ export interface RecurringTask {
   excludedClientIds: string[];
   startCompetence: MonthKey;
   endCompetence: MonthKey | null;
+  /** "Anexo obrigatório para concluir": its occurrences conclude only with an attachment (the owner changes it). */
+  requireAttachment: boolean;
   /** Not ended before the current competence. */
   active: boolean;
   /** Active clients it applies to in the current competence. */

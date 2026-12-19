@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Plus, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -27,7 +27,8 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Sheet } from '@/components/ui/sheet';
 import { SkeletonRows } from '@/components/ui/skeleton';
-import { ADMIN_ONLY_REASON } from '@/features/auth/permissions';
+import { Switch } from '@/components/ui/switch';
+import { ADMIN_ONLY_REASON, usePermissions } from '@/features/auth/permissions';
 import { useClientGroups } from '@/features/client-groups/api';
 import { ApiRequestError } from '@/lib/api';
 import { toastError } from '@/lib/notify';
@@ -60,6 +61,8 @@ export interface RecurringForm {
   groupIds: string[];
   clientIds: string[];
   excludedClientIds: string[];
+  /** "Anexo obrigatório para concluir" (the owner's alone). */
+  requireAttachment: boolean;
 }
 
 export function emptyRecurringForm(current: MonthKey): RecurringForm {
@@ -81,10 +84,12 @@ export function emptyRecurringForm(current: MonthKey): RecurringForm {
     groupIds: [],
     clientIds: [],
     excludedClientIds: [],
+    requireAttachment: false,
   };
 }
 
-export function recurringFormOf(r: RecurringTask, copy = false): RecurringForm {
+/** `isOwner`: a copy made by anyone else starts without "Anexo obrigatório" (only the owner turns it on). */
+export function recurringFormOf(r: RecurringTask, copy = false, isOwner = true): RecurringForm {
   return {
     name: copy ? `${r.name} (cópia)` : r.name,
     description: r.description ?? '',
@@ -104,6 +109,7 @@ export function recurringFormOf(r: RecurringTask, copy = false): RecurringForm {
     groupIds: r.groupIds ?? [],
     clientIds: r.clientIds,
     excludedClientIds: r.excludedClientIds,
+    requireAttachment: copy && !isOwner ? false : (r.requireAttachment ?? false),
   };
 }
 
@@ -129,6 +135,7 @@ export function recurringInputFromForm(f: RecurringForm): RecurringTaskInput {
     excludedClientIds: f.excludedClientIds,
     startCompetence: f.startCompetence,
     endCompetence: f.endCompetence || null,
+    requireAttachment: f.requireAttachment,
   };
 }
 
@@ -179,13 +186,17 @@ export function RecurringTaskSheet({ open, onOpenChange, recurring, duplicate, o
   const current = (options?.today ?? new Date().toISOString().slice(0, 10)).slice(0, 7);
   const editing = Boolean(recurring) && !duplicate;
   const readOnly = !canEdit;
-  const [form, setForm] = useState<RecurringForm>(() => (recurring ? recurringFormOf(recurring, duplicate) : { ...emptyRecurringForm(current), regimes: initialRegimes ?? [] }));
+  // "Anexo obrigatório para concluir": the owner's alone (the others see it, disabled).
+  const { isOwner } = usePermissions();
+  const [form, setForm] = useState<RecurringForm>(() =>
+    recurring ? recurringFormOf(recurring, duplicate, isOwner) : { ...emptyRecurringForm(current), regimes: initialRegimes ?? [] },
+  );
   const [errors, setErrors] = useState<RecurringErrors>({});
   const [showExceptions, setShowExceptions] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setForm(recurring ? recurringFormOf(recurring, duplicate) : { ...emptyRecurringForm(current), regimes: initialRegimes ?? [] });
+    setForm(recurring ? recurringFormOf(recurring, duplicate, isOwner) : { ...emptyRecurringForm(current), regimes: initialRegimes ?? [] });
     setErrors({});
     setShowExceptions(Boolean(recurring?.excludedClientIds.length));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -308,6 +319,7 @@ export function RecurringTaskSheet({ open, onOpenChange, recurring, duplicate, o
               ))}
             </Select>
           </Field>
+          <RequireAttachmentField checked={form.requireAttachment} disabled={readOnly || !isOwner} onChange={(v) => set('requireAttachment', v)} />
 
           <div className="flex flex-col gap-1.5">
             <span className="text-caption font-medium text-fg">Periodicidade*</span>
@@ -385,6 +397,19 @@ export function RecurringTaskSheet({ open, onOpenChange, recurring, duplicate, o
 }
 
 type Setter = <K extends keyof RecurringForm>(key: K, value: RecurringForm[K]) => void;
+
+/** "Anexo obrigatório para concluir": an occurrence concludes only with an attachment. */
+function RequireAttachmentField({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (value: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="flex min-h-9 items-center gap-3">
+      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
+      <label htmlFor={id} className={disabled ? 'text-body-sm text-muted' : 'cursor-pointer text-body-sm text-fg'}>
+        Anexo obrigatório para concluir
+      </label>
+    </div>
+  );
+}
 
 /** Legal deadline by periodicity: the weekday, the day, or the day and the (first) month. */
 function DueFields({ form, errors, readOnly, set }: { form: RecurringForm; errors: RecurringErrors; readOnly: boolean; set: Setter }) {

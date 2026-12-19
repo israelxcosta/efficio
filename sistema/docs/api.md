@@ -1045,10 +1045,10 @@ cliente, escritório e contrato, permissões por pessoa, foto do perfil) está i
 | GET | `/api/tasks/reports/export.csv` | `taskReportExportQuerySchema` | `text/csv` (download, até 10 000 linhas) | todos |
 | GET | `/api/tasks/audit` | `taskAuditQuerySchema` (`competence`, `taxRegime`, `departmentId`, `assigneeId`, `recurringTaskId`) | `AuditMatrixResponse` | todos |
 | GET | `/api/tasks/recurring` | `recurringTaskQuerySchema` (`origin` = `registry` (padrão) \| `task` \| `all`) | `RecurringTaskListResponse` (itens com `origin`, `client`, `recurrence`, `nextTaskId`; `summary.byOrigin`) | todos |
-| POST | `/api/tasks/recurring` | `recurringTaskInputSchema` | `RecurringTask` (201; gera as ocorrências da janela) | admin |
+| POST | `/api/tasks/recurring` | `recurringTaskInputSchema` | `RecurringTask` (201; gera as ocorrências da janela); `requireAttachment: true` só o proprietário (403) | admin |
 | POST | `/api/tasks/recurring/generate` | `recurringGenerateSchema` (`competence`) | `RecurringGenerateResponse` | admin |
 | GET | `/api/tasks/recurring/:id` | `?month` | `RecurringTask` | todos |
-| PUT | `/api/tasks/recurring/:id` | `recurringTaskInputSchema` (substitui tudo) | `RecurringTask` (ressincroniza as não iniciadas) | admin |
+| PUT | `/api/tasks/recurring/:id` | `recurringTaskInputSchema` (substitui tudo; `requireAttachment` ausente mantém o gravado) | `RecurringTask` (ressincroniza as não iniciadas); mudar `requireAttachment` só o proprietário (403) | admin |
 | DELETE | `/api/tasks/recurring/:id` | — | 204; 409 com histórico | admin |
 | GET | `/api/tasks/recurring/:id/occurrences/:period` | `period` = `AAAA-MM` ou a segunda-feira `AAAA-MM-DD` da semanal | `RecurringOccurrenceDetail` | todos |
 | GET | `/api/tasks/flows` | `taskFlowQuerySchema` (`status`, `clientId`) | `TaskFlow[]` (até 200, mais recentes) | todos |
@@ -1069,7 +1069,7 @@ cliente, escritório e contrato, permissões por pessoa, foto do perfil) está i
 | POST | `/api/tasks` | `taskInputSchema` (+ `recurrence` opcional) | `TaskDetail` (201; com `recurrence`, a primeira ocorrência) | todos (repetir: sua/departamento ou `registry`) |
 | GET | `/api/tasks/:id` | — | `TaskDetail` | todos |
 | PATCH | `/api/tasks/:id` | `taskUpdateSchema` (só os campos enviados; `recurrence`, `applyTo`) | `TaskDetail` | todos (série: sua/departamento ou `registry`) |
-| PATCH | `/api/tasks/:id/status` | `taskStatusInputSchema` (`status`, `reason`) | `TaskStatusChangeResponse` | todos (regras de reabertura) |
+| PATCH | `/api/tasks/:id/status` | `taskStatusInputSchema` (`status`, `reason`) | `TaskStatusChangeResponse`; 422 ao concluir ocorrência com anexo obrigatório e sem anexo | todos (regras de reabertura) |
 | DELETE | `/api/tasks/:id` | — | 204 (subtarefas, comentários, anexos e histórico juntos); 409 para ocorrência do cadastro; tarefa que se repete: a série inteira, se nada foi trabalhado (senão 409) | admin |
 | GET | `/api/tasks/:id/history` | — | `TaskHistoryResponse` (até 500, mais recentes primeiro) | todos |
 | POST | `/api/tasks/:id/subtasks` | `subtaskInputSchema` | `TaskSubtask` (201) | todos |
@@ -1113,6 +1113,17 @@ membro do espaço → 422.
   departamento resolvidos ao **criar** o processo (ver Processos).
 - **Um departamento por membro** (spec §1 e §13.4: "cada membro está em no máximo um departamento";
   marcar um membro num departamento o tira do atual). `PUT /tasks/departments/:id` com `memberIds` é a lista completa.
+- **Anexo obrigatório para concluir** (dono, 19/12/2026; migração 0049, `recurring_tasks.require_attachment`):
+  chave `requireAttachment` da tarefa recorrente (padrão `false`). Só o **proprietário** a liga ou desliga:
+  criar com `true` ou editar com valor diferente do gravado por qualquer outra pessoa → 403
+  (`OWNER_ONLY_MESSAGE`); quem tem `registry` continua editando o resto enviando o valor atual (ou nada:
+  ausente mantém o gravado). Cada mudança vai para a trilha de auditoria (`recurring_task.attachment_rule_changed`,
+  `metadata: { requireAttachment }`, sem nomes). Com a chave ligada, a ocorrência só passa para `done`
+  com pelo menos 1 anexo — para todos, o proprietário inclusive; senão 422 "Anexe um documento para concluir
+  esta tarefa." A regra lê a recorrente **atual** (ligar vale para as ocorrências em aberto; desligar as
+  libera) e não afeta reabrir, cancelar nem mover entre os estados abertos. O lote usa a mesma rota, uma
+  tarefa por vez. `Task.requiresAttachment` (lista e `TaskDetail`) diz à tela que a regra vale; o web
+  desabilita "Concluir tarefa" com o aviso "Anexe um documento para concluir" enquanto não há anexo.
 - **Conclusão** (`PATCH /tasks/:id/status`): na transição para `done` o servidor grava `completedAt`
   (instante) e `completedBy` (quem clicou — o usuário da sessão, não o responsável); repetir `done`
   não muda o registro; sair de `done` apaga os dois. **Reabrir**: `reopenStatus` diz para onde voltar

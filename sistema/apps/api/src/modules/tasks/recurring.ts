@@ -25,7 +25,7 @@ import type { z } from 'zod';
 import { clientGroups, contacts, recurringTaskClients, recurringTaskGroups, recurringTasks, taskDepartments, tasks } from '../../db/schema';
 import { ConflictError, NotFoundError, ValidationError } from '../../lib/errors';
 import { inChunks } from '../../lib/sql';
-import type { TaskContext } from './access';
+import { assertOwner, type TaskContext } from './access';
 import { decryptTaskText, encryptTaskText, RECURRING_DESCRIPTION } from './encrypted-text';
 import { categoryRefs } from './flow-engine';
 import {
@@ -167,6 +167,7 @@ function toRecurringTask(ctx: TaskContext, def: GenDef, month: MonthKey, shared:
     excludedClientIds: [...def.excluded],
     startCompetence: row.startCompetence,
     endCompetence: row.endCompetence,
+    requireAttachment: row.requireAttachment,
     active: row.endCompetence === null || row.endCompetence >= current,
     clientCount: applicable.length,
     distribution,
@@ -338,11 +339,34 @@ async function replaceLinks(ctx: TaskContext, id: string, input: RecurringInput)
   }
 }
 
+/** Audit action of turning "Anexo obrigatório para concluir" on or off (the route writes it after COMMIT). */
+export const RECURRING_ATTACHMENT_RULE_ACTION = 'recurring_task.attachment_rule_changed';
+
+export interface RecurringSaveOptions {
+  /** Called when "Anexo obrigatório para concluir" changes (created on, or turned on/off by an edit). */
+  onAttachmentRuleChange?: (requireAttachment: boolean) => void;
+}
+
+/**
+ * "Anexo obrigatório para concluir": the owner's alone ("usuário master", 19/12/2026). Anyone who edits the
+ * registry keeps editing the rest while sending the stored value (or none).
+ */
+function attachmentRule(ctx: TaskContext, input: RecurringInput, stored: boolean): boolean {
+  const next = input.requireAttachment ?? stored;
+  if (next !== stored) assertOwner(ctx);
+  return next;
+}
+
 /**
  * Inserts a recurring task (validated) with its client links, without generating: the caller generates
  * (one `ensureOccurrences` for several). `catalogKey`: the regime-group item it comes from.
  */
-export async function insertRecurring(ctx: TaskContext, input: RecurringInput, opts: { catalogKey?: string } = {}): Promise<string> {
+export async function insertRecurring(
+  ctx: TaskContext,
+  input: RecurringInput,
+  opts: { catalogKey?: string } & RecurringSaveOptions = {},
+): Promise<string> {
+  const requireAttachment = attachmentRule(ctx, input, false);
   await validate(ctx, input);
   const startCompetence = input.startCompetence ?? monthKey(ctx.today);
   if (input.endCompetence && input.endCompetence < startCompetence)
@@ -353,18 +377,20 @@ export async function insertRecurring(ctx: TaskContext, input: RecurringInput, o
       workspaceId: ctx.workspaceId,
       ...(await values(ctx, input)),
       startCompetence,
+      requireAttachment,
       catalogKey: opts.catalogKey ?? null,
       createdBy: ctx.userId,
       createdByName: myName(ctx),
     })
     .returning({ id: recurringTasks.id });
   await replaceLinks(ctx, row!.id, input);
+  if (requireAttachment) opts.onAttachmentRuleChange?.(true);
   return row!.id;
 }
 
 /** Administrators. Generates the occurrences of the current window at once. */
-export async function createRecurring(ctx: TaskContext, input: RecurringInput): Promise<RecurringTask> {
-  const id = await insertRecurring(ctx, input);
+export async function createRecurring(ctx: TaskContext, input: RecurringInput, opts: RecurringSaveOptions = {}): Promise<RecurringTask> {
+  const id = await insertRecurring(ctx, input, opts);
   await ensureOccurrences(ctx, defaultWindow(ctx.today), { recurringTaskIds: [id] });
   return getRecurring(ctx, id);
 }
@@ -373,17 +399,24 @@ export async function createRecurring(ctx: TaskContext, input: RecurringInput): 
  * Administrators. Replaces every field; the open occurrences from the current competence on follow it
  * (concluded and canceled ones never change; see generation.syncOpenOccurrences).
  */
-export async function updateRecurring(ctx: TaskContext, id: string, input: RecurringInput): Promise<RecurringTask> {
+export async function updateRecurring(
+  ctx: TaskContext,
+  id: string,
+  input: RecurringInput,
+  opts: RecurringSaveOptions = {},
+): Promise<RecurringTask> {
   const def = await getDefOrThrow(ctx, id);
+  const requireAttachment = attachmentRule(ctx, input, def.row.requireAttachment);
   await validate(ctx, input);
   const startCompetence = input.startCompetence ?? def.row.startCompetence;
   if (input.endCompetence && input.endCompetence < startCompetence)
     throw new ValidationError('O encerramento deve ser depois do início');
   await ctx.db
     .update(recurringTasks)
-    .set({ ...(await values(ctx, input)), startCompetence })
+    .set({ ...(await values(ctx, input)), startCompetence, requireAttachment })
     .where(and(eq(recurringTasks.workspaceId, ctx.workspaceId), eq(recurringTasks.id, id)));
   await replaceLinks(ctx, id, input);
+  if (requireAttachment !== def.row.requireAttachment) opts.onAttachmentRuleChange?.(requireAttachment);
   await syncOpenOccurrences(ctx, id);
   return getRecurring(ctx, id);
 }

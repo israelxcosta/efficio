@@ -48,6 +48,18 @@ export function detailActions(t: Pick<TaskDetail, 'occurrence' | 'status'>, p: {
   return out;
 }
 
+/** State notice of "Concluir tarefa" held by "Anexo obrigatório para concluir". */
+export const ATTACHMENT_REQUIRED_NOTICE = 'Anexe um documento para concluir';
+
+/**
+ * Why "Concluir tarefa" is held, or null: an open occurrence whose recurring task requires an attachment
+ * and that has none yet (the API refuses it with 422 too).
+ */
+export function conclusionBlockedReason(t: Pick<TaskDetail, 'requiresAttachment' | 'attachments' | 'status'>): string | null {
+  if (t.status === 'done' || t.status === 'canceled') return null;
+  return t.requiresAttachment && t.attachments.length === 0 ? ATTACHMENT_REQUIRED_NOTICE : null;
+}
+
 /**
  * The main button of the task sheet: concluir an open task; reabrir a closed one; a concluded
  * occurrence (an audit record) reopens with the reason, and only for who may (`canReopen`).

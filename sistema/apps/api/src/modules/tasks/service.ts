@@ -53,7 +53,7 @@ import {
   type taskUpdateSchema,
 } from '@effinance/shared';
 import type { z } from 'zod';
-import { contacts, taskCategories, taskComments, taskEvents, taskFlowSteps, taskSubtasks, tasks, type TaskRow } from '../../db/schema';
+import { contacts, recurringTasks, taskCategories, taskComments, taskEvents, taskFlowSteps, taskSubtasks, tasks, type TaskRow } from '../../db/schema';
 import { now } from '../../lib/clock';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../lib/errors';
 import { likePattern } from '../../lib/sql';
@@ -856,6 +856,7 @@ export async function changeTaskStatus(
   if (!canChangeStatus(ctx, current, status)) assertCanEditTask(ctx, current);
   let activated: string | null = null;
   if (current.status !== status) {
+    if (status === 'done') await assertAttachmentWhenRequired(ctx, current);
     const leavingConclusion = current.status === 'done';
     // The audit record of the registry's occurrences; a task's recurrence reopens like any task.
     if (leavingConclusion && current.occurrenceOrigin === 'registry') {
@@ -901,6 +902,24 @@ export async function changeTaskStatus(
     task: await getTaskDetail(ctx, id),
     activated: activated ? await selectTask(ctx, activated) : null,
   };
+}
+
+export const ATTACHMENT_REQUIRED_MESSAGE = 'Anexe um documento para concluir esta tarefa.';
+
+/**
+ * "Anexo obrigatório para concluir" (owner, 19/12/2026): an occurrence of a recurring task with the switch
+ * on — as the recurring task is now — concludes only with at least one attachment, whoever concludes it.
+ */
+async function assertAttachmentWhenRequired(ctx: TaskContext, task: Pick<TaskRow, 'id' | 'recurringTaskId'>): Promise<void> {
+  if (!task.recurringTaskId) return;
+  const [row] = await ctx.db
+    .select({
+      required: recurringTasks.requireAttachment,
+      attached: sql<boolean>`exists (select 1 from task_attachments ta where ta.workspace_id = ${ctx.workspaceId} and ta.task_id = ${task.id})`,
+    })
+    .from(recurringTasks)
+    .where(and(eq(recurringTasks.workspaceId, ctx.workspaceId), eq(recurringTasks.id, task.recurringTaskId)));
+  if (row?.required && !row.attached) throw new ValidationError(ATTACHMENT_REQUIRED_MESSAGE);
 }
 
 /**

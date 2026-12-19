@@ -66,6 +66,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   'regime_group.included': 'Tarefa incluída no grupo do regime',
   'regime_group.excluded': 'Tarefa removida do grupo do regime',
   'regime_group.restored': 'Tarefa restaurada no grupo do regime',
+  'recurring_task.attachment_rule_changed': 'Anexo obrigatório da tarefa recorrente alterado',
   'onboarding.template_updated': 'Modelo de onboarding alterado',
   'onboarding.overrides_updated': 'Onboarding do cliente ajustado',
   'onboarding.link_created': 'Link de onboarding enviado',

@@ -559,6 +559,7 @@ export function recurringInputOf(r: RecurringTask, patch: Partial<RecurringTaskI
     excludedClientIds: r.excludedClientIds,
     startCompetence: r.startCompetence,
     endCompetence: r.endCompetence,
+    requireAttachment: r.requireAttachment,
     ...patch,
   };
 }
