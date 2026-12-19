@@ -72,7 +72,7 @@ export default function ReportsPage() {
         <SegmentedControl
           ariaLabel="Relatório"
           value={tab}
-          onChange={(t) => update({ aba: t === 'overview' ? null : t, meses: null, ref: null })}
+          onChange={(t) => update({ aba: t === 'overview' ? null : t, meses: null, ref: null, ordem: null })}
           options={[
             { value: 'overview', label: 'Visão geral', icon: <LayoutDashboard /> },
             { value: 'evolucao', label: 'Evolução', icon: <TrendingUp /> },

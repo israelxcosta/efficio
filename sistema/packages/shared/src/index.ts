@@ -13,6 +13,7 @@ export * from './utils/fee-adjustments';
 export * from './integrations';
 export * from './utils/late-fees';
 export * from './utils/delinquency';
+export * from './utils/client-totals';
 export * from './utils/rework';
 export * from './utils/evolution';
 export * from './utils/tasks';

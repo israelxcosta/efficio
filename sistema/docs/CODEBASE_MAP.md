@@ -198,7 +198,7 @@ sequenceDiagram
 | `transfers` | `/transfers` | transferência/aplicação/resgate (`deriveTransferKind`) |
 | `statement` | `/statement` | extrato por data efetiva com saldo corrente |
 | `dashboard` | `/dashboard` | payload único: resumo, 6 meses, categorias, vencimentos (50 + totais), faturas a pagar, saúde, insights |
-| `reports` | `/reports/*` | overview, categories, contacts, comparison, cashflow, delinquency (score do cliente = pagamentos − retrabalho), evolution (base de clientes mês a mês, `evolution.ts`), retrabalho do cliente (`/clients/:id/rework`, `rework.ts`) |
+| `reports` | `/reports/*` | overview, categories, contacts, conferência (`client-totals.ts`; PDF em `client-totals-pdf.ts`, ordem/situação em `@effinance/shared` `utils/client-totals.ts`), comparison, cashflow, delinquency (score do cliente = pagamentos − retrabalho), evolution (base de clientes mês a mês, `evolution.ts`), retrabalho do cliente (`/clients/:id/rework`, `rework.ts`) |
 | `fee-charges` | `/fee-charges/*` | gerar honorários da competência (vigência do fim do mês, `ON CONFLICT`) e "+ Empregados" |
 | `search` | `/search` | lançamentos, contas, categorias, contatos (financeiro só com `finance`); tarefas, recorrentes e sindicatos para todos; ordena pela distância de hoje |
 | `imports` | `/imports` | OFX/CSV: prévia, duplicados, sugestão de categoria, lote com desfazer |

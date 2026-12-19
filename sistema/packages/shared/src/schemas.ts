@@ -64,6 +64,7 @@ import {
 } from './constants';
 import { REGIME_GROUP_FROM_MONTHS, REGIME_GROUP_ITEMS, REGIME_GROUP_REGIMES } from './regime-groups';
 import { COMMON_PASSWORD_MESSAGE, isCommonPassword } from './utils/common-passwords';
+import { CLIENT_TOTALS_FILTERS, CLIENT_TOTALS_SORT_FIELDS, SORT_DIRECTIONS } from './utils/client-totals';
 import { isISODate } from './utils/dates';
 import { OCCURRENCE_PERIOD_RE, sanitizeFileName, TASK_TIME_RE } from './utils/tasks';
 import { isValidCNPJ, isValidCPF, isValidDocument, isValidPhone, onlyDigits } from './utils/documents';
@@ -1062,14 +1063,30 @@ export const categoryReportQuerySchema = z.object({
 export type CategoryReportQuery = z.input<typeof categoryReportQuerySchema>;
 
 /** GET /reports/client-totals (14/12/2026): what was billed to each client in the period, by due date. */
+const clientTotalsQuery = {
+  ...reportRange,
+  /** Only what is due on this day (owner, 14/12/2026: "filtro por data de vencimento"); inside the period. */
+  dueDate: isoDateSchema.optional(),
+};
+const dueDateInPeriod = (v: { from: string; to: string; dueDate?: string }) => !v.dueDate || (v.dueDate >= v.from && v.dueDate <= v.to);
 export const clientTotalsQuerySchema = z
-  .object({
-    ...reportRange,
-    /** Only what is due on this day (owner, 14/12/2026: "filtro por data de vencimento"); inside the period. */
-    dueDate: isoDateSchema.optional(),
-  })
-  .refine((v) => !v.dueDate || (v.dueDate >= v.from && v.dueDate <= v.to), { message: 'Vencimento fora do período', path: ['dueDate'] });
+  .object(clientTotalsQuery)
+  .refine(dueDateInPeriod, { message: 'Vencimento fora do período', path: ['dueDate'] });
 export type ClientTotalsQuery = z.input<typeof clientTotalsQuerySchema>;
+
+/**
+ * GET /reports/client-totals/pdf (19/12/2026): the Conferência as on the screen — same query, plus the
+ * "Todos / Em aberto / Recebidos" filter and the order of the list.
+ */
+export const clientTotalsPdfQuerySchema = z
+  .object({
+    ...clientTotalsQuery,
+    filter: z.enum(CLIENT_TOTALS_FILTERS).default('all'),
+    sort: z.enum(CLIENT_TOTALS_SORT_FIELDS).default('due'),
+    dir: z.enum(SORT_DIRECTIONS).default('asc'),
+  })
+  .refine(dueDateInPeriod, { message: 'Vencimento fora do período', path: ['dueDate'] });
+export type ClientTotalsPdfQuery = z.input<typeof clientTotalsPdfQuerySchema>;
 
 export const contactReportQuerySchema = z.object({
   ...reportRange,

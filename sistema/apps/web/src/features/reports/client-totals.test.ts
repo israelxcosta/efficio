@@ -6,6 +6,8 @@ import {
   conferenciaRows,
   dueDatesLabel,
   monthParts,
+  nextClientTotalsSort,
+  parseClientTotalsSort,
   situationLabel,
   type ClientTotalsItem,
 } from './client-totals-logic';
@@ -94,5 +96,92 @@ describe('conferência: partes do mês e números do topo', () => {
     ]);
     expect(conferenciaRows(items, 'open').map((i) => i.client.name)).toEqual(['Instituto Aprender Educação Ltda', 'Juliana Prado Design', 'Transportadora Rota Sul Ltda']);
     expect(conferenciaRows(items, 'received').map((i) => i.client.name)).toEqual(['Farmácia Vida Saudável Ltda', 'Padaria Pão Quente Ltda']);
+  });
+});
+
+// Setas para ordenar (dono, 19/12/2026).
+describe('conferência: ordem da lista', () => {
+  const names = (rows: ClientTotalsItem[]) => rows.map((i) => i.client.name);
+
+  it('cliente em ordem alfabética pt-BR, sem diferenciar acentos nem maiúsculas', () => {
+    const list = [
+      item('Ótica Central', [{ date: '2026-12-10', amount: 1, open: 0 }]),
+      item('abacaxi Frutas', [{ date: '2026-12-10', amount: 1, open: 0 }]),
+      item('Água Viva Ltda', [{ date: '2026-12-10', amount: 1, open: 0 }]),
+      item('Oficina 10', [{ date: '2026-12-10', amount: 1, open: 0 }]),
+      item('Oficina 9', [{ date: '2026-12-10', amount: 1, open: 0 }]),
+    ];
+    expect(names(conferenciaRows(list, 'all', { field: 'name', dir: 'asc' }, TODAY))).toEqual([
+      'abacaxi Frutas', 'Água Viva Ltda', 'Oficina 9', 'Oficina 10', 'Ótica Central',
+    ]);
+    expect(names(conferenciaRows(list, 'all', { field: 'name', dir: 'desc' }, TODAY))).toEqual([
+      'Ótica Central', 'Oficina 10', 'Oficina 9', 'Água Viva Ltda', 'abacaxi Frutas',
+    ]);
+  });
+
+  it('vencimento pelo primeiro dia, nos dois sentidos; o padrão é o vencimento crescente', () => {
+    expect(conferenciaRows(items, 'all', { field: 'due', dir: 'asc' }, TODAY)).toEqual(conferenciaRows(items));
+    expect(names(conferenciaRows(items, 'all', { field: 'due', dir: 'desc' }, TODAY))).toEqual([
+      'Transportadora Rota Sul Ltda',
+      'Juliana Prado Design',
+      'Instituto Aprender Educação Ltda',
+      // Farmácia vence nos dias 03 e 07: conta o primeiro (03), então fica depois da Padaria (07).
+      'Padaria Pão Quente Ltda',
+      'Farmácia Vida Saudável Ltda',
+    ]);
+  });
+
+  it('valores: o "—" (zero) vai para o começo na crescente e para o fim na decrescente', () => {
+    const list = [
+      { ...item('B', [{ date: '2026-12-10', amount: 300, open: 0 }]), others: 0 },
+      { ...item('A', [{ date: '2026-12-10', amount: 100, open: 0 }]), others: 100 },
+      { ...item('C', [{ date: '2026-12-10', amount: 200, open: 0 }]), others: 0 },
+      { ...item('D', [{ date: '2026-12-10', amount: 500, open: 0 }]), others: 500 },
+    ];
+    expect(names(conferenciaRows(list, 'all', { field: 'others', dir: 'asc' }, TODAY))).toEqual(['B', 'C', 'A', 'D']);
+    expect(names(conferenciaRows(list, 'all', { field: 'others', dir: 'desc' }, TODAY))).toEqual(['D', 'A', 'B', 'C']);
+    expect(names(conferenciaRows(list, 'all', { field: 'total', dir: 'desc' }, TODAY))).toEqual(['D', 'B', 'C', 'A']);
+    expect(names(conferenciaRows(items, 'all', { field: 'open', dir: 'asc' }, TODAY)).slice(0, 2)).toEqual([
+      'Farmácia Vida Saudável Ltda',
+      'Padaria Pão Quente Ltda',
+    ]);
+  });
+
+  it('situação: vencido há mais tempo, vence hoje, a vencer e recebido (e o inverso)', () => {
+    const list = [
+      ...items,
+      item('Vencida há mais tempo Ltda', [{ date: '2026-12-02', amount: 100, open: 100 }]),
+      item('A vencer depois Ltda', [{ date: '2026-12-28', amount: 100, open: 100 }]),
+    ];
+    const asc = names(conferenciaRows(list, 'all', { field: 'situation', dir: 'asc' }, TODAY));
+    expect(asc).toEqual([
+      'Vencida há mais tempo Ltda',
+      'Instituto Aprender Educação Ltda',
+      'Juliana Prado Design',
+      'Transportadora Rota Sul Ltda',
+      'A vencer depois Ltda',
+      'Farmácia Vida Saudável Ltda',
+      'Padaria Pão Quente Ltda',
+    ]);
+    const desc = names(conferenciaRows(list, 'all', { field: 'situation', dir: 'desc' }, TODAY));
+    expect(desc.slice(0, 2).sort()).toEqual(['Farmácia Vida Saudável Ltda', 'Padaria Pão Quente Ltda']);
+    expect(desc.slice(2)).toEqual([...asc.slice(0, 5)].reverse());
+  });
+
+  it('filtro e ordem juntos', () => {
+    expect(names(conferenciaRows(items, 'open', { field: 'open', dir: 'desc' }, TODAY))).toEqual([
+      'Transportadora Rota Sul Ltda',
+      'Instituto Aprender Educação Ltda',
+      'Juliana Prado Design',
+    ]);
+  });
+
+  it('clique alterna crescente e decrescente; coluna nova começa crescente; URL inválida volta ao padrão', () => {
+    expect(nextClientTotalsSort({ field: 'due', dir: 'asc' }, 'due')).toEqual({ field: 'due', dir: 'desc' });
+    expect(nextClientTotalsSort({ field: 'due', dir: 'desc' }, 'due')).toEqual({ field: 'due', dir: 'asc' });
+    expect(nextClientTotalsSort({ field: 'due', dir: 'desc' }, 'name')).toEqual({ field: 'name', dir: 'asc' });
+    expect(parseClientTotalsSort('total_desc')).toEqual({ field: 'total', dir: 'desc' });
+    expect(parseClientTotalsSort(null)).toEqual({ field: 'due', dir: 'asc' });
+    expect(parseClientTotalsSort('valor_up')).toEqual({ field: 'due', dir: 'asc' });
   });
 });

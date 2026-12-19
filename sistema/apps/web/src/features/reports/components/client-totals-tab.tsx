@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Download } from 'lucide-react';
+import { useSearchParams } from 'react-router';
+import { ArrowDown, ArrowUp, Download, FileText } from 'lucide-react';
 import { formatDateBR, formatDocument, todayISO } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -9,23 +10,34 @@ import { ErrorState } from '@/components/ui/misc';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SortButton } from '@/components/ui/sort-button';
 import { CHART_COLORS, formatMoney, NegativeMark, Swatch } from '@/components/charts/chart-utils';
 import { StackBar } from '@/components/charts/stack-bar';
 import { stackSegments } from '@/components/charts/chart-scale';
 import { saveBlob } from '@/lib/api';
+import { toastError } from '@/lib/notify';
 import { toCsv } from '@/lib/csv';
 import { cn, pluralize } from '@/lib/utils';
-import { useClientTotalsReport } from '../api';
+import { downloadClientTotalsPdf, useClientTotalsReport } from '../api';
 import {
   clientSituation,
   clientTotalsSummary,
   conferenciaRows,
   dueDatesLabel,
   monthParts,
+  nextClientTotalsSort,
+  parseClientTotalsSort,
   situationLabel,
+  CLIENT_TOTALS_FILTER_LABELS,
+  CLIENT_TOTALS_FILTERS,
+  CLIENT_TOTALS_SORT_FIELDS,
+  CLIENT_TOTALS_SORT_LABELS,
+  DEFAULT_CLIENT_TOTALS_SORT,
   type ClientSituation,
   type ClientTotalsFilter,
   type ClientTotalsItem,
+  type ClientTotalsSort,
+  type ClientTotalsSortField,
 } from '../client-totals-logic';
 
 // Conferência por cliente (14/12/2026; redesign 18/12/2026): who paid what was billed in the period, by due date.
@@ -43,11 +55,8 @@ const SITUATION_COLOR: Record<ClientSituation['kind'], string> = {
   upcoming: CHART_COLORS.neutral,
 };
 
-const FILTERS: { value: ClientTotalsFilter; label: string }[] = [
-  { value: 'all', label: 'Todos' },
-  { value: 'open', label: 'Em aberto' },
-  { value: 'received', label: 'Recebidos' },
-];
+/** The same names the PDF prints. */
+const FILTERS: { value: ClientTotalsFilter; label: string }[] = CLIENT_TOTALS_FILTERS.map((value) => ({ value, label: CLIENT_TOTALS_FILTER_LABELS[value] }));
 
 /** Bold count + words, for the footers of the number strip ("3 de 7 clientes"). */
 function Count({ n, children }: { n: ReactNode; children: ReactNode }) {
@@ -77,10 +86,33 @@ export function ClientTotalsTab({ from, to }: { from: string; to: string }) {
   // One due date of the period (owner, 14/12/2026); a day outside a new period is dropped.
   const [picked, setPicked] = useState('');
   const [filter, setFilter] = useState<ClientTotalsFilter>('all');
+  // Order of the list (19/12/2026): ?ordem=name_asc etc. in the URL, like Contas a receber; default, due date.
+  const [params, setParams] = useSearchParams();
+  const sort = parseClientTotalsSort(params.get('ordem'));
+  const [makingPdf, setMakingPdf] = useState(false);
   const dueDate = picked && picked >= from && picked <= to ? picked : '';
   const report = useClientTotalsReport({ from, to, dueDate: dueDate || undefined });
   const r = report.data;
   const today = todayISO();
+
+  function changeSort(next: ClientTotalsSort) {
+    const p = new URLSearchParams(params);
+    if (next.field === DEFAULT_CLIENT_TOTALS_SORT.field && next.dir === DEFAULT_CLIENT_TOTALS_SORT.dir) p.delete('ordem');
+    else p.set('ordem', `${next.field}_${next.dir}`);
+    setParams(p, { replace: true });
+  }
+  const sortBy = (field: ClientTotalsSortField) => changeSort(nextClientTotalsSort(sort, field));
+
+  async function exportPdf() {
+    setMakingPdf(true);
+    try {
+      await downloadClientTotalsPdf({ from, to, dueDate: dueDate || undefined, filter, sort: sort.field, dir: sort.dir });
+    } catch (error) {
+      toastError(error);
+    } finally {
+      setMakingPdf(false);
+    }
+  }
 
   function exportCsv() {
     if (!r) return;
@@ -122,9 +154,14 @@ export function ClientTotalsTab({ from, to }: { from: string; to: string }) {
         ))}
       </Select>
       <SegmentedControl ariaLabel="Situação" size="sm" value={filter} onChange={setFilter} options={FILTERS} />
-      <Button variant="outline" size="toolbar" onClick={exportCsv} disabled={!r || r.items.length === 0} className="sm:ml-auto">
-        <Download className="size-4" /> Exportar CSV
-      </Button>
+      <div className="flex gap-2 sm:ml-auto">
+        <Button variant="outline" size="toolbar" onClick={exportCsv} disabled={!r || r.items.length === 0}>
+          <Download className="size-4" /> Exportar CSV
+        </Button>
+        <Button variant="outline" size="toolbar" onClick={exportPdf} loading={makingPdf} disabled={!r || r.items.length === 0}>
+          {makingPdf ? null : <FileText className="size-4" />} PDF
+        </Button>
+      </div>
     </div>
   );
 
@@ -151,7 +188,7 @@ export function ClientTotalsTab({ from, to }: { from: string; to: string }) {
 
   const summary = clientTotalsSummary(r.items, today);
   const parts = monthParts(r.items, today);
-  const rows = conferenciaRows(r.items, filter);
+  const rows = conferenciaRows(r.items, filter, sort, today);
   const oneMonth = from.slice(0, 7) === to.slice(0, 7);
   const totalLabel = dueDate ? `A receber em ${formatDateBR(dueDate)}` : oneMonth ? 'A receber no mês' : 'A receber no período';
   const clients = (n: number) => (n === 1 ? 'cliente' : 'clientes');
@@ -209,7 +246,8 @@ export function ClientTotalsTab({ from, to }: { from: string; to: string }) {
           <EmptyState className="py-10" title={filter === 'open' ? 'Nenhum cliente em aberto' : 'Nenhum cliente recebido'} />
         ) : (
           <>
-            <ClientsTable rows={rows} today={today} total={r.total} employeeCount={summary.employeeCount} filtered={filter !== 'all'} />
+            <ClientsTable rows={rows} today={today} total={r.total} employeeCount={summary.employeeCount} filtered={filter !== 'all'} sort={sort} onSort={sortBy} />
+            <MobileSort sort={sort} onChange={changeSort} />
             <ClientsList rows={rows} today={today} />
           </>
         )}
@@ -272,31 +310,38 @@ function ClientsTable({
   total,
   employeeCount,
   filtered,
+  sort,
+  onSort,
 }: {
   rows: ClientTotalsItem[];
   today: string;
   total: { fees: number; employees: number; others: number; total: number; received: number; open: number };
   employeeCount: number;
   filtered: boolean;
+  sort: ClientTotalsSort;
+  onSort: (field: ClientTotalsSortField) => void;
 }) {
   // A filtered list totals what it shows; the whole list keeps the report's own total.
   const sum = (k: keyof typeof total) => (filtered ? rows.reduce((a, i) => a + i[k], 0) : total[k]);
   const employees = filtered ? rows.reduce((a, i) => a + i.employeeCount, 0) : employeeCount;
   const num = 'px-3 py-3 text-right align-middle';
+  const head = (field: ClientTotalsSortField) => (
+    <SortButton label={CLIENT_TOTALS_SORT_LABELS[field]} dir={sort.field === field ? sort.dir : null} onClick={() => onSort(field)} />
+  );
+  const ariaSort = (field: ClientTotalsSortField) => (sort.field === field ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined);
   return (
     <div className="mt-5 hidden overflow-x-auto px-5 pb-5 md:block">
       <table className="w-full min-w-[960px] text-body-sm">
         <thead className="text-caption text-muted">
           <tr className="border-b border-border">
-            <th className="py-3 pr-3 text-left font-medium">Cliente</th>
-            <th className="px-3 py-3 text-left font-medium">Vencimento</th>
-            <th className="px-3 py-3 text-right font-medium">Honorários</th>
-            <th className="px-3 py-3 text-right font-medium">Empregados</th>
-            <th className="px-3 py-3 text-right font-medium">Outros</th>
-            <th className="px-3 py-3 text-right font-medium">Total</th>
-            <th className="px-3 py-3 text-right font-medium">Recebido</th>
-            <th className="px-3 py-3 text-right font-medium">Em aberto</th>
-            <th className="py-3 pl-4 text-left font-medium">Situação</th>
+            <th aria-sort={ariaSort('name')} className="py-3 pr-3 text-left font-medium">{head('name')}</th>
+            <th aria-sort={ariaSort('due')} className="px-3 py-3 text-left font-medium">{head('due')}</th>
+            {(['fees', 'employees', 'others', 'total', 'received', 'open'] as const).map((f) => (
+              <th key={f} aria-sort={ariaSort(f)} className="px-3 py-3 text-right font-medium">
+                {head(f)}
+              </th>
+            ))}
+            <th aria-sort={ariaSort('situation')} className="py-3 pl-4 text-left font-medium">{head('situation')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
@@ -360,10 +405,41 @@ function ClientsTable({
   );
 }
 
+/** Phones (the list has no column heads): "Ordenar por" and the direction. */
+function MobileSort({ sort, onChange }: { sort: ClientTotalsSort; onChange: (sort: ClientTotalsSort) => void }) {
+  const asc = sort.dir === 'asc';
+  return (
+    <div className="mt-5 flex items-center gap-2 px-4 md:hidden">
+      <Select
+        size_="sm"
+        aria-label="Ordenar por"
+        value={sort.field}
+        onChange={(e) => onChange({ field: e.target.value as ClientTotalsSortField, dir: 'asc' })}
+        className="min-w-0 flex-1"
+      >
+        {CLIENT_TOTALS_SORT_FIELDS.map((f) => (
+          <option key={f} value={f}>
+            {`Ordenar por ${CLIENT_TOTALS_SORT_LABELS[f].toLowerCase()}`}
+          </option>
+        ))}
+      </Select>
+      <Button
+        variant="outline"
+        size="toolbar"
+        onClick={() => onChange({ field: sort.field, dir: asc ? 'desc' : 'asc' })}
+        aria-label={asc ? 'Crescente; inverter a ordem' : 'Decrescente; inverter a ordem'}
+      >
+        {asc ? <ArrowUp className="size-4" /> : <ArrowDown className="size-4" />}
+        {asc ? 'Crescente' : 'Decrescente'}
+      </Button>
+    </div>
+  );
+}
+
 /** Phones: one block per client (name, due date and situation, then only the parts that are not zero). */
 function ClientsList({ rows, today }: { rows: ClientTotalsItem[]; today: string }) {
   return (
-    <ul className="mt-5 divide-y divide-border border-t border-border md:hidden">
+    <ul className="mt-3 divide-y divide-border border-t border-border md:hidden">
       {rows.map((i) => {
         const lines: [string, ReactNode][] = [];
         if (i.fees) lines.push(['Honorários', formatMoney(i.fees)]);

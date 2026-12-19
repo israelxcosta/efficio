@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Plus, Receipt, Search, HandCoins, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Plus, Receipt, Search, HandCoins, SlidersHorizontal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { mergeEmployeeCharges, type MergedRow } from '../merge-employees';
 import { formatBRL, todayISO, type Transaction, type TransactionListResponse } from '@effinance/shared';
@@ -18,6 +18,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select } from '@/components/ui/select';
 import { Sheet } from '@/components/ui/sheet';
 import { SkeletonRows } from '@/components/ui/skeleton';
+import { SortButton as ColumnSortButton } from '@/components/ui/sort-button';
 import { PERIOD_MODE_LABELS, periodRange, type PeriodMode } from '@/lib/period';
 import { useAccounts } from '@/features/accounts/api';
 import { useCards } from '@/features/cards/api';
@@ -485,18 +486,6 @@ type ListSort = `${SortField}_${'asc' | 'desc'}`;
 
 /** Header with ↑/↓ (14/12/2026): click sorts by the column; again, the other way. */
 function SortButton({ label, field, sort, onSort }: { label: string; field: SortField; sort: ListSort; onSort: (field: SortField) => void }) {
-  const active = sort.startsWith(`${field}_`);
-  const Icon = !active ? ArrowUpDown : sort.endsWith('_asc') ? ArrowUp : ArrowDown;
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(field)}
-      className={cn('inline-flex items-center gap-1 rounded hover:text-fg', active && 'text-fg')}
-      aria-label={`Ordenar por ${label.toLowerCase()}`}
-      aria-sort={undefined}
-    >
-      {label}
-      <Icon className={cn('size-3', !active && 'opacity-50')} aria-hidden />
-    </button>
-  );
+  const dir = sort.startsWith(`${field}_`) ? (sort.endsWith('_asc') ? 'asc' : 'desc') : null;
+  return <ColumnSortButton label={label} dir={dir} onClick={() => onSort(field)} />;
 }

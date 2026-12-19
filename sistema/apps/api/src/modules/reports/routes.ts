@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
   cashflowReportQuerySchema,
+  clientTotalsPdfQuerySchema,
   clientTotalsQuerySchema,
   categoryReportQuerySchema,
   comparisonReportQuerySchema,
@@ -11,9 +12,12 @@ import {
   receiptsReportQuerySchema,
 } from '@effinance/shared';
 import { financeOnly } from '../../lib/finance-access';
+import { rateLimited } from '../../lib/platform';
+import { contentDisposition } from '../tasks/file-check';
 import { idParams } from '../common/params';
 import { cashflowReport, categoryReport, comparisonReport, contactReport, overviewReport } from './service';
 import { clientTotalsReport } from './client-totals';
+import { clientTotalsPdf } from './client-totals-pdf';
 import { delinquencyReport } from './delinquency';
 import { evolutionReport } from './evolution';
 import { receiptsReport } from './receipts';
@@ -34,6 +38,20 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
   );
   app.get('/client-totals', { schema: { querystring: clientTotalsQuerySchema } }, async (req) =>
     clientTotalsReport(req.db, req.workspaceId, req.query),
+  );
+  // Conferência em PDF (19/12/2026): the screen as it is (filters and order). Built on the event loop, so a
+  // route limit of its own.
+  app.get(
+    '/client-totals/pdf',
+    { schema: { querystring: clientTotalsPdfQuerySchema }, config: rateLimited(app.platform, 10, '1 minute') },
+    async (req, reply) => {
+      const file = await clientTotalsPdf(req.db, req.workspaceId, req.query);
+      return reply
+        .header('content-type', 'application/pdf')
+        .header('content-disposition', contentDisposition(file.fileName))
+        .header('cache-control', 'no-store')
+        .send(file.pdf);
+    },
   );
   app.get('/contacts', { schema: { querystring: contactReportQuerySchema } }, async (req) =>
     contactReport(req.db, req.workspaceId, req.query),

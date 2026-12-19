@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { clientTotalsPdfFileName } from '@effinance/shared';
 import type {
   CashflowReportQuery,
   CashflowReportResponse,
@@ -7,6 +8,7 @@ import type {
   ComparisonReportQuery,
   ComparisonReportResponse,
   ContactReportQuery,
+  ClientTotalsPdfQuery,
   ClientTotalsQuery,
   ClientTotalsResponse,
   ClientReworkResponse,
@@ -21,7 +23,7 @@ import type {
   Transaction,
   TransactionListResponse,
 } from '@effinance/shared';
-import { api } from '@/lib/api';
+import { api, apiDownload, saveBlob } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
 
 type Q = Record<string, string | number | boolean | undefined>;
@@ -42,6 +44,12 @@ export const useCategoryReport = (p: CategoryReportQuery, enabled = true) => use
 export const useContactReport = (p: ContactReportQuery, enabled = true) => useReport<ContactReportResponse>('contacts', p, enabled);
 /** Conferência por cliente (14/12/2026). */
 export const useClientTotalsReport = (p: ClientTotalsQuery) => useReport<ClientTotalsResponse>('client-totals', p);
+
+/** Conferência em PDF (19/12/2026): the screen as it is (filters and order), named by the server. */
+export async function downloadClientTotalsPdf(p: ClientTotalsPdfQuery): Promise<void> {
+  const { blob, fileName } = await apiDownload('/reports/client-totals/pdf', { query: { ...p } }, clientTotalsPdfFileName(p));
+  saveBlob(blob, fileName);
+}
 export const useComparisonReport = (p: ComparisonReportQuery) => useReport<ComparisonReportResponse>('comparison', p);
 export const useCashflowReport = (p: CashflowReportQuery, enabled = true) =>
   useReport<CashflowReportResponse>('cashflow', p, enabled);
