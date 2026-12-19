@@ -60,7 +60,7 @@ import { useTaskSheetLinks } from '@/features/tasks/task-links';
 import { tasksHref } from '@/features/tasks/url-state';
 import { useTransactions } from '@/features/transactions/api';
 import { ApiRequestError } from '@/lib/api';
-import { copyText } from '@/lib/clipboard';
+import { copyDigits } from '@/lib/clipboard';
 import { toastError } from '@/lib/notify';
 import { isUuid } from '@/lib/safe-url';
 import { cn, initials, pluralize } from '@/lib/utils';
@@ -233,7 +233,7 @@ function ClientRecord({ client: c, back }: { client: Client; back: ReactNode }) 
                   className="ml-0.5"
                   aria-label="Copiar CNPJ"
                   onClick={async () => {
-                    if (await copyText(formatCNPJ(c.document))) toast.success('CNPJ copiado.');
+                    if (await copyDigits(c.document)) toast.success('CNPJ copiado.');
                     else toast.error('Não foi possível copiar.');
                   }}
                 >

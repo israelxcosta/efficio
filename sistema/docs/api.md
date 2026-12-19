@@ -1021,6 +1021,7 @@ cliente, escritório e contrato, permissões por pessoa, foto do perfil) está i
 | --- | --- | --- | --- | --- |
 | GET | `/api/tasks/options` | — | `TaskOptionsResponse` (hoje, você, membros com departamento, departamentos, categorias, clientes) | todos |
 | GET | `/api/tasks/clients` | — | `TaskClientOption[]` (clientes em leitura, sem honorários) | todos |
+| GET | `/api/tasks/clients/:id/summary` | — | `TaskClientSummary` (balão da Auditoria: CNPJ decifrado, regime, anexo, inscrições; nada financeiro nem acessos; outro espaço ou fornecedor → 404) | todos |
 | GET | `/api/tasks/members` | — | `TaskMember[]` | todos |
 | PUT | `/api/tasks/members/:userId/department` | `memberDepartmentSchema` | `TaskMember` | admin |
 | GET | `/api/tasks/departments` | — | `TaskDepartment[]` (membros, em aberto, atrasadas, recorrentes ativas, total) | todos |

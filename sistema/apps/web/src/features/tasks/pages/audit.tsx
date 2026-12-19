@@ -46,6 +46,7 @@ import { DUE_TONE_CLASS, shortDate } from '../due';
 import { competenceName, deadlineTip, groupDeadlineInfo, periodLabel } from '../occurrence';
 import { toggleClass, SummaryLabel } from '../components/tasks-summary';
 import { AUDIT_ROW_GRID, AuditClientRowView, AuditColumnsHeader, AuditOccurrenceRow, ProgressTrack } from '../components/audit-occurrence-row';
+import { ClientInfoCard, isKeyboardFocus } from '../components/client-info-card';
 import { MemberPicker } from '../components/pickers';
 
 /** Auditoria mensal (spec §11): the recurring tasks of a competence, by client (a list) or by task. */
@@ -466,6 +467,8 @@ function AuditClientList({ data, filters, today, announce, monthName }: SharedPr
   const items = accordionByClient(data, filters);
   const [open, setOpen] = useState<Set<string>>(() => new Set(autoExpandedClients(items.map((i) => i.client))));
   const [focus, setFocus] = useState(0);
+  /** Row with keyboard focus: its client's balloon opens (as on hover over the name). */
+  const [keyboardRow, setKeyboardRow] = useState<string | null>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const ids = items.map((i) => i.client.id).join('|');
   useEffect(() => {
@@ -524,7 +527,11 @@ function AuditClientList({ data, filters, today, announce, monthName }: SharedPr
                 aria-controls={regionId}
                 aria-label={`${client.name}: ${progress.text} concluídas${client.overduePending ? `, ${client.overduePending} atrasadas` : ''}${client.monthConcludedAt ? ', mês concluído' : ''}. ${expanded ? 'Recolher' : 'Mostrar'} obrigações.`}
                 tabIndex={index === focus ? 0 : -1}
-                onFocus={() => setFocus(index)}
+                onFocus={(e) => {
+                  setFocus(index);
+                  setKeyboardRow(isKeyboardFocus(e.currentTarget) ? client.id : null);
+                }}
+                onBlur={() => setKeyboardRow(null)}
                 onKeyDown={(e) => onRowKey(e, index, client.id)}
                 onClick={() => toggle(client.id)}
                 className={cn(
@@ -532,7 +539,18 @@ function AuditClientList({ data, filters, today, announce, monthName }: SharedPr
                   AUDIT_ROW_GRID,
                 )}
               >
-                <AuditClientRowView client={client} cells={cells.map((c) => c.cell)} today={today} expanded={expanded} regionId={regionId} />
+                <AuditClientRowView
+                  client={client}
+                  cells={cells.map((c) => c.cell)}
+                  today={today}
+                  expanded={expanded}
+                  regionId={regionId}
+                  wrapName={(name) => (
+                    <ClientInfoCard client={client} focusOpen={keyboardRow === client.id}>
+                      {name}
+                    </ClientInfoCard>
+                  )}
+                />
               </button>
               {expanded ? (
                 <div id={regionId} role="region" aria-label={`Obrigações de ${client.name} em ${monthName}`} className="pb-2">

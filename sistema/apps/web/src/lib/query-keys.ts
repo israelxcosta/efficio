@@ -66,6 +66,8 @@ export const qk = {
   taskNotes: ['task-notes'] as const,
   /** Every client (all pages of /clients) for the read-only clients screen of the Gestão. */
   allClients: ['clients', 'all'] as const,
+  /** Basic data of one client (`GET /tasks/clients/:id/summary`): under `clients`, so a client edit refreshes it. */
+  taskClientSummary: (id: string) => ['clients', 'task-summary', id] as const,
   // Phase 3: unions, deadlines (documents and agreements), office, contract and permissions per person.
   unions: (params?: Params) => ['unions', 'list', params ?? {}] as const,
   union: (id: string) => ['unions', 'detail', id] as const,

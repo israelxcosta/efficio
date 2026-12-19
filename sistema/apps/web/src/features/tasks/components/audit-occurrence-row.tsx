@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { ChevronRight, LockKeyhole } from 'lucide-react';
 import { RECURRENCE_PERIOD_LABELS, TAX_REGIME_LABELS, type AuditClientRow, type AuditColumn, type AuditMatrixResponse, type ISODate, type OccurrenceCell } from '@effinance/shared';
 import { MemberAvatar } from '@/components/ui/member-avatar';
@@ -26,6 +26,7 @@ import { dateTimeBR } from '../format';
 import { assigneeSourceText, deadlineTip, periodLabel } from '../occurrence';
 import { useTaskSheetLinks } from '../task-links';
 import { useCellStatus, type CellChangeContext } from '../use-cell-status';
+import { ClientInfoCard } from './client-info-card';
 import { OccurrenceCellControl, OccurrenceStatusGlyph } from './matrix-cell';
 
 export type { AuditRowLead } from '../audit-logic';
@@ -89,6 +90,8 @@ export function ProgressTrack({ done, live }: { done: number; live: number }) {
   );
 }
 
+const wrap = (el: ReactElement, wrapName?: (name: ReactElement) => ReactNode) => (wrapName ? wrapName(el) : el);
+
 export interface AuditClientRowViewProps {
   client: AuditClientRow;
   cells: OccurrenceCell[];
@@ -96,6 +99,8 @@ export interface AuditClientRowViewProps {
   expanded: boolean;
   /** Id of the region the row opens (the button's `aria-controls`). */
   regionId: string;
+  /** Wraps the name (the audit's balloon with the client's data). */
+  wrapName?: (name: ReactElement) => ReactNode;
 }
 
 /**
@@ -105,7 +110,7 @@ export interface AuditClientRowViewProps {
  * moment of a concluded month (Data de conclusão / Conclusão). Below @4xl, a `flex` with the alert in
  * the subtitle.
  */
-export function AuditClientRowView({ client, cells, today, expanded, regionId }: AuditClientRowViewProps) {
+export function AuditClientRowView({ client, cells, today, expanded, regionId, wrapName }: AuditClientRowViewProps) {
   const progress = clientProgress(client);
   const next = clientNextTarget(cells);
   const note = clientDeadlineNote(client);
@@ -117,7 +122,7 @@ export function AuditClientRowView({ client, cells, today, expanded, regionId }:
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-body-sm font-semibold text-fg">{client.name}</span>
+            {wrap(<span className="truncate text-body-sm font-semibold text-fg">{client.name}</span>, wrapName)}
             <MonthLock client={client} today={today} />
           </span>
           <span className="mt-0.5 block truncate text-mini text-muted">
@@ -182,7 +187,19 @@ export function AuditOccurrenceRow({ lead, cell, column, client, data, today, mo
   ) : (
     <OccurrenceStatusGlyph cell={cell} large label={`${column.name}, ${client.name}: ${cellTip(cell, department)}`} />
   );
-  return <AuditOccurrenceRowView lead={lead} cell={cell} column={column} client={client} today={today} control={control} dimmed={dimmed} onOpenTask={() => openTask(cell.taskId)} />;
+  return (
+    <AuditOccurrenceRowView
+      lead={lead}
+      cell={cell}
+      column={column}
+      client={client}
+      today={today}
+      control={control}
+      dimmed={dimmed}
+      onOpenTask={() => openTask(cell.taskId)}
+      wrapName={lead === 'client' ? (name) => <ClientInfoCard client={client}>{name}</ClientInfoCard> : undefined}
+    />
+  );
 }
 
 export interface AuditOccurrenceRowViewProps {
@@ -195,10 +212,12 @@ export interface AuditOccurrenceRowViewProps {
   control: ReactNode;
   dimmed: boolean;
   onOpenTask: () => void;
+  /** Wraps the name button (lead `client`: the balloon with the client's data, in place of the title). */
+  wrapName?: (name: ReactElement) => ReactNode;
 }
 
 /** The row itself (no data hooks): lead column, Departamento, Responsável, Prazo, Situação and the conclusion. */
-export function AuditOccurrenceRowView({ lead, cell, column, client, today, control, dimmed, onOpenTask }: AuditOccurrenceRowViewProps) {
+export function AuditOccurrenceRowView({ lead, cell, column, client, today, control, dimmed, onOpenTask, wrapName }: AuditOccurrenceRowViewProps) {
   const done = cell.status === 'done';
   const canceled = cell.status === 'canceled';
   const department = column.department.name;
@@ -218,20 +237,23 @@ export function AuditOccurrenceRowView({ lead, cell, column, client, today, cont
     <li className={cn('flex min-h-13 items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-surface @lg:px-3', AUDIT_ROW_GRID, dimmed && 'opacity-70')}>
       {/* Cliente / Obrigação (and, below @4xl, at most two more stacked lines) */}
       <div data-col="lead" className="min-w-0 flex-1 @lg:pl-10">
-        <button
-          type="button"
-          onClick={onOpenTask}
-          title={name}
-          className={cn('flex max-w-full items-center gap-1.5 rounded-sm text-left text-body-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', canceled ? 'text-muted' : 'text-fg')}
-        >
-          {lead === 'client' && client.monthConcludedAt ? (
-            <span role="img" aria-label="Mês concluído" className="inline-flex shrink-0 text-muted">
-              <LockKeyhole className="size-3" aria-hidden />
-            </span>
-          ) : null}
-          <span className="truncate">{name}</span>
-          {lead === 'obligation' && period ? <span className="shrink-0 text-mini font-normal text-muted">{period}</span> : null}
-        </button>
+        {wrap(
+          <button
+            type="button"
+            onClick={onOpenTask}
+            title={wrapName ? undefined : name}
+            className={cn('flex max-w-full items-center gap-1.5 rounded-sm text-left text-body-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', canceled ? 'text-muted' : 'text-fg')}
+          >
+            {lead === 'client' && client.monthConcludedAt ? (
+              <span role="img" aria-label="Mês concluído" className="inline-flex shrink-0 text-muted">
+                <LockKeyhole className="size-3" aria-hidden />
+              </span>
+            ) : null}
+            <span className="truncate">{name}</span>
+            {lead === 'obligation' && period ? <span className="shrink-0 text-mini font-normal text-muted">{period}</span> : null}
+          </button>,
+          wrapName,
+        )}
         {lead === 'client' ? (
           <p className="hidden truncate text-mini text-muted @4xl:block">{TAX_REGIME_LABELS[client.taxRegime]}</p>
         ) : (

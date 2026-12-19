@@ -7,6 +7,7 @@ import type {
   TaskCategory,
   taskCategoryInputSchema,
   TaskClientOption,
+  TaskClientSummary,
   TaskDepartment,
   taskDepartmentInputSchema,
   TaskMember,
@@ -392,6 +393,43 @@ export async function clientOptions(
     openedAt: r.openedAt,
     inactivatedAt: r.inactivatedAt,
   }));
+}
+
+/**
+ * Basic registry data of one client (the audit's balloon over the name): CNPJ decrypted, regime, Simples
+ * annex and the registrations (in clear, public data). Every member reads it, like the CNPJ the audit
+ * already shows; nothing financial and no accesses. Another workspace's id (or a supplier's): 404.
+ */
+export async function clientSummary(
+  ctx: Pick<TaskContext, 'db' | 'workspaceId' | 'cipher'>,
+  id: string,
+): Promise<TaskClientSummary> {
+  const [row] = await ctx.db
+    .select({
+      id: contacts.id,
+      name: contacts.name,
+      tradeName: contacts.tradeName,
+      document: contacts.document,
+      taxRegime: contacts.taxRegime,
+      simplesAnnex: contacts.simplesAnnex,
+      stateRegistration: contacts.stateRegistration,
+      stateRegistrationExempt: contacts.stateRegistrationExempt,
+      municipalRegistration: contacts.municipalRegistration,
+    })
+    .from(contacts)
+    .where(and(eq(contacts.workspaceId, ctx.workspaceId), eq(contacts.kind, 'client'), eq(contacts.id, id)));
+  if (!row) throw new NotFoundError('Cliente não encontrado');
+  return {
+    id: row.id,
+    name: clientDisplayName(row),
+    legalName: row.name,
+    document: (await ctx.cipher.decrypt('contacts', 'document', row.document)) ?? '',
+    taxRegime: row.taxRegime ?? 'other',
+    simplesAnnex: row.simplesAnnex,
+    stateRegistration: row.stateRegistration,
+    stateRegistrationExempt: row.stateRegistrationExempt,
+    municipalRegistration: row.municipalRegistration,
+  };
 }
 
 // ---------------------------------------------------------------------------

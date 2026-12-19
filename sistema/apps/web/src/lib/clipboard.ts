@@ -1,3 +1,5 @@
+import { onlyDigits } from '@effinance/shared';
+
 /** Copies text; falls back to a hidden textarea where the Clipboard API is blocked (iframes). */
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -19,4 +21,14 @@ export async function copyText(text: string): Promise<boolean> {
       area.remove();
     }
   }
+}
+
+/**
+ * Owner's rule (19/12/2026): a numeric datum of the system (CPF/CNPJ, registrations, phone, CEP, digitable
+ * line, our number, branch/account) is copied with its digits only, never dots, slashes or dashes. Links,
+ * e-mails and texts keep `copyText`. Nothing to copy (no digit): false.
+ */
+export async function copyDigits(value: string | null | undefined): Promise<boolean> {
+  const digits = onlyDigits(value);
+  return digits ? copyText(digits) : false;
 }

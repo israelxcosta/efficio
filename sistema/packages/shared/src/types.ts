@@ -1410,6 +1410,28 @@ export interface TaskClientOption {
   inactivatedAt: ISODate | null;
 }
 
+/**
+ * GET /tasks/clients/:id/summary: the client's basic registry data (the audit's balloon over the name).
+ * Every member reads it, like the CNPJ the audit already shows.
+ */
+export interface TaskClientSummary {
+  id: string;
+  /** Trade name, else the legal name. */
+  name: string;
+  /** Razão social. */
+  legalName: string;
+  /** CNPJ (or CPF), digits only (decrypted). */
+  document: string;
+  taxRegime: TaxRegime;
+  /** Only under the Simples Nacional. */
+  simplesAnnex: SimplesAnnex | null;
+  /** Inscrição estadual (null when exempt or not informed). */
+  stateRegistration: string | null;
+  stateRegistrationExempt: boolean;
+  /** Inscrição municipal. */
+  municipalRegistration: string | null;
+}
+
 /** GET /tasks/options: everything the pickers of the module need, in one request. */
 export interface TaskOptionsResponse {
   /** Today in the office time zone. */

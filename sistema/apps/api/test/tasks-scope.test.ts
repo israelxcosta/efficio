@@ -318,6 +318,7 @@ describe('tasks: every query filters by the workspace', () => {
     await run(anaCtx, (c) => registry.taskOptions(c));
     await run(anaCtx, (c) => registry.listMembers(c));
     await run(anaCtx, (c) => registry.clientOptions(c));
+    await run(carlaCtx, (c) => registry.clientSummary(c, aClient.body.id));
     const fiscal = await run(anaCtx, (c) =>
       registry.createDepartment(
         c,

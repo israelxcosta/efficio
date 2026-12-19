@@ -101,6 +101,7 @@ import {
 } from './recurring';
 import {
   clientOptions,
+  clientSummary,
   createCategory,
   createDepartment,
   deleteCategory,
@@ -157,6 +158,9 @@ export const taskRoutes: FastifyPluginAsyncZod = async (app) => {
   // --- options, members, registries ----------------------------------------------------------------
   app.get('/options', async (req) => run(req, (ctx) => taskOptions(ctx)));
   app.get('/clients', async (req) => run(req, (ctx) => clientOptions(ctx)));
+  app.get('/clients/:id/summary', { schema: { params: idParams } }, async (req) =>
+    run(req, (ctx) => clientSummary(ctx, req.params.id)),
+  );
   app.get('/members', async (req) => run(req, (ctx) => listMembers(ctx)));
   app.put(
     '/members/:userId/department',

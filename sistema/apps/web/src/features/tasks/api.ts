@@ -38,6 +38,7 @@ import type {
   TaskReportResponse,
   TaskActivityItem,
   TaskCategory,
+  TaskClientSummary,
   TaskCategoryInput,
   TaskComment,
   TaskDepartment,
@@ -176,6 +177,16 @@ export async function fetchAllClients(): Promise<Client[]> {
     if (out.length >= res.total || res.items.length === 0) break;
   }
   return out;
+}
+
+/** Basic data of one client (the audit's balloon over the name), loaded when the balloon opens. */
+export function useTaskClientSummary(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.taskClientSummary(id),
+    queryFn: () => api<TaskClientSummary>(`/tasks/clients/${id}/summary`),
+    staleTime: 5 * 60_000,
+    enabled: enabled && isUuid(id),
+  });
 }
 
 export function useAllClients() {

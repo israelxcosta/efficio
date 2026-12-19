@@ -15,3 +15,7 @@ export const menuMotion =
 /** Select in `position="popper"` mode (the only one that exposes the origin variable). */
 export const selectMotion =
   'origin-(--radix-select-content-transform-origin) data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';
+
+/** HoverCard (the audit's balloon over the client name). */
+export const hoverCardMotion =
+  'origin-(--radix-hover-card-content-transform-origin) data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out';

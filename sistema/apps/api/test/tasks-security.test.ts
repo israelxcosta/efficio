@@ -132,6 +132,7 @@ const OWNER_ROUTES = new Set(['DELETE /api/tasks/:id', 'DELETE /api/tasks/flows/
 const MEMBER_ROUTES = new Set([
   'GET /api/tasks/options',
   'GET /api/tasks/clients',
+  'GET /api/tasks/clients/:id/summary',
   'GET /api/tasks/members',
   'GET /api/tasks/departments',
   'GET /api/tasks/categories',
